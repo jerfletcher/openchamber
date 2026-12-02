@@ -5,6 +5,7 @@ import { isGuestStatusControls } from './status-controls.ts';
 import type { GuestBlockCall, JsonValue } from './contract.ts';
 import { isGuestPopoverRequest, type GuestPopoverClosedEvent, type GuestPopoverRequest } from './popover.ts';
 import { guestNavigationCalls, type GuestNavigationClient } from './navigation.ts';
+import { guestSessionLinkCalls, type GuestSessionLinkClient } from './session-links.ts';
 import {
   GUEST_FILE_EDITOR_CONTENT_MAX,
   GUEST_FILE_EDITOR_VERSION_MAX,
@@ -111,7 +112,7 @@ export type HostClient = {
   onRunningShells: (scope: GuestShellsScope, listener: (snapshot: GuestRunningShellsSnapshot) => void) => Promise<() => void>;
   readShellOutput: (shellId: string, options?: { cursor?: number; tailBytes?: number }) => Promise<GuestShellOutputResult>;
   stopShell: (shellId: string) => Promise<GuestShellStopResult>;
-  openSession: (sessionId: string) => Promise<void>;
+  openSession: (sessionId: string, options?: { messageId?: string }) => Promise<void>;
   storage: {
     get: (key: string, options?: GuestStorageOptions) => Promise<JsonValue | undefined>;
     set: (key: string, value: JsonValue, options?: GuestStorageOptions) => Promise<void>;
@@ -138,13 +139,11 @@ export type HostClient = {
   onAction: (handler: (item: GuestActionItem) => void | Promise<void>) => () => void;
   toast: (request: ToastRequest) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
-  openSurface: (surfaceId: string) => Promise<void>;
   writeClipboard: (text: string) => Promise<void>;
   compose: (request: ComposeRequest) => Promise<void>;
   attach: (request: AttachIssueRequest) => Promise<void>;
   startSession: (request: StartSessionRequest) => Promise<StartSessionResult>;
   prompt: (request: PromptRequest) => Promise<PromptResult>;
-  sessionLink: (request: AttachIssueRequest) => Promise<void>;
   close: () => Promise<void>;
   oauthStart: () => Promise<void>;
   oauthDisconnect: () => Promise<void>;
@@ -167,7 +166,7 @@ export type HostClient = {
   requestFileSave: () => void;
   reportFileUnsupported: () => void;
   dispose: () => void;
-} & GuestNavigationClient;
+} & GuestNavigationClient & GuestSessionLinkClient;
 
 // external: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/instanceof#instanceof_and_multiple_realms Event constructors belong to their realm; non-browser runtimes may have none.
 const isKeyEvent = (event: Event): event is KeyboardEvent => 'key' in event && 'metaKey' in event && 'ctrlKey' in event;
@@ -393,6 +392,9 @@ export const connectHost = (options: HostClientOptions = {}): HostClient => {
         lastReady = { ...lastReady, item: message.payload.item };
       }
       emit(itemListeners, message.payload.item);
+      const receipt = event.ports[0];
+      receipt?.postMessage(null);
+      receipt?.close();
       return;
     }
 
@@ -771,9 +773,9 @@ export const connectHost = (options: HostClientOptions = {}): HostClient => {
       if (result?.stopped !== true) throw new HostRequestError('HOST_REJECTED', 'Host did not stop the shell.');
       return { stopped: true as const };
     },
-    openSession: async (sessionId) => {
+    openSession: async (sessionId, options) => {
       requireIdentity(sessionId);
-      await request({ ...envelope, type: 'open-session', id: nextId(ids), payload: { sessionId } });
+      await request({ ...envelope, type: 'open-session', id: nextId(ids), payload: { sessionId, messageId: options?.messageId } });
     },
     storage: {
       get: async (key, options) => {
@@ -933,13 +935,6 @@ export const connectHost = (options: HostClientOptions = {}): HostClient => {
       id: nextId(ids),
       payload: { text: text.trim().slice(0, GUEST_BLOCK_ANSWER_MAX) },
     }),
-    openSurface: (surfaceId) => request({
-      channel: OPENCHAMBER_SDK_CHANNEL,
-      v: OPENCHAMBER_SDK_API_VERSION,
-      type: 'open-surface',
-      id: nextId(ids),
-      payload: { surfaceId },
-    }),
     writeClipboard: (text) => request({
       channel: OPENCHAMBER_SDK_CHANNEL,
       v: OPENCHAMBER_SDK_API_VERSION,
@@ -995,13 +990,8 @@ export const connectHost = (options: HostClientOptions = {}): HostClient => {
       }
       return result;
     }),
-    sessionLink: (payload) => request({
-      channel: OPENCHAMBER_SDK_CHANNEL,
-      v: OPENCHAMBER_SDK_API_VERSION,
-      type: 'session-link',
-      id: nextId(ids),
-      payload: clampAttachRequest(payload),
-    }),
+    ...guestSessionLinkCalls(request, () => nextId(ids), (code, message) => Promise.reject(new HostRequestError(code, message)),
+      () => lastReady?.features?.sessionLinks === true),
     close: () => request({
       channel: OPENCHAMBER_SDK_CHANNEL,
       v: OPENCHAMBER_SDK_API_VERSION,

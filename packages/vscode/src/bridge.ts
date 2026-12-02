@@ -16,7 +16,8 @@ import {
   fetchOpenCodeSkillsFromApi,
   loadSkillBody,
   persistSettings,
-  readSettings,
+  readSettingsForBridge,
+  withSetAsideSettingsFiles,
   magicPrompts,
   projectSetupStore,
 } from './bridge-settings-runtime';
@@ -122,7 +123,7 @@ export async function handleBridgeMessage(message: BridgeRequest, ctx?: BridgeCo
       { id, type, payload },
       ctx,
       {
-        readSettings,
+        readSettings: readSettingsForBridge,
         persistSettings,
         handleMagicPromptRequest: magicPrompts.handle,
         fetchOpenCodeSkillsFromApi,
@@ -131,7 +132,7 @@ export async function handleBridgeMessage(message: BridgeRequest, ctx?: BridgeCo
       },
     );
     if (configResponse) {
-      return configResponse;
+      return type === 'api:config/settings:get' ? withSetAsideSettingsFiles(configResponse) : configResponse;
     }
     const systemResponse = await handleSystemBridgeMessage(
       { id, type, payload },

@@ -205,6 +205,22 @@ describe('OpenCode lifecycle', () => {
     }
   });
 
+  it('keeps OpenCode stopped when skip-start has no external target', async () => {
+    const runtime = createRuntime({}, {}, {
+      ENV_CONFIGURED_OPENCODE_PORT: null,
+      ENV_EFFECTIVE_PORT: null,
+      ENV_SKIP_OPENCODE_START: true,
+    });
+
+    await runtime.bootstrapOpenCodeAtStartup();
+
+    expect(runtime.testState.isOpenCodeReady).toBe(false);
+    expect(runtime.testState.lastOpenCodeError).toContain('Skip-start mode requires');
+    expect(runtime.scheduleBootstrapRetry(vi.fn(), vi.fn())).toBe(false);
+    await expect(runtime.restartOpenCode()).rejects.toThrow('Skip-start mode requires');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
   it('records an authoritative ready terminal event for external startup', async () => {
     globalThis.fetch = vi.fn(async () => ({
       ok: true,
@@ -1752,6 +1768,7 @@ describe('OpenCode lifecycle shared-service restart outcome', () => {
   const createSharedService = (connect) => ({
     isEnabled: vi.fn(async () => true),
     connect: vi.fn(connect),
+    useEndpointAuth: vi.fn(),
   });
 
   const sharedEndpoint = (replaced) => ({ origin: 'http://127.0.0.1:49374', port: 49374, password: null, replaced });
@@ -1801,6 +1818,7 @@ describe('OpenCode lifecycle shared-service restart outcome', () => {
         sharedService: {
           isEnabled: vi.fn(async () => sharedEnabled),
           connect: vi.fn(async () => sharedEndpoint(true)),
+          useEndpointAuth: vi.fn(),
         },
       },
       {},

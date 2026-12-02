@@ -48,7 +48,7 @@ const host = connectHost();
 | --- | --- |
 | `toast({ kind, message })` | 在应用中显示提示消息。`kind` 为 `info`、`success` 或 `error`。 |
 | `openUrl(url)` | 在用户的浏览器中打开 URL |
-| `openSurface(surfaceId)` | 把应用切换到该界面。在手机上，清单设置了 `panel.mobile` 时，你的面板会作为它在工作区中的标签页打开，否则以 `UNSUPPORTED` 拒绝。 |
+| `openSurface(surfaceId, options?)` | 打开面板。`openSurface("notes", { tab: "todos" })` 的 `tab` 可在项目知识中选择 `notes`、`todos` 或 `plans`。`openSurface("plugin:<id>", { item })` 使用清单中的扩展 ID，并通过 `onItem` 将 `GuestItem` 传给你自己的扩展面板。面板已打开或位于独立窗口时，这两个选项也会生效。在手机上打开扩展面板需要在清单中设置 `panel.mobile`。旧版宿主会忽略 `options`。如果扩展依赖 `{ tab }` 或 `{ item }`，请将清单中 `engines.openchamber` 的最低版本设为 `2.8.3`，即 2.8.2 之后首个支持该功能的版本；这样 2.8.2 会拒绝该扩展。 请使用首个支持版本或更高版本的 SDK 构建接收面板，以便它确认收到条目。在手机上，调用会切换到目标所在的标签页。如果这次切换卸载了发起调用的框架（例如工作状态中的某个部分），目标仍会打开，但调用方无法再收到结果。 |
 | `writeClipboard(text)` | 复制文本。1 到 32000 个字符。 |
 | `compose({ text, mode? })` | 把文本放进聊天框但不发送。`mode` 为 `append`（默认）或 `replace`。去除首尾空白后 1 到 16000 个字符。 |
 | `attach({ ... })` | 在聊天框上放一个标签，和 GitHub、Linear 条目落在同一位置。同一时间只能有一个标签。 |
@@ -157,7 +157,7 @@ host.onSessionLifecycle((event) => {
 
 `tool` 是 `activity` 为 `running` 时会话正在处理的内容：正在进行的工具调用，或在代理思考其结果时最后结束的那次调用。字段：`name` 是 OpenCode 中的名称（`read`、`edit`、`bash`），`target` 是调用指向的文件或文件夹，相对于会话的 `directory`（位于其外时只给名称），未指向任何路径时为 `null`。Shell 命令的文本绝不会出现在这里。`context` 表示会话最近一步之后上下文窗口的占用：`tokens` 是其中的 token 数，`limit` 是模型的窗口大小，主机不知道时为 `null`。`tool` 在会话未运行时为 `null`；`context` 在主机看到第一步之前、以及压缩后到下一步测量之前为 `null`。旧版主机不提供这两个字段。
 
-`host.storage.get(key)`、`set(key, value)`、`delete(key)`、`keys()` 无需额外权限即可在连接的服务器保存扩展自己的 JSON。缺少的键返回 `undefined`，保存的 null 仍为 null。键长1到128字符，每个值最多64 KiB UTF-8，整个空间最多2 MiB及2,000个键。项目专属数据可将项目 ID 加入键名。写入串行且原子化，失败保留已有数据。卸载扩展会删除存储。
+`host.storage.get(key)`、`set(key, value)`、`delete(key)`、`keys()` 无需额外权限即可在连接的服务器保存扩展自己的 JSON。缺少的键返回 `undefined`，保存的 null 仍为 null。键长1到128字符，每个值最多64 KiB UTF-8，整个空间最多2 MiB及2,000个键。项目专属数据可将项目 ID 加入键名。写入串行且原子化，失败保留已有数据。更新或重新安装扩展会保留存储，卸载扩展会删除存储。
 
 ## request
 

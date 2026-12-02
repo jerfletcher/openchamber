@@ -233,17 +233,51 @@ however fast the agent works; it holds the batch while the window is hidden.
 A folder whose last listing had more than 1000 entries
 (`AUTO_RELIST_MAX_ENTRIES`) is never re-listed on its own, because each
 re-list resends the whole listing; the refresh button and expanding it still
-read it. The sidebar drops changes while its tab is
-hidden, because reopening re-lists everything anyway; the phone browser holds
-them and reloads the folder on screen when the drawer shows it again, keeping
-the listing if that reload fails. In the sidebar a listing on screen reloads
+read it. While a tree is hidden (a closed panel or tab, the phone drawer) it
+holds the changes and delivers them when it shows again; the phone browser
+keeps the listing if that reload fails. Reopening the sidebar tree re-lists
+nothing else unless it stayed hidden for 30 seconds or more
+(`RESUME_RELIST_AFTER_MS`); then, once the open animation settles, it re-lists
+what an unknown change would, to catch edits no signal reported. A tree that
+shows without a listing of its root (mounted while hidden, or its hidden-file
+settings changed while closed) reads the root and its folders on screen then.
+In the sidebar a listing on screen reloads
 (forced, superseding an in-flight read); a loaded folder out of sight is only
 forgotten so expanding it reads it again; a new folder re-lists its nearest
 loaded ancestor. An unknown change re-lists the root and every expanded folder
 on screen. Changes made outside the agent (an editor, a terminal) still need
-the refresh button or reopening the tab. VS Code has no file tree, so nothing
-subscribes there. Desktop `FilesView` keeps its own 8-second poll of expanded
-folders.
+the refresh button or a tree reopened after that 30-second close. VS Code has no file tree, so nothing
+subscribes there. `FilesView` shows its own tree only in the mobile layout and
+keeps an 8-second poll there while the tree is on screen; an open file covers
+the tree, and the poll stops.
+
+### Why reopening holds changes instead of re-listing everything
+
+Reopening the sidebar tree used to forget every listing and read the root and
+every expanded folder on screen again. The folders of open files are expanded,
+so that is often dozens of requests on each open of the panel, answered while
+the panel animates, and it skipped the 1000-entry rule. Held changes keep the
+tree right for everything a signal reports; the re-list after a 30-second close
+covers the rest without costing anything on a quick toggle.
+
+### Why only folders on screen are listed
+
+A folder stays in `expandedPaths` when its parent collapses, so reopening the
+parent restores the subtree. The stored list therefore grows with every folder
+ever opened in that root. Mounting the tree, refreshing and
+the `FilesView` poll list only `expandedFoldersOnScreen`: expanded folders whose
+every ancestor is expanded too, parents first. Listing every stored folder made
+opening the tab send a request per folder ever opened, in batches of three,
+before the folders on screen were read; a folder out of sight is read when its
+parent opens.
+
+Refresh forgets every loaded folder before reading the ones on screen, so a
+folder out of sight is read again when it shows. A forgotten folder still keeps
+its old listing in `childrenByDir`, and a file change inside it counts against
+that folder: it stays forgotten, and the change never climbs to a loaded
+ancestor on screen and re-lists it. In `FilesView` an expansion change reads
+(unforced) every folder on screen that has no listing yet, so a remembered child
+of a parent that just opened appears at once instead of on the next poll.
 
 ## Artifact previews
 
@@ -807,11 +841,11 @@ which asks for a new grant and reloads the frame, so a page changed on disk
 shows up in an open preview. A save from the editor sets the content directly;
 the preview gets it when the user switches back from the code.
 
-On a relay connection the panel says the preview is unavailable and offers the
-code, asks for no grant, and the toolbar has no "Annotate page". The browser loads the page and its files itself,
-and a URL it loads never enters the tunnel. Reading the page through the tunnel
-into `srcDoc` was rejected: its neighbouring files would be lost, and a relative
-URL in a `srcDoc` frame resolves against the app's own address.
+On a relay connection, or in Capacitor with custom runtime headers (`runtimeAssetsNeedFetch()`), the browser cannot reach `/api/fs/preview/<grant>/<path>` directly with an iframe `src`. Instead `useHtmlPreviewUrl` still mints the grant and fetches the HTML and its relative styles, scripts, and media through `runtimeFetch` with `inline=1` using the shared `inlineRelayHtmlDocument` helper, inlining them as `data:` URLs for `<iframe srcDoc>`. The server enforces the grant's canonical `readRoot` for `inline=1` requests so files outside `readRoot` (such as `~/.config/openchamber` secrets) are refused with 403 and never inlined into script-readable `data:` URLs. Because the server still serves the root HTML through `/api/fs/preview/<grant>/<path>`, it injects `preview-bridge.js` and in-memory storage as usual.
+
+### Why inline `srcDoc` over relay with `<base href>` and a fragment-scroll handler
+
+Previously relay connections showed an "unavailable over the relay" placeholder because passing raw HTML into `srcDoc` lost neighbouring files and let relative URLs resolve against the app's own address. Inlining local subresources through the preview grant fixes neighbouring assets, and prepending `<base href="https://preview.invalid/...">` isolates every unresolved relative URL, form action, and dynamic script URL from the host app's address. Because `<base href>` makes clicks on `<a href="#section">` attempt to navigate away from `about:srcdoc`, the preview injects a small click handler that scrolls to the target element inside the frame. Missing subresources degrade in place instead of failing the whole page, unlike strict extension packages, and preview load errors stay inside the preview pane so the loaded source code remains accessible. Runtime `fetch('./...')` from page scripts still cannot cross the relay tunnel from an opaque `srcDoc` frame.
 
 The preview toolbar has the browser panel's "Annotate page" toggle
 (`useHtmlPreviewAnnotation`, a thin use of `components/browser/useFrameAnnotation.ts`,

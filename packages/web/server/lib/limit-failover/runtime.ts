@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
-import { classifyLimitFailure, reportSchema, parseModelSetting } from './policy.js';
+import { classifyLimitFailure, LIMIT_ERROR_TYPES, reportSchema, parseModelSetting } from './policy.js';
 import type { FailoverModel, LimitReport } from './policy.js';
 import type { Application, ExpressFactory, Request } from '../shared/http-contracts.js';
 
@@ -65,7 +65,7 @@ const PLUGIN_PACKAGE_JSON = `${JSON.stringify({
   exports: { '.': './index.js' },
 }, null, 2)}\n`;
 
-export const LIMIT_FAILOVER_PLUGIN_HELPERS = `const LIMIT_ERROR_TYPES = new Set(["provider.quota", "provider.free-limit", "provider.budget-limit", "provider.model-budget-limit", "provider.rate-limit"])
+export const LIMIT_FAILOVER_PLUGIN_HELPERS = `const LIMIT_ERROR_TYPES = new Set(${JSON.stringify([...LIMIT_ERROR_TYPES])})
 const LIMIT_FAILOVER_ROUTE = ${JSON.stringify(ROUTE)}
 
 // Location-scoped reads answer { location, data }.
@@ -189,11 +189,12 @@ export const createLimitFailoverRuntime = ({
     }
   };
 
-  const materializePlugin = async () => {
-    await fsPromises.mkdir(pluginDirectory, { recursive: true });
-    await fsPromises.writeFile(path.join(pluginDirectory, 'package.json'), PLUGIN_PACKAGE_JSON, { mode: 0o600 });
-    await fsPromises.writeFile(path.join(pluginDirectory, 'index.js'), PLUGIN_SOURCE, { mode: 0o600 });
-    return pluginDirectory;
+  const materializePlugin = async (targetDir = instanceDir) => {
+    const directory = path.join(targetDir, 'limit-failover', PLUGIN_ID);
+    await fsPromises.mkdir(directory, { recursive: true });
+    await fsPromises.writeFile(path.join(directory, 'package.json'), PLUGIN_PACKAGE_JSON, { mode: 0o600 });
+    await fsPromises.writeFile(path.join(directory, 'index.js'), PLUGIN_SOURCE, { mode: 0o600 });
+    return directory;
   };
 
   const isExhausted = (credentialID: string, at: number) => {

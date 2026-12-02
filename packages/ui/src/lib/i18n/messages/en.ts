@@ -12,10 +12,12 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -62,6 +64,8 @@ import { mcpGridI18n } from './mcp-grid.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
+import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -130,14 +134,13 @@ export const dict = {
   'commitComparison.loadError': 'Failed to load commits',
   'commitComparison.noCommits': 'No commits found',
   'commitComparison.emptyDiff': 'No changes in this commit',
-  'chat.liveActivity.title': 'Activity',
-  'chat.liveActivity.moreRows': '+{count} more',
   'chat.liveActivity.changedFile': 'Changed {count} file',
   'chat.liveActivity.changedFiles': 'Changed {count} files',
-  'chat.liveActivity.explored': 'Explored codebase',
+  'chat.liveActivity.working': 'Working…',
   'chat.liveActivity.ranCommand': 'Ran {count} command',
   'chat.liveActivity.ranCommands': 'Ran {count} commands',
-  'chat.liveActivity.researched': 'Researched the web',
+  'chat.liveActivity.explored': 'Explored codebase',
+  'chat.liveActivity.researched': 'Searched the web',
   'chat.liveActivity.usedSubagent': 'Used {count} subagent',
   'chat.liveActivity.usedSubagents': 'Used {count} subagents',
   'sessions.sidebar.projectAction.active': 'Project action active',
@@ -172,7 +175,7 @@ export const dict = {
   'gitView.hydration.identity': 'Identity for this server',
   'gitView.hydration.authorizationNeeded': 'Some submodules or LFS files are on servers OpenChamber can\'t reach yet. Choose an identity for each one, then download again.',
   'gitView.hydration.chooseEndpoint': 'Choose a server',
-  'gitView.hydration.lfsMissing': 'Git LFS isn\'t installed. Install git-lfs, then download again.',
+  'gitView.hydration.lfsMissing': 'Install Git LFS on the server if needed. Run git lfs install as the user running OpenChamber, then download again.',
   'gitView.hydration.kind.submodule': 'Submodule',
   'gitView.hydration.kind.lfs': 'Git LFS',
   'gitView.hydration.status.succeeded': 'Completed',
@@ -180,7 +183,7 @@ export const dict = {
   'gitView.hydration.status.cancelled': 'Cancelled',
   'gitView.hydration.status.authorization-required': 'Authorization required',
   'gitView.hydration.status.invalid': 'Invalid configuration',
-  'gitView.hydration.status.client-missing': 'Git LFS not installed',
+  'gitView.hydration.status.client-missing': 'Git LFS setup required',
   'gitView.hydration.status.not-needed': 'Not needed',
   'gitView.publish.title': 'Publish',
   'gitView.publish.pushTo': 'Push to…',
@@ -217,10 +220,12 @@ export const dict = {
   ...fileContentSearchI18n.en,
   ...fileEditorAidsI18n.en,
   ...htmlRenderI18n.en,
+  ...browserAuthI18n.en,
   ...documentToolbarI18n.en,
   ...uiBlocksI18n.en,
   ...updateDialogCanaryI18n.en, ...updateIdleI18n.en,
   ...aboutReleaseNotesI18n.en,
+  ...connectionUnavailableI18n.en,
   ...updateCheckErrorsI18n.en,
   ...secretRequestI18n.en,
   ...questionsInChatI18n.en,
@@ -266,6 +271,8 @@ export const dict = {
   ...pluginsGridI18n.en,
   ...integrationsCatalogI18n['en'],
   ...diffFindI18n['en'],
+  ...diffReviewedI18n['en'],
+  ...gitRepositoriesI18n['en'],
   ...contextWindowI18n['en'],
   ...markdownOutlineI18n['en'],
   ...markdownGithubI18n['en'],
@@ -473,6 +480,7 @@ export const dict = {
   'mobile.sessions.showMore': 'Show {count} more',
   'mobile.sessions.search.section.archived': 'Archived',
   'mobile.sessions.clearSearchAria': 'Clear search',
+  'mobile.sessions.showAllAria': 'Show all sessions',
   'mobile.header.noProject': 'Select a project',
   'mobile.header.activeSession': 'Active session',
   'mobile.header.noSession': 'No active session',
@@ -877,6 +885,7 @@ export const dict = {
   'sessions.sidebar.session.export.dialog.confirm': 'Export',
   'sessions.sidebar.session.status.active': 'Session active',
   'sessions.sidebar.session.status.unread': 'Unread updates',
+  'sessions.sidebar.session.status.failed': 'Last turn failed',
   'sessions.sidebar.session.status.backgroundSubagent': 'Subagent running in the background',
   'sessions.sidebar.session.status.backgroundCommand': 'Command running in the background',
   'sessions.sidebar.session.status.backgroundImage': 'Image generating in the background',
@@ -1276,7 +1285,7 @@ export const dict = {
   'gitView.stashes.actions.pop': 'Pop',
   'gitView.stashes.actions.stashCurrent': 'Stash current changes',
   'gitView.stashes.actions.stashCurrentWithCount': 'Stash {count} files',
-  'gitView.stashes.confirm.drop': 'Drop {ref}?',
+  'gitView.stashes.confirm.drop': 'Drop {name}?',
   'gitView.stashes.description': 'Save, restore, and clean up Git stashes for this repository.',
   'gitView.stashes.empty.list': 'No stashes yet.',
   'gitView.stashes.empty.search': 'No matching stashes.',
@@ -1340,7 +1349,7 @@ export const dict = {
   'worktree.bootstrap.toast.failed': 'Worktree setup failed',
   'worktree.bootstrap.toast.failedDescription': 'The worktree was created, but background setup did not finish.',
   'worktree.bootstrap.toast.authorizationRequired': 'OpenChamber can\'t reach the repository or its submodules. Set up access in Configure repository, then retry.',
-  'worktree.bootstrap.toast.lfsClientMissing': 'Install Git LFS on the server, then retry worktree setup.',
+  'worktree.bootstrap.toast.lfsClientMissing': 'Install Git LFS on the server if needed. Run git lfs install on the server as the user running OpenChamber, then retry worktree setup.',
   'worktree.bootstrap.toast.invalidConfiguration': 'Review the repository submodule and Git LFS configuration, then retry.',
   'worktree.bootstrap.toast.repositoryTooManyFiles': 'The repository has too many files.',
   'worktree.bootstrap.toast.branchNameConflict': 'The branch name clashes with an existing branch: the same name, or one nested inside the other. Rename the branch and create the worktree again.',
@@ -1679,6 +1688,7 @@ export const dict = {
   'contextPanel.browser.crashed': 'This page stopped responding',
   'contextPanel.browser.crashedHint': 'The page crashed repeatedly. Reload to try again.',
   'contextPanel.browser.devServers.title': 'Running dev servers',
+  'contextPanel.browser.devServers.otherFolders': 'Other',
   'projectActions.toast.multipleServers': 'Several servers started — pick one in the browser panel',
   'contextPanel.browser.devServers.justStarted': 'Just started',
   'contextPanel.browser.devServers.unavailable': 'Could not check for running dev servers.',
@@ -1775,6 +1785,7 @@ export const dict = {
   'sidebarFilesTree.toast.revealFailed': 'Failed to reveal path',
   'sidebarFilesTree.toast.filenameRequired': 'Filename is required',
   'sidebarFilesTree.toast.writeNotSupported': 'Write not supported',
+  'sidebarFilesTree.toast.createNotSupported': 'This server can\'t create files safely. Update OpenChamber on it to use New File',
   'sidebarFilesTree.toast.fileCreated': 'File created',
   'sidebarFilesTree.toast.operationFailed': 'Operation failed',
   'sidebarFilesTree.toast.uploaded': 'Files uploaded',
@@ -3334,6 +3345,7 @@ export const dict = {
   'relayConnection.limitReached.title': "The relay refused the connection",
   'relayConnection.limitReached.description': "Too many devices or reconnects for this instance. Close OpenChamber on another device or wait a minute, then try again.",
   'relayConnection.limitReached.retry': "Try again",
+  'miniChat.window.title': 'Mini Chat',
   'miniChat.header.newSession': 'New session',
   'miniChat.header.session': 'Session',
   'miniChat.header.defaultAgent': 'Default agent',

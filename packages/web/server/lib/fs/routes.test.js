@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { Readable, Writable } from 'node:stream';
 import path from 'path';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import * as nativeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
@@ -560,9 +560,15 @@ describe('fs write', () => {
   describe('on a real disk', () => {
     let repo;
     let route;
+    let createRoute;
     const write = async (filePath, content) => {
       const res = createMockResponse();
       await route({ body: { path: filePath, content } }, res);
+      return res;
+    };
+    const create = async (filePath) => {
+      const res = createMockResponse();
+      await createRoute({ body: { path: filePath } }, res);
       return res;
     };
     beforeEach(async () => {
@@ -581,6 +587,7 @@ describe('fs write', () => {
         openchamberUserConfigRoot: path.join(repo, '.config'),
       });
       route = getRoute('POST', '/api/fs/write');
+      createRoute = getRoute('POST', '/api/fs/create');
     });
     afterEach(async () => {
       await rm(repo, { recursive: true, force: true });
@@ -627,6 +634,53 @@ describe('fs write', () => {
       expect(await nativeFs.readFile(file, 'utf8')).toBe('hello');
     });
 
+    // New File must never empty a file whose name is taken; only the editor's save writes over one.
+    it('creates a new file only under a free name, and a save still updates it', async () => {
+      const existing = path.join(repo, '.env');
+      await nativeFs.writeFile(existing, 'TOKEN=keep\n');
+      await nativeFs.mkdir(path.join(repo, 'lib'));
+      const fresh = path.join(repo, 'src', 'deep', 'new.ts');
+
+      for (const taken of [existing, path.join(repo, 'lib')]) {
+        const refused = await create(taken);
+        expect(refused.statusCode).toBe(409);
+        expect(refused.body).toEqual({ error: 'File already exists', reason: 'already-exists' });
+      }
+      expect(await nativeFs.readFile(existing, 'utf8')).toBe('TOKEN=keep\n');
+
+      expect((await create(fresh)).body).toEqual({ success: true, path: fresh });
+      expect(await nativeFs.readFile(fresh, 'utf8')).toBe('');
+
+      expect((await write(existing, 'TOKEN=new\n')).body).toEqual({ success: true, path: existing });
+      expect(await nativeFs.readFile(existing, 'utf8')).toBe('TOKEN=new\n');
+    });
+
+    it.skipIf(process.platform === 'win32')('treats a link at the new name as taken, whatever it points to', async () => {
+      const outside = await nativeFs.realpath(await mkdtemp(path.join(tmpdir(), 'oc-fs-outside-')));
+      try {
+        const outsideFile = path.join(outside, 'secret.txt');
+        await nativeFs.writeFile(outsideFile, 'keep');
+        const links = {
+          'out.txt': outsideFile,
+          'gone.txt': path.join(outside, 'missing.txt'),
+          'self.txt': path.join(repo, 'self.txt'),
+        };
+        for (const [name, target] of Object.entries(links)) {
+          await nativeFs.symlink(target, path.join(repo, name));
+        }
+
+        for (const [name, target] of Object.entries(links)) {
+          const refused = await create(path.join(repo, name));
+          expect(refused.statusCode).toBe(409);
+          expect(await nativeFs.readlink(path.join(repo, name))).toBe(target);
+        }
+        expect(await nativeFs.readdir(outside)).toEqual(['secret.txt']);
+        expect(await nativeFs.readFile(outsideFile, 'utf8')).toBe('keep');
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+
     it.skipIf(process.platform === 'win32')('writes through an existing symlink and keeps the link', async () => {
       const target = path.join(repo, 'target.txt');
       const link = path.join(repo, 'link.txt');
@@ -665,6 +719,45 @@ describe('fs write', () => {
 
       expect([changed.statusCode, undone.statusCode]).toEqual([200, 200]);
       expect(await nativeFs.readFile(file, 'utf8')).toBe('original');
+    });
+
+    it('checks the path of a save only after the earlier save of that path has answered', async () => {
+      const file = path.join(repo, 'notes.md');
+      await nativeFs.writeFile(file, 'original');
+      const events = [];
+      const { app, getRoute } = createRouteRegistry();
+      registerFsRoutes(app, {
+        os: { homedir: () => repo },
+        path,
+        fsPromises: nativeFs,
+        spawn: vi.fn(),
+        crypto: { randomUUID: () => 'job-0' },
+        normalizeDirectoryPath: (p) => p,
+        resolveProjectDirectory: async () => {
+          events.push('check');
+          return { directory: repo };
+        },
+        buildAugmentedPath: () => '/usr/bin',
+        resolveGitBinaryForSpawn: () => 'git',
+        openchamberUserConfigRoot: path.join(repo, '.config'),
+      });
+      const save = getRoute('POST', '/api/fs/write');
+      const send = async (content) => {
+        const res = createMockResponse();
+        const json = res.json.bind(res);
+        res.json = (payload) => {
+          events.push(`answer ${content}`);
+          return json(payload);
+        };
+        await save({ body: { path: file, content } }, res);
+        return res;
+      };
+
+      const [first, second] = await Promise.all([send('first'), send('second')]);
+
+      expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+      expect(events).toEqual(['check', 'answer first', 'check', 'answer second']);
+      expect(await nativeFs.readFile(file, 'utf8')).toBe('second');
     });
 
     it('keeps a file whole when several saves arrive at once', async () => {
@@ -2502,6 +2595,7 @@ describe('fs git-dirs', () => {
     expect(res.body).toEqual({
       path: '/workspace',
       repositories: [{ path: '/workspace/proj-a', name: 'proj-a' }],
+      complete: true,
     });
   });
 
@@ -2522,13 +2616,13 @@ describe('fs git-dirs', () => {
     ]);
   });
 
-  it('finds direct child repositories before an early subtree exhausts the visit cap', async () => {
+  it('finds direct child repositories before an early subtree exhausts the folder budget, and reports the walk incomplete', async () => {
     const tree = {
       '/workspace': [['a-artifacts', 'dir'], ['z-service', 'dir']],
       '/workspace/a-artifacts': [],
       '/workspace/z-service': [['.git', 'dir']],
     };
-    for (let index = 0; index < 120; index += 1) {
+    for (let index = 0; index < 3100; index += 1) {
       const name = `output-${index}`;
       tree['/workspace/a-artifacts'].push([name, 'dir']);
       tree[`/workspace/a-artifacts/${name}`] = [];
@@ -2539,7 +2633,24 @@ describe('fs git-dirs', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.repositories).toEqual([{ path: '/workspace/z-service', name: 'z-service' }]);
-    expect(readdir).toHaveBeenCalledTimes(100);
+    expect(res.body.complete).toBe(false);
+    expect(readdir).toHaveBeenCalledTimes(3000);
+  });
+
+  it('reports a walk that only the depth limit cut as complete', async () => {
+    const { handler, readdir } = registerGitDirs({
+      '/workspace': [['one', 'dir']],
+      '/workspace/one': [['two', 'dir']],
+      '/workspace/one/two': [['three', 'dir']],
+      '/workspace/one/two/three': [['.git', 'dir'], ['four', 'dir']],
+      '/workspace/one/two/three/four': [['.git', 'dir']],
+    });
+
+    const res = await callGitDirs(handler, { path: '/workspace' });
+
+    expect(res.body.repositories).toEqual([{ path: '/workspace/one/two/three', name: 'three' }]);
+    expect(res.body.complete).toBe(true);
+    expect(readdir).not.toHaveBeenCalledWith('/workspace/one/two/three/four', { withFileTypes: true });
   });
 
   it('returns shallower repositories before deeper ones in deterministic sibling order', async () => {
@@ -2572,18 +2683,53 @@ describe('fs git-dirs', () => {
     expect(res.body.repositories).toEqual([{ path: '/workspace/worktree', name: 'worktree' }]);
   });
 
-  it('stops descending at repository boundaries', async () => {
-    const { handler, readdir } = registerGitDirs({
-      '/workspace': [['outer', 'dir']],
-      '/workspace/outer': [['.git', 'dir'], ['inner', 'dir']],
-      '/workspace/outer/inner': [['.git', 'dir']],
+  it('lists repositories inside repositories after every repository outside one', async () => {
+    const { handler } = registerGitDirs({
+      '/workspace': [['api', 'dir'], ['group', 'dir'], ['web', 'dir']],
+      '/workspace/api': [['.git', 'dir'], ['sdk', 'dir']],
+      '/workspace/api/sdk': [['.git', 'file'], ['plugin', 'dir']],
+      '/workspace/api/sdk/plugin': [['.git', 'dir']],
+      '/workspace/group': [['deep', 'dir']],
+      '/workspace/group/deep': [['tool', 'dir']],
+      '/workspace/group/deep/tool': [['.git', 'dir']],
+      '/workspace/web': [['.git', 'dir']],
     });
 
     const res = await callGitDirs(handler, { path: '/workspace' });
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.repositories).toEqual([{ path: '/workspace/outer', name: 'outer' }]);
-    expect(readdir).not.toHaveBeenCalledWith('/workspace/outer/inner', { withFileTypes: true });
+    expect(res.body.repositories.map((repo) => repo.path)).toEqual([
+      '/workspace/api',
+      '/workspace/web',
+      '/workspace/group/deep/tool',
+      '/workspace/api/sdk',
+      '/workspace/api/sdk/plugin',
+    ]);
+    expect(res.body.complete).toBe(true);
+  });
+
+  it('reaches every repository outside the others before spending the budget inside them', async () => {
+    const tree = {
+      '/workspace': [['work', 'dir']],
+      '/workspace/work': [['client', 'dir']],
+      '/workspace/work/client': [['project', 'dir']],
+      '/workspace/work/client/project': [['.git', 'dir']],
+    };
+    const services = Array.from({ length: 55 }, (_, index) => `/workspace/service-${String(index).padStart(2, '0')}`);
+    for (const service of services) {
+      tree['/workspace'].push([path.posix.basename(service), 'dir']);
+      tree[service] = [['.git', 'dir']];
+      for (let first = 0; first < 8; first += 1) {
+        tree[service].push([`first-${first}`, 'dir']);
+        tree[`${service}/first-${first}`] = Array.from({ length: 7 }, (_, second) => [`second-${second}`, 'dir']);
+      }
+    }
+    const { handler } = registerGitDirs(tree);
+
+    const res = await callGitDirs(handler, { path: '/workspace' });
+
+    expect(res.body.repositories.map((repo) => repo.path)).toEqual([...services, '/workspace/work/client/project']);
+    expect(res.body.complete).toBe(false);
   });
 
   it('skips junk directories', async () => {
@@ -2599,6 +2745,7 @@ describe('fs git-dirs', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.repositories).toEqual([{ path: '/workspace/real', name: 'real' }]);
+    expect(res.body.complete).toBe(true);
     expect(readdir).not.toHaveBeenCalledWith('/workspace/node_modules', { withFileTypes: true });
   });
 
@@ -2620,6 +2767,8 @@ describe('fs git-dirs', () => {
       { path: '/workspace/api', name: 'api' },
       { path: '/workspace/web', name: 'web' },
     ]);
+    // `notes.md` is a link to a file: nothing was left unread.
+    expect(res.body.complete).toBe(true);
   });
 
   it('walks each real directory once, so a link loop or a second link to a repository does not repeat it', async () => {
@@ -2701,26 +2850,54 @@ describe('fs git-dirs', () => {
     });
   }
 
-  it('skips unreadable subtrees without failing the scan', async () => {
-    const tree = {
-      '/workspace': [['blocked', 'dir'], ['open', 'dir']],
-      '/workspace/open': [['.git', 'dir']],
-    };
-    const blockedError = Object.assign(new Error('denied'), { code: 'EACCES' });
-    const { handler } = registerGitDirs(tree, {
-      readdir: vi.fn(async (dirPath) => {
-        if (dirPath === '/workspace/blocked') {
+  for (const failing of ['readdir', 'realpath', 'stat']) {
+    it(`skips a subtree whose ${failing} fails and reports the walk incomplete`, async () => {
+      const tree = {
+        '/workspace': [['blocked', failing === 'stat' ? 'symlink' : 'dir'], ['open', 'dir']],
+        '/workspace/open': [['.git', 'dir']],
+      };
+      const blockedError = Object.assign(new Error('denied'), { code: 'EACCES' });
+      const failsOnBlocked = (name, answer) => async (dirPath) => {
+        if (failing === name && dirPath === '/workspace/blocked') {
           throw blockedError;
         }
-        return (tree[dirPath] ?? []).map(([name, type]) => createDirent(name, type));
-      }),
+        return answer(dirPath);
+      };
+      const { handler } = registerGitDirs(tree, {
+        readdir: vi.fn(failsOnBlocked('readdir', (dirPath) => (tree[dirPath] ?? []).map(([name, type]) => createDirent(name, type)))),
+        realpath: failsOnBlocked('realpath', (dirPath) => dirPath),
+        stat: failsOnBlocked('stat', (targetPath) => ({ isDirectory: () => Boolean(tree[targetPath]) })),
+      });
+
+      const res = await callGitDirs(handler, { path: '/workspace' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.repositories).toEqual([{ path: '/workspace/open', name: 'open' }]);
+      expect(res.body.complete).toBe(false);
     });
+  }
 
-    const res = await callGitDirs(handler, { path: '/workspace' });
+  for (const code of ['ENOENT', 'ENOTDIR', 'ELOOP']) {
+    it(`calls the walk complete when a link leads to no directory (${code})`, async () => {
+      const tree = {
+        '/workspace': [['gone', 'symlink'], ['open', 'dir']],
+        '/workspace/open': [['.git', 'dir']],
+      };
+      const { handler } = registerGitDirs(tree, {
+        stat: async (targetPath) => {
+          if (targetPath === '/workspace/gone') {
+            throw Object.assign(new Error('no directory'), { code });
+          }
+          return { isDirectory: () => Boolean(tree[targetPath]) };
+        },
+      });
 
-    expect(res.statusCode).toBe(200);
-    expect(res.body.repositories).toEqual([{ path: '/workspace/open', name: 'open' }]);
-  });
+      const res = await callGitDirs(handler, { path: '/workspace' });
+
+      expect(res.body.repositories).toEqual([{ path: '/workspace/open', name: 'open' }]);
+      expect(res.body.complete).toBe(true);
+    });
+  }
 });
 
 describe('fs stat directory scope (issue 3019)', () => {
@@ -2810,7 +2987,7 @@ describe('fs stat directory error handling', () => {
       await mkdir(path.join(directory, 'fs'));
       await mkdir(path.join(directory, 'git'));
       await mkdir(path.join(directory, 'shared'));
-      const helpers = ['routes', 'canonical-path', 'workspace-target', 'byte-range', 'preview-bridge', 'workspace-file-names', 'content-search', 'search', 'windows-shell-open', 'exec-jobs', 'exec-output', 'exec-command', 'text-write'];
+      const helpers = ['routes', 'canonical-path', 'workspace-target', 'byte-range', 'preview-bridge', 'workspace-file-names', 'content-search', 'search', 'windows-shell-open', 'exec-jobs', 'exec-output', 'exec-command', 'text-write', 'text-file-routes', 'git-directories'];
       const require = createRequire(import.meta.url);
       const compiler = path.join(path.dirname(require.resolve('typescript/package.json')), 'bin/tsc');
       execFileSync(process.execPath, [
@@ -2820,11 +2997,15 @@ describe('fs stat directory error handling', () => {
         ...helpers.map((name) => fileURLToPath(new URL(`./${name}.ts`, import.meta.url))),
         fileURLToPath(new URL('../git/redaction.ts', import.meta.url)),
         fileURLToPath(new URL('../git/git-launch.ts', import.meta.url)),
+        fileURLToPath(new URL('../git-process/index.ts', import.meta.url)),
          fileURLToPath(new URL('../shared/object-guards.ts', import.meta.url)),
          fileURLToPath(new URL('../path-realpath-cache.ts', import.meta.url)),
         ...['index', 'probe-process', 'while-reachable'].map((name) => fileURLToPath(new URL(`../directory-reachability/${name}.ts`, import.meta.url))),
       ], { cwd: directory, stdio: 'pipe' });
       await copyFile(new URL('../shared/guards.ts', import.meta.url), path.join(directory, 'shared/guards.js'));
+      // zod is one of the web package's bundleDependencies, so it ships inside the package; nothing else does.
+      await mkdir(path.join(directory, 'node_modules'));
+      await symlink(path.dirname(require.resolve('zod/package.json')), path.join(directory, 'node_modules/zod'), 'junction');
       expect(() => execFileSync('node', [
         '--input-type=module',
         '--eval',
@@ -3388,10 +3569,10 @@ describe('fs html preview grants', () => {
       await mintHandler({ body: { path: pagePath }, query }, res);
       return res;
     };
-    const serve = async (url) => {
+    const serve = async (url, query = {}) => {
       const match = url.match(serveRoute.routePath);
       const res = createMockResponse();
-      await serveRoute.handler({ params: { 0: decodeURIComponent(match[1]), 1: decodeURIComponent(match[2]) }, query: {} }, res);
+      await serveRoute.handler({ params: { 0: decodeURIComponent(match[1]), 1: decodeURIComponent(match[2]) }, query }, res);
       return res;
     };
     return { mint, serve };
@@ -3432,6 +3613,12 @@ describe('fs html preview grants', () => {
 
     const secret = await serve(`/api/fs/preview/${grant}/home/user/.config/openchamber/guest-auth.json`);
     expect(secret.getHeader('access-control-allow-origin')).toBeUndefined();
+
+    // Inline preview reads enforce readRoot server-side so secret bytes never enter data: URLs.
+    const inlineData = await serve(`/api/fs/preview/${grant}/home/user/.config/openchamber/projects/p1/canvases/c1/data.json`, { inline: '1' });
+    expect(inlineData.statusCode).toBe(200);
+    const inlineSecret = await serve(`/api/fs/preview/${grant}/home/user/.config/openchamber/guest-auth.json`, { inline: '1' });
+    expect(inlineSecret.statusCode).toBe(403);
   });
 
   it('refuses unknown grants and files outside the workspace', async () => {
@@ -3605,9 +3792,9 @@ describe('GET /api/fs/search', () => {
   });
 
   it('reads Git ignores once per repository and preserves nested rules and tracked files', async () => {
-    const { spawn } = await import('node:child_process');
+    const { spawnGit } = await import('../git-process/index.js');
     const gitReads = [];
-    const ask = await register({ spawn: (...args) => { gitReads.push(args[1][1]); return spawn(...args); } });
+    const ask = await register({ startGit: (...args) => { gitReads.push(args[1][1]); return spawnGit(...args); } });
     for (let index = 0; index < 12; index++) {
       const directory = path.join(repo, `dir-${index}`);
       await mkdir(directory);

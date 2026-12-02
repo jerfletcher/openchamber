@@ -449,7 +449,6 @@ export type SessionUIState = {
   getLastUserChoice: (sessionId: string) => { agent?: string; providerID?: string; modelID?: string; variant?: string } | null
   getCurrentAgent: (sessionId: string) => string | undefined
   debugSessionMessages: (sessionId: string) => Promise<void>
-  pollForTokenUpdates: () => void
   setSessionDirectory: (sessionId: string, directory: string | null) => void
   adoptAuthoritativeSessionDirectory: (sessionId?: string) => void
 }
@@ -600,7 +599,7 @@ const resolveDraftConfigDirectory = (
   project: { path?: string | null } | null | undefined,
 ): string | null => normalizePath(draft.directoryOverride ?? null)
   ?? normalizePath(project?.path ?? null)
-  ?? (draft.target === "chat" ? getChatsRoot() : null)
+  ?? (draft.target === "chat" ? normalizePath(draft.preparedChatDirectory ?? null) ?? getChatsRoot() : null)
 
 const applyDraftTargetSelectionDefaults = (
   draft: NewSessionDraftState,
@@ -1214,7 +1213,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
         void (async () => {
           const destination = directory ?? resolveGlobalSessionDirectory(await opencodeClient.getSession(id))
           if (!destination || !stillSelected()) return
-          const admitted = await admitSession(id, destination, true)
+          const admitted = await admitSession(id, destination, true, stillSelected)
           if (!admitted || !stillSelected()) return
           get().setCurrentSession(id, admitted, options)
         })().catch((error) => console.warn('[session-admission] Could not open the session:', error))
@@ -2368,10 +2367,6 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
         tokens: m.role === "assistant" ? m.tokens : undefined,
       })),
     })
-  },
-
-  pollForTokenUpdates: () => {
-    // Handled by sync system's SSE stream
   },
 
   adoptAuthoritativeSessionDirectory: (sessionId) => {

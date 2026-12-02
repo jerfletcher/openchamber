@@ -13,10 +13,12 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -63,6 +65,8 @@ import { mcpGridI18n } from './mcp-grid.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
+import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -130,13 +134,12 @@ export const dict: Record<I18nKey, string> = {
   'commitComparison.loadError': 'تعذّر تحميل الإيداعات',
   'commitComparison.noCommits': 'لم يُعثر على إيداعات',
   'commitComparison.emptyDiff': 'لا توجد تغييرات في هذا الإيداع',
-  'chat.liveActivity.title': 'النشاط',
-  'chat.liveActivity.moreRows': '+{count} أخرى',
   'chat.liveActivity.changedFile': 'تغيير {count} ملف',
   'chat.liveActivity.changedFiles': 'تغيير {count} ملفات',
-  'chat.liveActivity.explored': 'استكشاف قاعدة الشيفرة',
+  'chat.liveActivity.working': 'جارٍ العمل…',
   'chat.liveActivity.ranCommand': 'تشغيل {count} أمر',
   'chat.liveActivity.ranCommands': 'تشغيل {count} أوامر',
+  'chat.liveActivity.explored': 'استكشاف قاعدة الشيفرة',
   'chat.liveActivity.researched': 'البحث في الويب',
   'chat.liveActivity.usedSubagent': 'استخدام {count} وكيل فرعي',
   'chat.liveActivity.usedSubagents': 'استخدام {count} وكلاء فرعيين',
@@ -170,7 +173,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.hydration.identity': 'الهوية لهذا الخادم',
   'gitView.hydration.authorizationNeeded': 'بعض الوحدات الفرعية أو ملفات LFS موجودة على خوادم لا يستطيع OpenChamber الوصول إليها بعد. اختر هوية لكل منها، ثم نزّلها مجددًا.',
   'gitView.hydration.chooseEndpoint': 'اختر خادمًا',
-  'gitView.hydration.lfsMissing': 'Git LFS غير مثبّت. ثبّت git-lfs، ثم نزّل مجددًا.',
+  'gitView.hydration.lfsMissing': 'ثبّت Git LFS على الخادم إذا لزم الأمر. شغّل الأمر git lfs install بحساب المستخدم الذي يشغّل OpenChamber، ثم أعد التنزيل.',
   'gitView.hydration.kind.submodule': 'وحدة فرعية',
   'gitView.hydration.kind.lfs': 'ملف Git LFS',
   'gitView.hydration.status.succeeded': 'اكتمل',
@@ -178,7 +181,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.hydration.status.cancelled': 'أُلغي',
   'gitView.hydration.status.authorization-required': 'يلزم التفويض',
   'gitView.hydration.status.invalid': 'إعدادات غير صالحة',
-  'gitView.hydration.status.client-missing': 'Git LFS غير مثبّت',
+  'gitView.hydration.status.client-missing': 'يلزم إعداد Git LFS',
   'gitView.hydration.status.not-needed': 'غير مطلوب',
   'gitView.publish.title': 'نشر',
   'gitView.publish.commitKept': 'تم الإيداع محليًا، لكن دفعه لم يكتمل.',
@@ -387,6 +390,7 @@ export const dict: Record<I18nKey, string> = {
   'mobile.sessions.showMore': 'إظهار {count} أخرى',
   'mobile.sessions.search.section.archived': 'المؤرشفة',
   'mobile.sessions.clearSearchAria': 'مسح البحث',
+  'mobile.sessions.showAllAria': 'عرض كل الجلسات',
   'mobile.header.noProject': 'اختر مشروعًا',
   'mobile.header.activeSession': 'الجلسة النشطة',
   'mobile.header.noSession': 'لا توجد جلسة نشطة',
@@ -791,6 +795,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.sidebar.session.export.dialog.confirm': 'تصدير',
   'sessions.sidebar.session.status.active': 'الجلسة نشطة',
   'sessions.sidebar.session.status.unread': 'تحديثات غير مقروءة',
+  'sessions.sidebar.session.status.failed': 'فشلت الجولة الأخيرة',
   'sessions.sidebar.session.status.backgroundSubagent': 'وكيل فرعي يعمل في الخلفية',
   'sessions.sidebar.session.status.backgroundCommand': 'أمر يعمل في الخلفية',
   'sessions.sidebar.session.status.backgroundImage': 'صورة قيد الإنشاء في الخلفية',
@@ -1189,7 +1194,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.stashes.actions.pop': 'تطبيق وحذف',
   'gitView.stashes.actions.stashCurrent': 'تخزين التغييرات الحالية مؤقتًا',
   'gitView.stashes.actions.stashCurrentWithCount': 'تخزين {count} ملفات مؤقتًا',
-  'gitView.stashes.confirm.drop': 'هل تريد حذف {ref}؟',
+  'gitView.stashes.confirm.drop': 'هل تريد حذف {name}؟',
   'gitView.stashes.description': 'احفظ عمليات التخزين المؤقت (stash) في Git لهذا المستودع واستعدها ونظّفها.',
   'gitView.stashes.empty.list': 'لا توجد عمليات تخزين مؤقت بعد.',
   'gitView.stashes.empty.search': 'لا توجد عمليات تخزين مؤقت مطابقة.',
@@ -1253,7 +1258,7 @@ export const dict: Record<I18nKey, string> = {
   'worktree.bootstrap.toast.failed': 'تعذّر إعداد شجرة العمل (worktree)',
   'worktree.bootstrap.toast.failedDescription': 'أُنشئت شجرة العمل، لكن الإعداد في الخلفية لم يكتمل.',
   'worktree.bootstrap.toast.authorizationRequired': 'لا يستطيع OpenChamber الوصول إلى المستودع أو وحداته الفرعية. اضبط الوصول في «تهيئة المستودع»، ثم أعد المحاولة.',
-  'worktree.bootstrap.toast.lfsClientMissing': 'ثبّت Git LFS على الخادم، ثم أعد محاولة إعداد شجرة العمل.',
+  'worktree.bootstrap.toast.lfsClientMissing': 'ثبّت Git LFS على الخادم إذا لزم الأمر. شغّل الأمر git lfs install على الخادم بحساب المستخدم الذي يشغّل OpenChamber، ثم أعد محاولة إعداد شجرة العمل.',
   'worktree.bootstrap.toast.invalidConfiguration': 'راجع إعدادات الوحدات الفرعية وGit LFS في المستودع، ثم أعد المحاولة.',
   'worktree.bootstrap.toast.repositoryTooManyFiles': 'يحتوي المستودع على عدد كبير جدًا من الملفات.',
   'worktree.bootstrap.toast.branchNameConflict': 'يتعارض اسم الفرع مع فرع موجود: الاسم نفسه، أو أحدهما متداخل داخل الآخر. أعد تسمية الفرع وأنشئ شجرة العمل مرة أخرى.',
@@ -1592,6 +1597,7 @@ export const dict: Record<I18nKey, string> = {
   'contextPanel.browser.crashed': 'توقفت هذه الصفحة عن الاستجابة',
   'contextPanel.browser.crashedHint': 'تعطلت الصفحة مرارًا. أعد التحميل للمحاولة مجددًا.',
   'contextPanel.browser.devServers.title': 'خوادم التطوير العاملة',
+  'contextPanel.browser.devServers.otherFolders': 'أخرى',
   'projectActions.toast.multipleServers': 'بدأ تشغيل عدة خوادم — اختر واحدًا في لوحة المتصفح',
   'contextPanel.browser.devServers.justStarted': 'بدأ للتو',
   'contextPanel.browser.devServers.unavailable': 'تعذّر التحقق من خوادم التطوير العاملة.',
@@ -1681,6 +1687,7 @@ export const dict: Record<I18nKey, string> = {
   'sidebarFilesTree.toast.revealFailed': 'تعذّر إظهار المسار',
   'sidebarFilesTree.toast.filenameRequired': 'اسم الملف مطلوب',
   'sidebarFilesTree.toast.writeNotSupported': 'الكتابة غير مدعومة',
+  'sidebarFilesTree.toast.createNotSupported': 'لا يستطيع هذا الخادم إنشاء الملفات بأمان. حدّث OpenChamber عليه لاستخدام ملف جديد',
   'sidebarFilesTree.toast.fileCreated': 'تم إنشاء الملف',
   'sidebarFilesTree.toast.operationFailed': 'تعذّرت العملية',
   'sidebarFilesTree.toast.uploaded': 'تم رفع الملفات',
@@ -3225,6 +3232,7 @@ export const dict: Record<I18nKey, string> = {
   'relayConnection.limitReached.title': "رفض مرحّل OpenChamber الاتصال",
   'relayConnection.limitReached.description': "عدد كبير جدًا من الأجهزة أو محاولات إعادة الاتصال لهذه النسخة. أغلق OpenChamber على جهاز آخر أو انتظر دقيقة، ثم حاول مرة أخرى.",
   'relayConnection.limitReached.retry': "حاول مرة أخرى",
+  'miniChat.window.title': 'محادثة مصغّرة',
   'miniChat.header.newSession': 'جلسة جديدة',
   'miniChat.header.session': 'الجلسة',
   'miniChat.header.defaultAgent': 'الوكيل الافتراضي',
@@ -3994,10 +4002,12 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n.ar,
   ...fileEditorAidsI18n.ar,
   ...htmlRenderI18n.ar,
+  ...browserAuthI18n.ar,
   ...documentToolbarI18n.ar,
   ...uiBlocksI18n.ar,
   ...updateDialogCanaryI18n.ar, ...updateIdleI18n.ar,
   ...aboutReleaseNotesI18n.ar,
+  ...connectionUnavailableI18n.ar,
   ...updateCheckErrorsI18n.ar,
   ...secretRequestI18n.ar,
   ...questionsInChatI18n.ar,
@@ -4043,6 +4053,8 @@ export const dict: Record<I18nKey, string> = {
   ...pluginsGridI18n.ar,
   ...integrationsCatalogI18n['ar'],
   ...diffFindI18n['ar'],
+  ...diffReviewedI18n['ar'],
+  ...gitRepositoriesI18n['ar'],
   ...contextWindowI18n['ar'],
   ...markdownOutlineI18n['ar'],
   ...markdownGithubI18n['ar'],

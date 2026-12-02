@@ -4,6 +4,8 @@ type FsPromises = typeof nodeFsPromises;
 
 export class DanglingLinkError extends Error {}
 
+export class FileExistsError extends Error {}
+
 const hasErrorCode = (value: unknown): value is { code?: unknown } => (
   value !== null && value !== undefined && 'code' in Object(value)
 );
@@ -42,17 +44,34 @@ const writeInPlace = async (fsPromises: FsPromises, filePath: string, content: s
   await overwriteOpenFile(handle, data);
 };
 
-export const createTextFileWriter = (fsPromises: FsPromises) => {
+const createNewFile = async (fsPromises: FsPromises, filePath: string) => {
+  try {
+    await fsPromises.writeFile(filePath, '', { flag: 'wx' });
+  } catch (error) {
+    if (hasErrorCode(error) && error.code === 'EEXIST') throw new FileExistsError(filePath);
+    throw error;
+  }
+};
+
+export const createKeyedSerializer = () => {
   const pending = new Map<string, Promise<void>>();
 
-  return (filePath: string, content: string) => {
-    const previous = pending.get(filePath) ?? Promise.resolve();
-    const write = previous.then(() => writeInPlace(fsPromises, filePath, content));
-    const settled = write.catch(() => {});
-    pending.set(filePath, settled);
+  return <T>(key: string, task: () => Promise<T>): Promise<T> => {
+    const previous = pending.get(key) ?? Promise.resolve();
+    const run = previous.then(task);
+    const settled = run.then(() => {}, () => {});
+    pending.set(key, settled);
     void settled.then(() => {
-      if (pending.get(filePath) === settled) pending.delete(filePath);
+      if (pending.get(key) === settled) pending.delete(key);
     });
-    return write;
+    return run;
+  };
+};
+
+export const createTextFileWriter = (fsPromises: FsPromises) => {
+  const serialize = createKeyedSerializer();
+  return {
+    write: (filePath: string, content: string) => serialize(filePath, () => writeInPlace(fsPromises, filePath, content)),
+    create: (filePath: string) => serialize(filePath, () => createNewFile(fsPromises, filePath)),
   };
 };

@@ -12,10 +12,12 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -62,6 +64,8 @@ import { mcpGridI18n } from './mcp-grid.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
+import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -129,13 +133,12 @@ export const dict = {
   'commitComparison.loadError': 'טעינת הקומיטים נכשלה',
   'commitComparison.noCommits': 'לא נמצאו קומיטים',
   'commitComparison.emptyDiff': 'אין שינויים בקומיט הזה',
-  'chat.liveActivity.title': 'פעילות',
-  'chat.liveActivity.moreRows': '+{count} נוספים',
   'chat.liveActivity.changedFile': 'שונה קובץ {count}',
   'chat.liveActivity.changedFiles': 'שונו {count} קבצים',
-  'chat.liveActivity.explored': 'סקר את בסיס הקוד',
+  'chat.liveActivity.working': 'עובד…',
   'chat.liveActivity.ranCommand': 'הורצה פקודה {count}',
   'chat.liveActivity.ranCommands': 'הורצו {count} פקודות',
+  'chat.liveActivity.explored': 'סקר את בסיס הקוד',
   'chat.liveActivity.researched': 'חיפש באינטרנט',
   'chat.liveActivity.usedSubagent': 'נעשה שימוש בסוכן משנה {count}',
   'chat.liveActivity.usedSubagents': 'נעשה שימוש ב-{count} סוכני משנה',
@@ -169,7 +172,7 @@ export const dict = {
   'gitView.hydration.identity': 'זהות לשרת הזה',
   'gitView.hydration.authorizationNeeded': 'חלק ממודולי המשנה או מקובצי ה-LFS נמצאים בשרתים ש-OpenChamber עדיין לא מגיע אליהם. יש לבחור זהות לכל אחד מהם ואז להוריד שוב.',
   'gitView.hydration.chooseEndpoint': 'בחר שרת',
-  'gitView.hydration.lfsMissing': 'Git LFS אינו מותקן. יש להתקין את git-lfs ואז להוריד שוב.',
+  'gitView.hydration.lfsMissing': 'יש להתקין Git LFS בשרת לפי הצורך. יש להריץ git lfs install בחשבון המשתמש שמפעיל את OpenChamber ולהוריד שוב.',
   'gitView.hydration.kind.submodule': 'מודול משנה',
   'gitView.hydration.kind.lfs': 'Git LFS',
   'gitView.hydration.status.succeeded': 'הושלם',
@@ -177,7 +180,7 @@ export const dict = {
   'gitView.hydration.status.cancelled': 'בוטל',
   'gitView.hydration.status.authorization-required': 'נדרשת הרשאה',
   'gitView.hydration.status.invalid': 'תצורה לא תקינה',
-  'gitView.hydration.status.client-missing': 'Git LFS אינו מותקן',
+  'gitView.hydration.status.client-missing': 'נדרשת הגדרה של Git LFS',
   'gitView.hydration.status.not-needed': 'לא נדרש',
   'gitView.publish.title': 'פרסום',
   'gitView.publish.commitKept': 'הקומיט בוצע מקומית, אבל הדחיפה שלו לא הסתיימה.',
@@ -386,6 +389,7 @@ export const dict = {
   'mobile.sessions.showMore': 'הצג עוד {count}',
   'mobile.sessions.search.section.archived': 'בארכיון',
   'mobile.sessions.clearSearchAria': 'נקה חיפוש',
+  'mobile.sessions.showAllAria': 'הצג את כל ההפעלות',
   'mobile.header.noProject': 'בחר פרויקט',
   'mobile.header.activeSession': 'הפעלה פעילה',
   'mobile.header.noSession': 'אין הפעלה פעילה',
@@ -790,6 +794,7 @@ export const dict = {
   'sessions.sidebar.session.export.dialog.confirm': 'ייצא',
   'sessions.sidebar.session.status.active': 'ההפעלה פעילה',
   'sessions.sidebar.session.status.unread': 'עדכונים שלא נקראו',
+  'sessions.sidebar.session.status.failed': 'התור האחרון נכשל',
   'sessions.sidebar.session.status.backgroundSubagent': 'סוכן משנה פועל ברקע',
   'sessions.sidebar.session.status.backgroundCommand': 'פקודה פועלת ברקע',
   'sessions.sidebar.session.status.backgroundImage': 'תמונה נוצרת ברקע',
@@ -1188,7 +1193,7 @@ export const dict = {
   'gitView.stashes.actions.pop': 'החל ומחק (pop)',
   'gitView.stashes.actions.stashCurrent': 'שמור את השינויים הנוכחיים ב-stash',
   'gitView.stashes.actions.stashCurrentWithCount': 'שמור {count} קבצים ב-stash',
-  'gitView.stashes.confirm.drop': 'למחוק את {ref}?',
+  'gitView.stashes.confirm.drop': 'למחוק את {name}?',
   'gitView.stashes.description': 'שמירה, שחזור וניקוי של רשומות Git stash במאגר הזה.',
   'gitView.stashes.empty.list': 'עדיין אין רשומות stash.',
   'gitView.stashes.empty.search': 'אין רשומות stash תואמות.',
@@ -1252,7 +1257,7 @@ export const dict = {
   'worktree.bootstrap.toast.failed': 'הגדרת עץ העבודה נכשלה',
   'worktree.bootstrap.toast.failedDescription': 'עץ העבודה נוצר, אבל ההגדרה ברקע לא הסתיימה.',
   'worktree.bootstrap.toast.authorizationRequired': 'ל-OpenChamber אין גישה למאגר או למודולי המשנה שלו. יש להגדיר גישה ב„הגדר מאגר” ולנסות שוב.',
-  'worktree.bootstrap.toast.lfsClientMissing': 'יש להתקין Git LFS בשרת ולנסות שוב את הגדרת עץ העבודה.',
+  'worktree.bootstrap.toast.lfsClientMissing': 'יש להתקין Git LFS בשרת לפי הצורך. יש להריץ git lfs install בשרת בחשבון המשתמש שמפעיל את OpenChamber ולנסות שוב את הגדרת עץ העבודה.',
   'worktree.bootstrap.toast.invalidConfiguration': 'יש לבדוק את תצורת מודולי המשנה ו-Git LFS של המאגר ולנסות שוב.',
   'worktree.bootstrap.toast.repositoryTooManyFiles': 'במאגר יש יותר מדי קבצים.',
   'worktree.bootstrap.toast.branchNameConflict': 'שם הענף מתנגש בענף קיים: אותו שם, או שאחד מקונן בתוך השני. שנו את שם הענף וצרו את עץ העבודה מחדש.',
@@ -1591,6 +1596,7 @@ export const dict = {
   'contextPanel.browser.crashed': 'הדף הזה הפסיק להגיב',
   'contextPanel.browser.crashedHint': 'הדף קרס שוב ושוב. אפשר לטעון מחדש כדי לנסות שוב.',
   'contextPanel.browser.devServers.title': 'שרתי פיתוח פעילים',
+  'contextPanel.browser.devServers.otherFolders': 'אחרים',
   'projectActions.toast.multipleServers': 'כמה שרתים הופעלו — יש לבחור אחד בחלונית הדפדפן',
   'contextPanel.browser.devServers.justStarted': 'הופעל זה עתה',
   'contextPanel.browser.devServers.unavailable': 'לא ניתן היה לבדוק אם יש שרתי פיתוח פעילים.',
@@ -1680,6 +1686,7 @@ export const dict = {
   'sidebarFilesTree.toast.revealFailed': 'הצגת הנתיב נכשלה',
   'sidebarFilesTree.toast.filenameRequired': 'יש להזין שם קובץ',
   'sidebarFilesTree.toast.writeNotSupported': 'כתיבה לא נתמכת',
+  'sidebarFilesTree.toast.createNotSupported': 'השרת הזה לא יכול ליצור קבצים בבטחה. עדכנו את OpenChamber בשרת כדי להשתמש בקובץ חדש',
   'sidebarFilesTree.toast.fileCreated': 'הקובץ נוצר',
   'sidebarFilesTree.toast.operationFailed': 'הפעולה נכשלה',
   'sidebarFilesTree.toast.uploaded': 'הקבצים הועלו',
@@ -3224,6 +3231,7 @@ export const dict = {
   'relayConnection.limitReached.title': "הממסר של OpenChamber דחה את החיבור",
   'relayConnection.limitReached.description': "יותר מדי מכשירים או חיבורים מחדש למופע הזה. יש לסגור את OpenChamber במכשיר אחר או להמתין דקה, ואז לנסות שוב.",
   'relayConnection.limitReached.retry': "לנסות שוב",
+  'miniChat.window.title': "מיני-צ'אט",
   'miniChat.header.newSession': 'הפעלה חדשה',
   'miniChat.header.session': 'הפעלה',
   'miniChat.header.defaultAgent': 'סוכן ברירת מחדל',
@@ -3993,10 +4001,12 @@ export const dict = {
   ...fileContentSearchI18n.he,
   ...fileEditorAidsI18n.he,
   ...htmlRenderI18n.he,
+  ...browserAuthI18n.he,
   ...documentToolbarI18n.he,
   ...uiBlocksI18n.he,
   ...updateDialogCanaryI18n.he, ...updateIdleI18n.he,
   ...aboutReleaseNotesI18n.he,
+  ...connectionUnavailableI18n.he,
   ...updateCheckErrorsI18n.he,
   ...secretRequestI18n.he,
   ...questionsInChatI18n.he,
@@ -4042,6 +4052,8 @@ export const dict = {
   ...pluginsGridI18n.he,
   ...integrationsCatalogI18n['he'],
   ...diffFindI18n['he'],
+  ...diffReviewedI18n['he'],
+  ...gitRepositoriesI18n['he'],
   ...contextWindowI18n['he'],
   ...markdownOutlineI18n['he'],
   ...markdownGithubI18n['he'],

@@ -157,14 +157,6 @@
         "mobile"
       ]
     },
-    "messageSearchReasoningEnabled": {
-      "scope": "instance",
-      "surfaces": [
-        "web",
-        "desktop",
-        "mobile"
-      ]
-    },
     "agentControlToolEnabled": {
       "scope": "instance"
     },
@@ -506,6 +498,9 @@
     "showToolFileIcons": {
       "scope": "profile"
     },
+    "showLiveActivityPreview": {
+      "scope": "profile"
+    },
     "codeBlockLineWrap": {
       "scope": "profile"
     },
@@ -678,6 +673,9 @@
     "savePastedImagesAsFiles": {
       "scope": "profile"
     },
+    "keepModelOnAgentSwitch": {
+      "scope": "profile"
+    },
     "followUpBehavior": {
       "scope": "profile"
     },
@@ -832,6 +830,9 @@
       "scope": "profile"
     },
     "sessionWorkEnabled": {
+      "scope": "profile"
+    },
+    "sessionWorkAutoDoneDays": {
       "scope": "profile"
     },
     "sessionReviewOfferEnabled": {
@@ -1069,6 +1070,10 @@
       "local": true
     },
     "gitSidebarWidth": {
+      "scope": "device",
+      "local": true
+    },
+    "lastGitPanelScope": {
       "scope": "device",
       "local": true
     },

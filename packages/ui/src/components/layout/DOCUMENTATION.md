@@ -80,6 +80,9 @@ new-session draft decline it.
 - The running or unread mark sits at the tab's end and takes room only while
   shown. The project icon sits at the start; on hover or keyboard focus the
   close button takes its slot, so the tab reserves no room for a control.
+- A lead session's tab carries the sidebar's muted lead mark between the
+  project icon and the title, so the working set shows which of its sessions
+  are leads.
 - The session menu opens on right-click only, without changing the active
   tab. It is the sidebar row's session menu (`SessionActionsMenuItems` in
   `components/session/sidebar/sessions/`, through
@@ -181,9 +184,35 @@ so it survives the sidebar closing and reopening. A folder change remounts the t
 - Rail modifier badges reset on release, blur or digit consumption. A digit
   stays consumed until the next hold, and the configuration control takes no
   digit or sortable position. Disconnected integrations close their surfaces.
-- The Git rail badge uses the same root and nested repository selection as
-  GitView. A remembered nested repository refreshes independently because the
-  chat keeps only its root warm. Git activity does not leak to other surfaces.
+- The Git rail badge uses the same root and the same repository list as
+  GitView and counts the changed files of every listed repository together
+  (`countChangedFiles`). It reads their statuses only while the badge
+  can show and no surface showing the repositories reads them already; while
+  the Work Status card hides the badge it refreshes only a remembered nested
+  repository, because the chat keeps only its root warm. Git activity does not
+  leak to other surfaces.
+- During a width animation of the sidebar or a context zone, the chat takes
+  its end width on the click (`usePinWidthThroughLayoutAnimation` on the chat's
+  wrapper in `MainLayout`): the transcript re-wraps once, at the start, both
+  when a panel opens and when it closes, and the panel or sidebar finishes its
+  own animation around the settled text. While a closing panel or sidebar
+  slides away, the wider chat runs under the edge that is still moving and is
+  clipped there. The end width is the chat area's live width minus the growth
+  of every animating sibling (its declared width against its rendered width),
+  recomputed whenever a sibling's declared width changes during the animation:
+  a second toggle, an expanded size or the work-status reservation can arrive
+  in a later commit. The pinned wrapper sits against the chat edge that does
+  not move (the end edge when only something before the chat animates, such
+  as the sidebar), so the text is already where it will stay; anchored at the
+  moving edge, a centered column slid past its place and jumped back when the
+  pin released. When the text column is at its maximum width at the start and
+  the chat stays at least that wide, the text cannot re-wrap, so nothing is
+  pinned and the centered column glides with the chat. A width drag clears the
+  pin until the layout settles.
+- Rail items are memoized and each `SortableContext` gets an id array that
+  keeps its identity until the surfaces change. dnd-kit hands a new context to
+  every sortable item when its `items` array is new, which re-rendered every
+  rail item, with its tooltip and context menu, on each panel toggle.
 - Guest badges clear when the visible panel opens, while microphone activity
   remains visible on that panel. Counts stay in accessible labels and tooltips;
   state indicators remain steady and selection remains neutral.
@@ -383,6 +412,14 @@ window at the start and after scrolling, next to a clipped tab too. A strip that
 drag through the header. Tab controls keep their no-drag class for the header's
 gesture handler; open dialogs and menus turn the gap regions off like the
 header's.
+
+### Why the lead mark sits before the title and not at the tab's end
+
+The one-line sidebar row puts the flag before the title, and the tab is a
+one-line row, so the mark sits on the same side in both places. It goes after
+the project icon rather than in its slot: the close button takes that slot on
+hover, so a flag there would push the project identity aside or vanish under
+the close button.
 
 ### Why grouped hidden settings and not a visible allowlist
 

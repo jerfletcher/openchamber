@@ -61,6 +61,7 @@ import { useSessionMessagesSelector, useSessionRenderable, useSessionSelector } 
 import type { State } from '@/sync/types';
 import { useSync } from '@/sync/use-sync';
 import { useUIStore } from '@/stores/useUIStore';
+import { carryColumnLevelToAgent } from './columnAgentLevel';
 import { useModelLists } from '@/hooks/useModelLists';
 import { useIsTextTruncated } from '@/hooks/useIsTextTruncated';
 import { formatEffortLabel, getCycledPrimaryAgentName, getEffortTone, getEffortToneClass, isPrimaryMode, type MobileControlsPanel } from './mobileControlsUtils';
@@ -323,8 +324,8 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
     const { focusInput: focusColumnInput } = useChatColumnActions();
     const columnDirectory = useChatSessionSelection().directory;
     const catalogDirectory = selection ? columnDirectory ?? undefined : undefined;
-    const { isReady, isUnavailable } = useOpenCodeReadiness('models', catalogDirectory);
-    const { isReady: canSelectAgent, isUnavailable: agentsUnavailable } = useOpenCodeReadiness('agents', catalogDirectory);
+    const { isReady, isLoaded: modelsLoaded, isUnavailable } = useOpenCodeReadiness('models', catalogDirectory);
+    const { isReady: canSelectAgent, isLoaded: agentsLoaded, isUnavailable: agentsUnavailable } = useOpenCodeReadiness('agents', catalogDirectory);
     const readinessLabel = isUnavailable ? t('common.unavailable') : t('common.loading');
     const providers = useConfigStore((state) => selectProvidersForDirectory(state, catalogDirectory));
     const catalogAgents = useConfigStore((state) => selectConfigAgentsForDirectory(state, catalogDirectory));
@@ -332,9 +333,9 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
     const loadCatalogAgents = useConfigStore((state) => state.loadAgents);
     React.useEffect(() => {
         if (!catalogDirectory) return;
-        if (!isReady) void loadCatalogProviders({ directory: catalogDirectory, source: 'ModelControls:column' });
-        if (!canSelectAgent) void loadCatalogAgents({ directory: catalogDirectory, source: 'ModelControls:column' });
-    }, [canSelectAgent, catalogDirectory, isReady, loadCatalogAgents, loadCatalogProviders]);
+        if (!modelsLoaded) void loadCatalogProviders({ directory: catalogDirectory, source: 'ModelControls:column' });
+        if (!agentsLoaded) void loadCatalogAgents({ directory: catalogDirectory, source: 'ModelControls:column' });
+    }, [agentsLoaded, catalogDirectory, loadCatalogAgents, loadCatalogProviders, modelsLoaded]);
     const getAgentColor = useAgentColors();
     const favoriteAgents = useUIStore((state) => state.favoriteAgents);
     const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
@@ -1013,7 +1014,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
             return;
         } else if (!recordModel.outranksSaved && shouldPreserveManualModelOverride({
             selectionSource: useConfigStore.getState().selectionSource,
-            savedSessionModel,
+            savedSessionModel, sessionModelPick: recordModel.pick,
             candidate: latestLoadedUserChoice,
         })) {
             if (savedSessionModel) {
@@ -1397,11 +1398,8 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         if (selection) {
             if (!controlledSessionId) return;
             pickSessionAgent(controlledSessionId, agentName);
-            if (
-                currentProviderId && currentModelId && selection.variant !== undefined
-                && getAgentModelVariantForSession(controlledSessionId, agentName, currentProviderId, currentModelId) === undefined
-            ) {
-                saveAgentModelVariantForSession(controlledSessionId, agentName, currentProviderId, currentModelId, selection.variant);
+            if (currentProviderId && currentModelId) {
+                carryColumnLevelToAgent(controlledSessionId, agentName, { providerId: currentProviderId, modelId: currentModelId }, selection.variant, { fillUnremembered: true });
             }
             addRecentAgent(agentName);
             if (options?.closeModelSelector ?? true) {
@@ -1416,7 +1414,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
             if (currentSessionId) {
                 pickSessionAgent(currentSessionId, agentName);
             }
-            setAgent(agentName);
+            setAgent(agentName, { pick: true });
             addRecentAgent(agentName);
             const dedicatedProvider = providers.find((p) => p.id === agentName);
             const targetProviderId = dedicatedProvider?.id || (agentName === 'antigravity' ? 'antigravity' : null);
@@ -1452,10 +1450,8 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         currentModelId,
         currentProviderId,
         currentSessionId,
-        getAgentModelVariantForSession,
         isCompact,
         pickSessionAgent,
-        saveAgentModelVariantForSession,
         setAgent,
         setAgentMenuOpen,
         selection,
@@ -1832,7 +1828,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
     const handleMobileModelApply = (providerId: string, modelId: string) => {
         const result = selection
             ? applyModelSelectionWithVariant(providerId, modelId, resolveModelVariantSelection(providerId, modelId) ?? null)
-            : tryApplyModelSelection(providerId, modelId);
+            : tryApplyModelSelection(providerId, modelId, resolveLiveAgentName() ?? undefined);
         if (result !== 'applied') {
             if (result === 'provider-missing') {
                 console.error('[ModelControls] Provider not available for selection:', providerId);
@@ -1872,7 +1868,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
                     labels={modelPickerLabels}
                     selectedModel={currentProviderId && currentModelId ? { providerID: currentProviderId, modelID: currentModelId } : null}
                     leadingEntry={isAntigravityAgent ? null : autoEntry}
-                    searchAction={selection ? null : { label: t('chat.modelControls.addNewProvider'), icon: 'add', onSelect: openAddProviderSettings }}
+                    searchAction={selection ? null : { label: t('chat.modelControls.addNewProvider'), icon: 'add', onSelect: openAddProviderSettings, iconOnly: true }}
                     isFavorite={(entry) => isFavoriteModel(entry.providerID, entry.modelID)}
                     onToggleFavorite={(entry) => toggleFavoriteModel(entry.providerID, entry.modelID)}
                     onEntryDetails={(entry) => {

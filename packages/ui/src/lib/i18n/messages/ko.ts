@@ -13,10 +13,12 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -63,6 +65,8 @@ import { mcpGridI18n } from './mcp-grid.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
+import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -131,13 +135,12 @@ export const dict: Record<I18nKey, string> = {
   'commitComparison.loadError': '커밋을 불러오지 못했습니다',
   'commitComparison.noCommits': '커밋을 찾을 수 없습니다',
   'commitComparison.emptyDiff': '이 커밋에는 변경 사항이 없습니다',
-  'chat.liveActivity.title': '활동',
-  'chat.liveActivity.moreRows': '{count}개 더 보기',
   'chat.liveActivity.changedFile': '파일 {count}개 변경',
   'chat.liveActivity.changedFiles': '파일 {count}개 변경',
-  'chat.liveActivity.explored': '코드베이스 탐색',
+  'chat.liveActivity.working': '작업 중…',
   'chat.liveActivity.ranCommand': '명령 {count}개 실행',
   'chat.liveActivity.ranCommands': '명령 {count}개 실행',
+  'chat.liveActivity.explored': '코드베이스 탐색',
   'chat.liveActivity.researched': '웹 조사',
   'chat.liveActivity.usedSubagent': '하위 에이전트 {count}개 사용',
   'chat.liveActivity.usedSubagents': '하위 에이전트 {count}개 사용',
@@ -173,7 +176,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.hydration.identity': '이 서버의 아이덴티티',
   'gitView.hydration.authorizationNeeded': '일부 서브모듈이나 LFS 파일이 OpenChamber가 아직 닿지 않는 서버에 있습니다. 각각 아이덴티티를 고른 뒤 다시 다운로드하세요.',
   'gitView.hydration.chooseEndpoint': '서버 선택',
-  'gitView.hydration.lfsMissing': 'Git LFS가 설치되어 있지 않습니다. git-lfs를 설치한 뒤 다시 다운로드하세요.',
+  'gitView.hydration.lfsMissing': '필요하면 서버에 Git LFS를 설치하세요. OpenChamber를 실행하는 계정에서 git lfs install을 실행한 다음 다시 다운로드하세요.',
   'gitView.hydration.kind.submodule': '하위 모듈',
   'gitView.hydration.kind.lfs': 'Git LFS',
   'gitView.hydration.status.succeeded': '완료됨',
@@ -181,7 +184,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.hydration.status.cancelled': '취소됨',
   'gitView.hydration.status.authorization-required': '승인 필요',
   'gitView.hydration.status.invalid': '잘못된 구성',
-  'gitView.hydration.status.client-missing': 'Git LFS 미설치',
+  'gitView.hydration.status.client-missing': 'Git LFS 설정 필요',
   'gitView.hydration.status.not-needed': '필요 없음',
   'gitView.publish.title': '게시',
   'gitView.publish.pushTo': '푸시 위치…',
@@ -218,10 +221,12 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n.ko,
   ...fileEditorAidsI18n.ko,
   ...htmlRenderI18n.ko,
+  ...browserAuthI18n.ko,
   ...documentToolbarI18n.ko,
   ...uiBlocksI18n.ko,
   ...updateDialogCanaryI18n.ko, ...updateIdleI18n.ko,
   ...aboutReleaseNotesI18n.ko,
+  ...connectionUnavailableI18n.ko,
   ...updateCheckErrorsI18n.ko,
   ...secretRequestI18n.ko,
   ...questionsInChatI18n.ko,
@@ -267,6 +272,8 @@ export const dict: Record<I18nKey, string> = {
   ...pluginsGridI18n.ko,
   ...integrationsCatalogI18n['ko'],
   ...diffFindI18n['ko'],
+  ...diffReviewedI18n['ko'],
+  ...gitRepositoriesI18n['ko'],
   ...contextWindowI18n['ko'],
   ...markdownOutlineI18n['ko'],
   ...markdownGithubI18n['ko'],
@@ -474,6 +481,7 @@ export const dict: Record<I18nKey, string> = {
   'mobile.sessions.showMore': '{count}개 더 보기',
   'mobile.sessions.search.section.archived': '보관됨',
   'mobile.sessions.clearSearchAria': '검색 지우기',
+  'mobile.sessions.showAllAria': '모든 세션 표시',
   'mobile.header.noProject': '프로젝트 선택',
   'mobile.header.activeSession': '활성 세션',
   'mobile.header.noSession': '활성 세션 없음',
@@ -878,6 +886,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.sidebar.session.export.dialog.confirm': '내보내기',
   'sessions.sidebar.session.status.active': '활성 세션',
   'sessions.sidebar.session.status.unread': '읽지 않은 업데이트',
+  'sessions.sidebar.session.status.failed': '마지막 턴 실패',
   'sessions.sidebar.session.status.backgroundSubagent': '하위 에이전트가 백그라운드에서 실행 중',
   'sessions.sidebar.session.status.backgroundCommand': '명령이 백그라운드에서 실행 중',
   'sessions.sidebar.session.status.backgroundImage': '백그라운드에서 이미지 생성 중',
@@ -1277,7 +1286,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.stashes.actions.pop': 'Pop',
   'gitView.stashes.actions.stashCurrent': 'Stash current changes',
   'gitView.stashes.actions.stashCurrentWithCount': 'Stash {count} files',
-  'gitView.stashes.confirm.drop': 'Drop {ref}?',
+  'gitView.stashes.confirm.drop': 'Drop {name}?',
   'gitView.stashes.description': 'Save, restore, and clean up Git stashes for this repository.',
   'gitView.stashes.empty.list': 'No stashes yet.',
   'gitView.stashes.empty.search': 'No matching stashes.',
@@ -1341,7 +1350,7 @@ export const dict: Record<I18nKey, string> = {
   'worktree.bootstrap.toast.failed': '워크트리 설정 실패',
   'worktree.bootstrap.toast.failedDescription': '워크트리는 생성되었지만 백그라운드 설정이 완료되지 않았습니다.',
   'worktree.bootstrap.toast.authorizationRequired': 'OpenChamber가 저장소나 서브모듈에 닿지 않습니다. 저장소 구성에서 접근을 설정한 뒤 다시 시도하세요.',
-  'worktree.bootstrap.toast.lfsClientMissing': '서버에 Git LFS를 설치한 후 워크트리 설정을 다시 시도하세요.',
+  'worktree.bootstrap.toast.lfsClientMissing': '필요하면 서버에 Git LFS를 설치하세요. 서버에서 OpenChamber를 실행하는 계정으로 git lfs install을 실행한 다음 워크트리 설정을 다시 시도하세요.',
   'worktree.bootstrap.toast.invalidConfiguration': '저장소의 하위 모듈 및 Git LFS 설정을 검토한 후 다시 시도하세요.',
   'worktree.bootstrap.toast.repositoryTooManyFiles': '저장소에 파일이 너무 많습니다.',
   'worktree.bootstrap.toast.branchNameConflict': '브랜치 이름이 기존 브랜치와 충돌합니다. 이름이 같거나 한쪽이 다른 쪽 안에 중첩되어 있습니다. 브랜치 이름을 바꾸고 워크트리를 다시 만드세요.',
@@ -1680,6 +1689,7 @@ export const dict: Record<I18nKey, string> = {
   'contextPanel.browser.crashed': '이 페이지가 응답하지 않습니다',
   'contextPanel.browser.crashedHint': '페이지가 반복해서 중단되었습니다. 다시 시도하려면 새로 고치세요.',
   'contextPanel.browser.devServers.title': '실행 중인 개발 서버',
+  'contextPanel.browser.devServers.otherFolders': '기타',
   'projectActions.toast.multipleServers': '여러 서버가 시작되었습니다. 브라우저 패널에서 선택하세요',
   'contextPanel.browser.devServers.justStarted': '방금 시작됨',
   'contextPanel.browser.devServers.unavailable': '실행 중인 개발 서버를 확인하지 못했습니다.',
@@ -1775,6 +1785,7 @@ export const dict: Record<I18nKey, string> = {
   'sidebarFilesTree.toast.revealFailed': '경로 표시 실패',
   'sidebarFilesTree.toast.filenameRequired': '파일 이름 필수',
   'sidebarFilesTree.toast.writeNotSupported': '쓰기를 지원하지 않음',
+  'sidebarFilesTree.toast.createNotSupported': '이 서버는 파일을 안전하게 만들 수 없습니다. 새 파일을 사용하려면 서버의 OpenChamber를 업데이트하세요',
   'sidebarFilesTree.toast.fileCreated': '파일 생성됨',
   'sidebarFilesTree.toast.operationFailed': '작업 실패',
   'sidebarFilesTree.toast.uploaded': '파일을 업로드했습니다',
@@ -3334,6 +3345,7 @@ export const dict: Record<I18nKey, string> = {
   'relayConnection.limitReached.title': "Relay가 연결을 거부했습니다",
   'relayConnection.limitReached.description': "이 인스턴스에 연결된 기기 또는 재연결이 너무 많습니다. 다른 기기에서 OpenChamber를 닫거나 1분 기다린 뒤 다시 시도하세요.",
   'relayConnection.limitReached.retry': "다시 시도",
+  'miniChat.window.title': '미니 채팅',
   'miniChat.header.newSession': '새 세션',
   'miniChat.header.session': '세션',
   'miniChat.header.defaultAgent': '기본 에이전트',
