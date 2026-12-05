@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { validateStrictUiProgram } from '@openchamber/sdk/ui-blocks';
 import { inspectLocalImage } from '../markdown-image-grants/inspect-image.js';
 import { isString } from '../shared/guards.js';
 import { isOperatorChildSession } from '../session-lineage.js';
@@ -305,6 +306,15 @@ export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, 
   const [field, content] = ui.trim() ? ['ui', ui] as const : ['html', html] as const;
   if (content.length > RENDER_PAGE_MAX_HTML_LENGTH) {
     throw new OpenChamberControlError(`${field} is ${content.length} characters; the limit is ${RENDER_PAGE_MAX_HTML_LENGTH}. Make the page smaller`, 400);
+  }
+  if (field === 'ui') {
+    const validated = validateStrictUiProgram(content);
+    if (!validated.ok) {
+      throw new OpenChamberControlError(
+        `Invalid openui-lang ui program; fix the syntax or structure and retry with a complete program:\n${validated.errors.join('\n')}`,
+        400,
+      );
+    }
   }
   const title = (isText(input.title) ? input.title.trim() : '')
     || (html ? renderPageTitleFromHtml(html) : '')

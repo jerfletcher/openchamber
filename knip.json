@@ -92,6 +92,7 @@
         "src/index.ts",
         "scripts/check-guest.ts",
         "src/ui/index.ts",
+        "src/ui-blocks/index.ts",
         "src/schemas.ts",
         "src/**/*.{test,spec}.ts",
         "scripts/**/*.{test,spec}.ts"
