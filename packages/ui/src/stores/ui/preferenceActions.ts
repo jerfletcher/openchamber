@@ -5,7 +5,7 @@ import type { SessionTiledState, UIStore, UIStoreSlice } from './types';
 
 const DEFAULT_SESSION_TILED_STATE: SessionTiledState = {
   enabled: false,
-  layout: 'grid-4',
+  layout: 'auto',
   pinnedId: null,
   sessionIds: [],
 };

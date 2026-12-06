@@ -22,6 +22,19 @@ export interface TiledLayoutMetrics {
 }
 
 /**
+ * The adaptive-default collapse rule, extracted so it stays testable without
+ * a DOM: with the `auto` preset, a swarm whose active-agent count is 1 or less
+ * collapses to a single window instead of drawing an idle second pane; when
+ * activity rises back above one the tiles re-pop automatically. Fixed layouts
+ * never collapse — an explicit grid choice is a deliberate request for tiles.
+ * `hasPinnedSlot` keeps an explicit pin (a subagent or the Plan card) from
+ * being collapsed away by the auto rule.
+ */
+export function shouldCollapseSwarmToSingle(layout: TiledLayoutVariant, activeCount: number, hasPinnedSlot = false): boolean {
+  return layout === 'auto' && activeCount <= 1 && !hasPinnedSlot;
+}
+
+/**
  * Resolve a layout preset (and, for `auto`, the activity count that picks it)
  * into the effective layout, its grid classes, and the secondary-pane cap.
  * Extracted verbatim from the swarm view so a generic tiled surface can lay

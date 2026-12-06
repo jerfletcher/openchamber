@@ -19,8 +19,10 @@ describe('per-session tiled state', () => {
     ui().setTiledSessionIds(['x', 'y']);
 
     useSessionUIStore.setState({ currentSessionId: 'session-b' });
+    // A session with no saved state falls back to DEFAULT_SESSION_TILED_STATE:
+    // view off, adaptive `auto` layout.
     expect(ui().tiledSwarmViewEnabled).toBe(false);
-    expect(ui().tiledSwarmLayout).toBe('grid-4');
+    expect(ui().tiledSwarmLayout).toBe('auto');
     expect(ui().tiledSwarmPinnedId).toBeNull();
     expect(ui().tiledSessionIds).toEqual([]);
     ui().setTiledSwarmLayout('split-2');
@@ -46,7 +48,7 @@ describe('per-session tiled state', () => {
 
     useSessionUIStore.setState({ currentSessionId: null });
     expect(ui().tiledSwarmViewEnabled).toBe(false);
-    expect(ui().tiledSwarmLayout).toBe('grid-4');
+    expect(ui().tiledSwarmLayout).toBe('auto');
     expect(ui().tiledSwarmPinnedId).toBeNull();
     expect(ui().tiledSessionIds).toEqual([]);
     expect(ui().tiledStateBySession['session-a']).toBeDefined();

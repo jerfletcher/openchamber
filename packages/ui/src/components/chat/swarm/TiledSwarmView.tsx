@@ -21,7 +21,7 @@ import { getProviderModelDisplayName } from '@/lib/modelDisplay';
 import { useConfigStore } from '@/stores/useConfigStore';
 import type { Session as SessionInfo } from '@/lib/opencode/model';
 import { TiledSessionsView } from '@/components/chat/swarm/TiledSessionsView';
-import { resolveTiledLayout } from '@/components/chat/swarm/tiledLayout';
+import { resolveTiledLayout, shouldCollapseSwarmToSingle } from '@/components/chat/swarm/tiledLayout';
 import { collectWorkflowAgentIds, computeSwarmSessions } from '@/components/chat/swarm/swarmSessionIds';
 import { buildExecutionTree, extractSessionPlanItems, type PlanStatus } from '@/components/chat/swarm/swarmPlanProgress';
 
@@ -419,12 +419,23 @@ export const TiledSwarmView: React.FC<{ active?: boolean }> = ({ active = true }
   // resolver rather than the generic view.
   const { slotCap: maxSlots } = resolveTiledLayout(tiledLayout, activeCount);
 
+  // Adaptive default: while the layout is `auto`, a swarm with at most one
+  // active agent collapses to a single window instead of an idle second pane;
+  // tiles re-pop by themselves when activity rises back above one. An explicit
+  // pin (subagent or Plan) keeps the deck alive, and fixed layouts never
+  // collapse — those are deliberate requests for tiles. Explicitly exiting the
+  // tiled view flips `tiledSwarmViewEnabled` off entirely, so this rule can
+  // never fight a user who exited.
+  const collapsedToSingle = shouldCollapseSwarmToSingle(tiledLayout, activeCount, Boolean(pinnedId));
+
   const planPinned = pinnedId === SWARM_PLAN_PIN_ID;
 
   // A pinned subagent takes the first slot; the rest fill by priority rank.
   const visible = React.useMemo(() => {
     if (planPinned) return rows.slice(0, Math.max(0, maxSlots - 1));
-    const pinned = pinnedId ? rows.find((row) => row.child.id === pinnedId) : undefined;
+    // No pin: nothing to reorder, so skip the filter allocation entirely.
+    if (!pinnedId) return rows.slice(0, maxSlots);
+    const pinned = rows.find((row) => row.child.id === pinnedId);
     const rest = rows.filter((row) => row !== pinned);
     return (pinned ? [pinned, ...rest] : rest).slice(0, maxSlots);
   }, [rows, pinnedId, maxSlots, planPinned]);
@@ -479,7 +490,7 @@ export const TiledSwarmView: React.FC<{ active?: boolean }> = ({ active = true }
 
         <div className="flex items-center gap-1.5">
           <div className="flex items-center rounded-md border border-border/40 bg-background/50 p-0.5">
-            {layoutButton('auto', 'Auto', 'Pick the layout from the number of active agents')}
+            {layoutButton('auto', 'Auto', 'Adaptive: single window for one active agent, tiles when more are busy')}
             {layoutButton('grid-4', '2x2', '4-Way Split Grid (2x2)')}
             {layoutButton('columns-3', '3-Col', '3 Columns Side-by-Side')}
             {layoutButton('split-2', '1:1', '1:1 Split Screen')}
@@ -517,60 +528,68 @@ export const TiledSwarmView: React.FC<{ active?: boolean }> = ({ active = true }
         </div>
       </div>
 
-      <TiledSessionsView
-        sessionIds={sessionIds}
-        layout={tiledLayout}
-        activeCount={activeCount}
-        // The lead pane is a grid cell too: the old deck drew the primary
-        // panel plus `maxSlots` secondary panes (4 cells in 2x2).
-        maxSlots={maxSlots + 1}
-        renderPane={({ index, sessionId }) => {
-          if (index === 0) return <SwarmPrimaryPane active={active} />;
-          if (sessionId === SWARM_PLAN_PIN_ID) {
+      {collapsedToSingle ? (
+        // Adaptive collapse: one active agent gets the full-width window
+        // instead of a deck with idle telemetry slots.
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <SwarmPrimaryPane active={active} />
+        </div>
+      ) : (
+        <TiledSessionsView
+          sessionIds={sessionIds}
+          layout={tiledLayout}
+          activeCount={activeCount}
+          // The lead pane is a grid cell too: the old deck drew the primary
+          // panel plus `maxSlots` secondary panes (4 cells in 2x2).
+          maxSlots={maxSlots + 1}
+          renderPane={({ index, sessionId }) => {
+            if (index === 0) return <SwarmPrimaryPane active={active} />;
+            if (sessionId === SWARM_PLAN_PIN_ID) {
+              return (
+                <SwarmStatsCard
+                  slotNumber={index}
+                  sessionId={currentSessionId}
+                  directory={effectiveDirectory || null}
+                  rows={rows}
+                  full
+                  isPinnedPlan
+                  pinnedId={pinnedId}
+                  onSetPinned={setPinnedId}
+                  onPin={setPinnedId}
+                  onSelectSession={handleSelectSession}
+                />
+              );
+            }
             return (
+              <SubagentSlot
+                row={rowsById.get(sessionId)}
+                rows={rows}
+                slotNumber={index}
+                directory={effectiveDirectory || null}
+                sessionId={currentSessionId}
+                fullStats={index === visible.length + (planPinned ? 2 : 1)}
+                showSwitcher={(rows.length > 0 || planPinned) && index === 1}
+                pinnedId={pinnedId}
+                onPin={setPinnedId}
+                onSelectSession={handleSelectSession}
+              />
+            );
+          }}
+          renderEmptySlot={({ index }) => (index === 0
+            ? <SwarmPrimaryPane active={active} />
+            : (
               <SwarmStatsCard
                 slotNumber={index}
                 sessionId={currentSessionId}
                 directory={effectiveDirectory || null}
                 rows={rows}
-                full
-                isPinnedPlan
-                pinnedId={pinnedId}
-                onSetPinned={setPinnedId}
+                full={index === visible.length + (planPinned ? 2 : 1)}
                 onPin={setPinnedId}
                 onSelectSession={handleSelectSession}
               />
-            );
-          }
-          return (
-            <SubagentSlot
-              row={rowsById.get(sessionId)}
-              rows={rows}
-              slotNumber={index}
-              directory={effectiveDirectory || null}
-              sessionId={currentSessionId}
-              fullStats={index === visible.length + (planPinned ? 2 : 1)}
-              showSwitcher={(rows.length > 0 || planPinned) && index === 1}
-              pinnedId={pinnedId}
-              onPin={setPinnedId}
-              onSelectSession={handleSelectSession}
-            />
-          );
-        }}
-        renderEmptySlot={({ index }) => (index === 0
-          ? <SwarmPrimaryPane active={active} />
-          : (
-            <SwarmStatsCard
-              slotNumber={index}
-              sessionId={currentSessionId}
-              directory={effectiveDirectory || null}
-              rows={rows}
-              full={index === visible.length + (planPinned ? 2 : 1)}
-              onPin={setPinnedId}
-              onSelectSession={handleSelectSession}
-            />
-          ))}
-      />
+            ))}
+        />
+      )}
     </div>
   );
 };

@@ -13,6 +13,7 @@ import type { Session } from '@/lib/opencode/model';
  */
 let currentSessionId: string | null = 'lead';
 let liveSessions: Session[] = [];
+let sessionStatuses: Record<string, { type: string }> = {};
 type CapturedProps = {
   sessionIds: readonly string[];
   layout: string;
@@ -79,6 +80,9 @@ mock.module('@/components/chat/swarm/tiledLayout', () => ({
     gridClassName: '',
     slotCap: layout === 'split-2' ? 1 : layout === 'columns-3' ? 2 : 3,
   }),
+  shouldCollapseSwarmToSingle: (layout: UIState['tiledSwarmLayout'], activeCount: number, hasPinnedSlot = false) => (
+    layout === 'auto' && activeCount <= 1 && !hasPinnedSlot
+  ),
 }));
 await mockPartial('@/sync/session-ui-store', () => import('@/sync/session-ui-store'), {
   useSessionUIStore: <R,>(selector: (state: { currentSessionId: string | null; setCurrentSession: (...args: unknown[]) => void }) => R): R => (
@@ -88,7 +92,7 @@ await mockPartial('@/sync/session-ui-store', () => import('@/sync/session-ui-sto
 mock.module('@/sync/session-actions', () => ({ abortCurrentOperation: () => Promise.resolve() }));
 await mockPartial('@/sync/sync-context', () => import('@/sync/sync-context'), {
   useAllLiveSessions: () => liveSessions,
-  useAllSessionStatuses: () => ({}),
+  useAllSessionStatuses: () => sessionStatuses,
   useSessionMessages: () => [],
   useSessionMessageRecords: () => [],
   useDirectorySync: (selector: (state: { permission: Record<string, unknown>; form: Record<string, unknown> }) => unknown) => (
@@ -224,5 +228,64 @@ describe('TiledSwarmView preset', () => {
     expect(uiState.tiledSwarmPinnedId).toBe('__plan__');
     uiState.tiledSwarmPinnedId = null;
     uiState.setTiledSwarmPinnedId = () => undefined;
+  });
+
+  test('auto layout collapses to a single window when no subagents are active', () => {
+    uiState.tiledSwarmLayout = 'auto';
+    currentSessionId = 'lead';
+    liveSessions = [session('lead')];
+    sessionStatuses = {};
+    captured = null;
+    const markup = renderToStaticMarkup(<TiledSwarmView />);
+    // The deck is not drawn; the collapsed single window shows the lead pane.
+    expect(captured).toBeNull();
+    expect(markup).toContain('Primary Agent (Lead)');
+    uiState.tiledSwarmLayout = 'grid-4';
+  });
+
+  test('auto layout re-pops tiles when activity rises above one agent', () => {
+    uiState.tiledSwarmLayout = 'auto';
+    currentSessionId = 'lead';
+    liveSessions = [session('lead'), session('a', 'lead'), session('b', 'lead')];
+    sessionStatuses = { a: { type: 'busy' }, b: { type: 'busy' } };
+    const props = renderPreset();
+    expect(props.sessionIds).toEqual(['lead', 'a', 'b']);
+    sessionStatuses = {};
+    uiState.tiledSwarmLayout = 'grid-4';
+  });
+
+  test('auto layout collapses again once activity drops back to one agent', () => {
+    uiState.tiledSwarmLayout = 'auto';
+    currentSessionId = 'lead';
+    liveSessions = [session('lead'), session('a', 'lead'), session('b', 'lead')];
+    sessionStatuses = { a: { type: 'busy' } };
+    captured = null;
+    renderToStaticMarkup(<TiledSwarmView />);
+    expect(captured).toBeNull();
+    sessionStatuses = {};
+    uiState.tiledSwarmLayout = 'grid-4';
+  });
+
+  test('an explicit pin keeps the deck alive even when auto would collapse', () => {
+    uiState.tiledSwarmLayout = 'auto';
+    currentSessionId = 'lead';
+    liveSessions = [session('lead')];
+    sessionStatuses = {};
+    uiState.tiledSwarmPinnedId = '__plan__';
+    captured = null;
+    renderToStaticMarkup(<TiledSwarmView />);
+    expect(captured).not.toBeNull();
+    uiState.tiledSwarmPinnedId = null;
+    uiState.tiledSwarmLayout = 'grid-4';
+  });
+
+  test('fixed layouts never collapse to a single window', () => {
+    uiState.tiledSwarmLayout = 'grid-4';
+    currentSessionId = 'lead';
+    liveSessions = [session('lead')];
+    sessionStatuses = {};
+    captured = null;
+    renderToStaticMarkup(<TiledSwarmView />);
+    expect(captured).not.toBeNull();
   });
 });
