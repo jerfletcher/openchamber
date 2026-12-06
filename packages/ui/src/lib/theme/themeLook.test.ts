@@ -46,8 +46,23 @@ describe('theme look', () => {
     expect(css).toContain(':root[data-oc-daypart="night"] {\n  --oc-backdrop-pattern: linear-gradient(#00e5ff0a 1px');
     expect(css).toContain(':root[data-oc-activity="busy"] {\n  --oc-backdrop-dim: 50%;\n}');
     expect(css).toContain(':root [data-theme-part="backdrop"] {');
-    expect(css).toContain(':root[data-oc-daypart="night"] .chat-scroll-fade');
+    // Only the dim tint occludes the chat surface; the pattern-only night state keeps its fades.
+    expect(css).toContain(':root[data-oc-activity="busy"] .chat-scroll-fade');
+    expect(css).not.toContain(':root[data-oc-daypart="night"] .chat-scroll-fade');
     expect(css).not.toContain(':root .chat-scroll-fade');
+  });
+
+  test('pattern-only backgrounds keep the chat fades; image or dim>0 still hides them', () => {
+    const patternOnly = look({ background: { pattern: { kind: 'dots', color: '#da7c4714', size: 24 } } });
+    expect(patternOnly).toContain('--oc-backdrop-pattern: radial-gradient(#da7c4714 1px, transparent 1.5px) 0 0 / 24px 24px;');
+    expect(patternOnly).toContain(':root [data-theme-part="backdrop"] {');
+    expect(patternOnly).not.toContain('chat-scroll-fade');
+
+    const zeroDimPattern = look({ background: { pattern: { kind: 'dots', color: '#da7c4714' }, dim: 0 } });
+    expect(zeroDimPattern).not.toContain('chat-scroll-fade');
+
+    const dimmedPattern = look({ background: { pattern: { kind: 'dots', color: '#da7c4714' }, dim: 0.25 } });
+    expect(dimmedPattern).toContain(':root .chat-scroll-fade {\n  display: none !important;\n}');
   });
 
   test('applies states in order, daypart then agent then activity', () => {

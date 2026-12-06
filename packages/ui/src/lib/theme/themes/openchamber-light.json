@@ -109,5 +109,12 @@
       "slow": "350ms ease"
     }
   },
-  "corners": 1
+  "corners": 1,
+  "background": {
+    "pattern": {
+      "kind": "dots",
+      "color": "#b350170f",
+      "size": 24
+    }
+  }
 }
