@@ -106,5 +106,6 @@
       "normal": "250ms ease",
       "slow": "350ms ease"
     }
-  }
+  },
+  "corners": 1
 }
