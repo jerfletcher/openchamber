@@ -201,6 +201,8 @@ Ship `service/main.js` already built. Same packaging rule as `panel/main.js`.
 | `sessions.answerForm(sessionId, formId, values, message?)` | `sessionControl: { answers: true }` | Answers the form a `question-asked` event names in `event.question.id` (`kind: "form"`). `values` are keyed by the field `key` from the event's content; a choice field takes an option's `value`. `null` dismisses the form and `message` tells the agent why. A `page` cannot be answered from a service: send to the session instead |
 | `setInstructions(directory, text)` | `contributes.instructions` | Text the agent reads in every session under `directory`, or everywhere with `null`, up to `SERVICE_INSTRUCTIONS_MAX` (4096). Empty text removes it. It stays on the server, so no message waits on your process |
 | `setMark(target, mark)` | `contributes.marks` | Puts one icon on the sidebar rows `target` names, in place of the one you set there before; `null` removes it. `target` is `{ sessionId }`, `{ directory, branch }` or `{ directory }`; `mark` is `{ icon, tone, text, url? }`. Answers `{ saved: true }`. See *Marks on sidebar rows* |
+| `providerAccounts.list()` | `contributes.providerAccounts` | Lists connected model providers with stored accounts. See [Switch provider accounts](#switch-provider-accounts) |
+| `providerAccounts.activate({ providerId, accountId, expectedActiveAccountId? })` | `contributes.providerAccounts` | Switches the provider's active account and returns its current state |
 | `emit(topic, data?)` | nothing | Sends `data` to the extension's open frames, which hear it through `host.onServiceEvent`. Up to `SERVICE_EVENT_RATE_MAX` (30) a second and `SERVICE_EVENT_DATA_MAX` (64 000) characters of JSON. Nothing replays: a frame that opens later reads the current state from the service |
 | `readSettings()` | nothing | The fields of `contributes.integration.settings`, the `secret` ones included |
 | `needsConfiguration(message)` | nothing | Shows `message` on the extension's card until cleared with `null` |
@@ -208,6 +210,34 @@ Ship `service/main.js` already built. Same packaging rule as `panel/main.js`.
 A service sends at most 60 prompts an hour, counting starts, sends and retries, and sets its status at most 30 times a minute. Panel events stop at 30 a second and 256,000 characters a second. Marks change at most `SERVICE_MARK_RATE_MAX` (60) times a minute. Past a limit the call answers 429 and does nothing.
 
 `sessionControl` shows in the approval dialog as its own line, and `content: true` adds `transcript`. `answers: true` adds `sessionAnswers`, a line of its own too: the service answers for the user in any session, so a messenger bridge can carry the agent's requests to the user and their decisions back. Hosts up to 2.6.1 refuse the key, so declare an `engines.openchamber` floor above it. An answer to a request that settled meanwhile, in the app or on another device, is a 404. A failed session call answers what the session service told the caller, never its internals.
+
+## Switch provider accounts
+
+Add `"providerAccounts": true` beside `contributes.service`. The resulting `providerAccounts` capability appears on its own line in the approval dialog. One grant covers all connected model providers. Filter the list in your extension. The `opencode` role is unnecessary and still refuses raw credential reads and all writes.
+
+```ts
+import { createServiceHost } from '@openchamber/sdk';
+
+const host = createServiceHost({ env: process.env });
+const providers = await host.providerAccounts.list();
+// After the user chooses an account, use the provider and account IDs from the list.
+const result = await host.providerAccounts.activate({
+	providerId,
+	accountId,
+	expectedActiveAccountId,
+});
+```
+
+Each provider has `{ id, name, accounts }`. Each account has `{ id, label, plan, active }`. `plan` comes only from a field OpenCode documents for the account; `null` means there is no authoritative plan, and since OpenCode documents none today, expect `null`. Keys, tokens, and other credential fields stay on the host. Environment-only connections and integrations that do not serve a model provider are absent.
+
+Activation changes the account for the whole OpenCode instance. The result contains `{ status, provider }`, where `provider` has the same shape as a list entry:
+
+- `activated`: OpenCode reports the target as active, including when it was already active.
+- `stale`: the supplied `expectedActiveAccountId` differs from the current selection. The host compares right before its write, ordered with limit failover's switches and other extensions; a switch the user makes in Settings → Providers at the same moment can still land in between. The call changes nothing and returns the current account list for that provider. Refresh your UI before asking the user to confirm another switch. A retry can reuse the original expectation, but must not automatically switch using the new one.
+
+Omit `expectedActiveAccountId` for an unconditional switch. The host orders extension switches together with limit failover, whether OpenChamber started OpenCode or the external plugin bridge reports from it. A switch in Settings → Providers goes to OpenCode directly and can still change the selection concurrently, because OpenCode does not accept an activation precondition.
+
+An unknown provider or an account outside that provider throws `ServiceHostError` with `ACCOUNT_NOT_FOUND` (404). A failed read or an unconfirmed switch throws `PROVIDER_ACCOUNTS_UNAVAILABLE` (502). After an unconfirmed switch, read the provider again before you retry: OpenCode may have applied the write. An absent or withdrawn approval is refused as `NOT_GRANTED` or `DISABLED`. Enterprise extension policy applies to both calls. Both methods require a host release that supports `contributes.providerAccounts`.
 
 ## Marks on sidebar rows (`contributes.marks`)
 
@@ -430,7 +460,7 @@ Answer HTTP 200 with `{ "ok": true, "data": … }` or `{ "ok": false, "error": {
 | `auth.status` | `{ user: { id, login, name?, email?, avatarUrl? } \| null }`: the service's current login for this exact instance; called only when `login` is declared, with no candidate token |
 | `changeRequestStatus` | The branch's status as the badge shows it (`ChangeRequestStatus` in the UI): its open pull request, else its most recent closed or merged one, so a merged branch is not offered a new pull request |
 | `listChangeRequests`, `listIssues`, `issueComments`, `projectUpstream`, `projectBranches`, `listLabels`, `listReviewerCandidates` | A JSON object or array within `SOURCE_CONTROL_PROVIDER_RESPONSE_MAX`; the UI parses these DTOs itself |
- | `changeRequestContext` | The UI's `ChangeRequestContext`: comments, files and diff, and with `includeTimeline` its `verdicts`, `reviewers`, and `reviewerStates` (`[{ user: { id, username, avatarUrl? }, state: "pending" \| "approved" \| "changes_requested" \| "commented" \| "dismissed" }]`). Invalid reviewer entries are dropped, and the field is omitted when none survive. With `includeTimeline`, a `reviewComments` entry that belongs to a thread carries `thread: { id, resolved, resolvable, first, outdated?, canReply?, canResolve? }`: `id` is the `threadId` the thread routes receive, `first` marks the comment that opened it (the others list under it as replies), `resolvable` lets Resolve show at all, and `outdated` drops the comment's line. `canReply` / `canResolve` false hide that action for this account; left out, the action shows when its `reviewThreads` flag is declared and the service's refusal explains a write it does not allow. Also carries `references` as in `getIssue` when `includeReferences` is set |
+ | `changeRequestContext` | The UI's `ChangeRequestContext`: comments, files and diff, and with `includeTimeline` its `verdicts`, `reviewers`, and `reviewerStates` (`[{ user: { id, username, avatarUrl? }, state: "pending" \| "approved" \| "changes_requested" \| "commented" \| "dismissed" }]`). Invalid reviewer entries are dropped, and the field is omitted when none survive. With `includeTimeline`, a `reviewComments` entry that belongs to a thread carries `thread: { id, resolved, resolvable, first, outdated?, canReply?, canResolve? }`: `id` is the `threadId` the thread routes receive, `first` marks the comment that opened it (the others list under it as replies), `resolvable` lets Resolve show at all, and `outdated` drops the comment's line. `canReply` / `canResolve` false hide that action for this account; left out, the action shows when its `reviewThreads` flag is declared and the service's refusal explains a write it does not allow. `branchWriteAccess: false` hides the base change, Update branch and Rebase for this account; left out, they show once the context has been read or its read failed, when their `presentation.features` flags are set. Also carries `references` as in `getIssue` when `includeReferences` is set |
  | `getIssue` | The issue detail as the UI's own DTO. With `includeReferences` (the Source Board asks for it), both detail methods can carry `references`, `[{ kind: "issue" \| "pull", number, url, createdAt, title?, repo?, author? }]` (`author` is `{ login, avatarUrl? }`), one per URL and oldest first. Malformed entries are dropped without failing the read. The field is omitted when no usable links remain |
 | `readChangeRequestPatch` | `{ patch, meta: { owner, repo, number } }`: the change request's whole unified diff (`diff --git` per file) and the repository it was read from. Served to the Changes view and walkthroughs only when `capabilities.changeRequestPatch` is on. `sourceRepo`, when given, names the repository the change request lives in; read only within the bound repository's network |
 | `readChangeRequestFile` | `{ original, modified }`: one file at the diff's base (the merge base) and at the head, for `path` (`previousPath` for the old side of a rename). `status` `A` has an empty `original`, `D` an empty `modified`. Same capability and network rule as the patch |

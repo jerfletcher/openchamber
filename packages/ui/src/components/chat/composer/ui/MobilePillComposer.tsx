@@ -99,6 +99,7 @@ export function MobilePillComposer(props: MobilePillComposerProps) {
             <div
                 data-mobile-composer-pill="true"
                 data-composer-box="true"
+                data-theme-part="composer"
                 className={cn(
                     'oc-surface-floating oc-composer-surface oc-glass-floating oc-composer-sheen flex min-w-0 flex-col',
                     !pillRadius && (topRow || bottomRow ? 'rounded-[1.25rem]' : 'rounded-full'),

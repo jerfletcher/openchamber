@@ -287,7 +287,7 @@ An identity is one repository's complete answer: signature, provider account (`a
 - `listUntrackedPaths(directory)`: List individual untracked file paths honoring ignore rules. Much cheaper than `getStatus` when that is all a caller needs. Deliberately not `--directory`: collapsed directory entries end in a slash and are rejected by the per-file diff helpers, so a caller would silently lose every file inside a new directory.
 - `getUntrackedDiffs(directory, filePaths, { concurrency, contextLines })`: Diffs for untracked files against an empty tree. Resolves the repository context once instead of per file (`getDiff` re-resolves every call, costing an extra `rev-parse` each time) and bounds how many diff processes run at once. Returns one entry per input path in order; unreadable paths yield `''` rather than failing the batch.
 - `collectDiffs(directory, files)`: Collect diff output for multiple files.
-- `revertFile(directory, filePath, options)`: Revert a file. Default scope `all` discards staged and working-tree changes; scope `working` discards only unstaged/working-tree changes.
+- `revertFile(directory, filePath, options)`: Revert a file. Default scope `all` discards staged and working-tree changes; scope `working` discards only unstaged/working-tree changes. Scope `unstaged` reads the live index for that path under the index mutation queue: a still-unmerged path is reverted as `all`, any other as `working`, and an unreadable index fails before anything is written. The mobile Changes row sends it because its cached status can predate a staged conflict resolution.
 - `stageFile(directory, filePath)`: Add one file path to the index.
 - `unstageFile(directory, filePath)`: Remove one file path from the index while preserving working-tree content.
 - Revert, stage, unstage and `commit` name every path to Git as `:(literal)<path>`, so Git matches each name exactly, including names with `[`, `*`, `?`, `\` or a leading `:`. Turning a requested path into a repository path (`resolveGitFileContext`) treats `\` as a separator only on Windows; on other systems it is a character of the name, so `dir\file.ts` never resolves to `dir/file.ts`. `buildGitEnv` drops an inherited `GIT_LITERAL_PATHSPECS`: in that mode Git reads the `:(literal)` prefix as part of the name, and stage and revert would match nothing.
@@ -363,10 +363,10 @@ A restack that does not stack upwards (a branch made on a feature branch and mov
 - A failed worktree bootstrap keeps the cause it knows: a stale source control binding, repository or configuration, a changed remote, a timeout, a cancellation. A hydration operation that ends without a result hands its error code to the bootstrap (`runHydrationOperation`), so a plan that went stale reads as `STALE_CONFIG`. `UNKNOWN` means Git failed with a message that stays in the server log, because Git's own text can carry private paths and never enters the bootstrap record. `OUTCOME_UNKNOWN` is only for a bootstrap whose end nobody saw (a restart mid-setup, an unreadable or unwritable record), the one case where completion is truly unknown.
 - Every new branch (`mode: 'new'`) records the branch it starts from as its parent in `branch.<name>.gh-merge-base`: a local or remote-tracking `startRef`, or, without one, the branch the primary checkout has checked out. Every creation path (the New worktree dialog, the agent tool's `session.create` and `session.moveToWorktree`, multi-run, extensions, scheduled tasks) goes through `createWorktree`, so this record is the one place the base is kept; the UI's in-memory `createdFromBranch` only fills in where a runtime cannot read it. A start at a commit or tag records nothing. A write that fails leaves the reflog to answer and never fails the creation; deleting the branch removes the key with the rest of its config.
 - `createWorktree(directory, input)`: Create a new worktree (supports 'new' and 'existing' modes, upstream setup). Population never runs repository hooks or executable content filters. Contributor-fork worktrees also skip stored project setup and request setup commands during creation; they remain Git-ready and require a later exact-checkout digest-bound trust operation before executable checkout content may run. A trusted hook runs only from an operation-private mode-`0700` directory as a verified mode-`0500` content snapshot. The executor never reopens the repository hook pathname after approval, preserves `GIT_DIR`, `GIT_WORK_TREE`, arguments, and working directory in the trust digest, and removes the snapshot under a fresh bounded cleanup deadline even after cancellation.
-- `createWorktree(directory, input)`: Create a new worktree (supports 'new' and 'existing' modes, upstream setup). When the current tracked branch has no unpublished commits, the UI supplies its remote-tracking ref and this operation fetches that branch once before creating the worktree. A failed fetch falls back to the local branch and reports `sourceFetchFailed`; other remote start refs still require an existing local ref when their fetch fails. After populating the worktree, the repository's `post-checkout` hook runs once with git's standard arguments (null ref as previous HEAD, the checked-out HEAD, and flag `1`) from the worktree directory, mirroring `git worktree add` without `--no-checkout`; a missing or non-executable hook is skipped and a failing hook is logged as a warning, never failing worktree creation or the session bootstrap.
+- `createWorktree(directory, input)`: Create a new worktree (supports 'new' and 'existing' modes, upstream setup). When the current tracked branch has no unpublished commits, the UI supplies its remote-tracking ref and this operation fetches that branch once before creating the worktree. The fetch stops after 30 seconds and counts as failed, because an SSH agent or credential helper that asks in a dialog holds Git until someone answers it, and creation would wait with it (#7926). A failed fetch falls back to the local branch and reports `sourceFetchFailed`; other remote start refs still require an existing local ref when their fetch fails. After populating the worktree, the repository's `post-checkout` hook runs once with git's standard arguments (null ref as previous HEAD, the checked-out HEAD, and flag `1`) from the worktree directory, mirroring `git worktree add` without `--no-checkout`; a missing or non-executable hook is skipped and a failing hook is logged as a warning, never failing worktree creation or the session bootstrap.
 - `removeWorktree(directory, input)`: Remove a worktree (optionally delete local branch). The branch deleted is the one the worktree has checked out, unless `input.createdBranch` names one: then only that branch is deleted, so a rollback that made a branch leaves alone a different branch a setup command checked out in the worktree. The local branch is kept, and the removal still succeeds, when another checkout holds it or a remote's `refs/remotes/<remote>/HEAD` names it as the default branch; the delete dialogs (`canDeleteWorktreeBranch`, `packages/ui/src/lib/worktrees/worktreeStatus.ts`) do not offer the branch toggles for such a branch. `--force` discards uncommitted work, so callers that must keep it snapshot first. A directory that is not a registered worktree is deleted only when it sits inside the data-dir worktree root (`<opencode data>/worktree/<projectID>`), never inside a configured `worktree.directory`, which can be shared with other projects (`".."`); inside a configured folder only a registered worktree that git failed to delete is removed; the VS Code runtime (`packages/vscode/src/gitService.ts`) applies the same guard. A registered linked worktree is released through the caller-injected `input.disposeInstance` hook after the match is confirmed and before `git worktree remove`, while the directory path still resolves; disposal is best-effort, so a failing hook is logged as a warning and never fails the removal. `DELETE /api/git/worktrees` builds that hook from the OpenCode URL/auth helpers injected into `registerGitRoutes`. The hook evicts the worktree root and every running location inside it from `GET /api/debug/location`, because a project opened on a folder of its repository runs its sessions in `<worktree>/ai`, a location of its own; when the list cannot be read it still evicts the root and rethrows the list error. The VS Code bridge does the same. The primary workspace and the orphan fallback never dispose, because neither is a registered linked worktree. From the release until the removal settles the worktree counts as being removed (see *Worktree removal and the folder's OpenCode location*), and a busy failure releases the instance again before the next attempt. A failed `git worktree remove` (run with `-c core.longpaths=true`) that got as far as deleting is followed by a registration check: git drops the registration once it starts deleting, whatever stops it then, a busy folder or a path too long for git even with long paths on (#5734). A worktree git no longer registers is finished as an orphan through `fs.rm`, which handles paths past git's limit; only a still-registered worktree with a busy failure is retried. A refusal before any deletion (a locked worktree) exits 128, as every git `die` does, and is reported as it is without the check: a registration that vanished meanwhile for another reason must not get the untouched folder deleted.
 - `waitForWorktreeRemoval(directory)`: resolves once no removal of a worktree holding `directory` is in progress, at once when none is. The OpenCode proxy awaits it before forwarding a directory-scoped request.
-- `snapshotWorktree(directory, { ref })` (`POST /api/git/worktrees/snapshot`): Record the worktree's complete state (HEAD plus staged, unstaged and untracked-but-not-ignored files) as a commit whose parent is HEAD, stored at `ref`. Only `refs/openchamber/runs/<group>/<session>` refs are accepted, so snapshots never appear as branches or tags. A throwaway index (`GIT_INDEX_FILE`) keeps the real index, HEAD, branch and files untouched; the commit uses a fixed OpenChamber identity. Returns `{ ref, commit, head }`. Used by multi-run Keep and code fusion (`packages/ui/src/lib/multirun/DOCUMENTATION.md`); VS Code implements it in the bridge git runtime.
+- `snapshotWorktree(directory, { ref })` (`POST /api/git/worktrees/snapshot`): Record the worktree's complete state (HEAD plus staged, unstaged and untracked-but-not-ignored files) as a commit whose parent is HEAD, stored at `ref`. Only `refs/openchamber/runs/<group>/<session>` refs are accepted, so snapshots never appear as branches or tags. A throwaway index (`GIT_INDEX_FILE`) keeps the real index, HEAD, branch and files untouched; the commit uses a fixed OpenChamber identity. Returns `{ ref, commit, head }`. Used by code fusion and by multi-run Keep in runtimes without worktree archives (`packages/ui/src/lib/multirun/DOCUMENTATION.md`); VS Code implements it in the bridge git runtime.
 - `isLinkedWorktree(directory)`: Whether `directory` is in a linked worktree rather than the main checkout, at any depth. `worktree-type.ts` holds the Git calls and how their answers are read, for this and for the VS Code host's `isLinkedWorktree` in `packages/vscode/src/gitService.ts`. Two calls, `rev-parse --path-format=absolute --git-dir` and the same with `--git-common-dir`, give the checkout's two Git directories, one path per call so a path holding a newline stays whole; they differ only in a linked worktree. Without the flag, a folder below the checkout's top gets the Git directory as an absolute path and the common directory relative to the folder (`../../.git`). Git before 2.31 does not know the flag: it prints the flag back as a line of its own, then the path in that default form. The reader drops that line and resolves a relative path against the folder's real path, because Git counts from its physical working directory, so a folder of the main checkout reached through a symlink answers `false` on old Git too. A folder that is missing or that Git cannot read answers `false`.
 
 ### Worktree create command
@@ -406,8 +406,10 @@ reaches `createWorktree` as `input.createCommand` and replaces
 `returnAfterDirectoryCreated` makes the folder before git runs, so the client
 can open the session at once. A command needs the path free, and a tool may put
 the checkout elsewhere, so the path is not known until it finishes. With a
-create command the request waits and answers with the real path; the VS Code
-webview sends that request without the bridge's 30 second timeout.
+create command the request waits and answers with the real path. The VS Code
+webview sends every create request without the bridge's 30 second timeout: the
+source-branch fetch alone may take 30 seconds before git starts, and the host
+bounds both the fetch and the command itself.
 
 #### Why the lock is overridden only for marked worktrees
 
@@ -631,21 +633,62 @@ drops its registration, and restoring it brings back the branch. A folder that
 lost only its `.git` file is prunable too, but its files are still there, so
 that archive fails and leaves no ref.
 
+The snapshot holds a submodule only as the commit id of its gitlink, and the
+submodule's own repository goes with the checkout (inside its folder, or under
+`.git/worktrees/<name>/modules`). So before writing the ref, the archive copies
+the work of every submodule it would lose into a bare repository of its own,
+`<git common dir>/openchamber/archive/<id>`: for each submodule repository in
+the worktree, nested ones included, and each repository git records as a gitlink
+(an embedded clone `git add` picked up), a snapshot commit of its uncommitted
+files (taken the same way, on top of its HEAD), its HEAD, every local branch,
+every tag and every stash entry. The snapshot's JSON record lists them under
+`submodules` (path, HEAD, checked-out branch, snapshot, branches with their
+upstream, tags, stash entries, remote URLs), parents before their nested ones; the
+listing does not return that key. A submodule that is clean, sits at the commit
+the branch records and has no commit its remote-tracking refs lack, with no
+saved nested one, is left out, because the next checkout fetches it again; a
+submodule that was never initialized has nothing to lose. When the work of a
+submodule cannot be copied completely, for example another ref (`git notes`,
+a tool's own refs) keeps a commit no remote has, or git fails reading it, the
+archive fails with `WORKTREE_ARCHIVE_SUBMODULE` naming the submodule and the
+ref, and deletes nothing: no ref, no copy, the worktree untouched. Files git
+ignores inside a submodule are not kept, as in the worktree itself; refs other
+than branches, tags and the stash whose commits a remote or a kept ref has are
+not kept either.
+
 `listWorktreeArchives` reads the refs (`GET /api/git/worktrees/archives`).
 `restoreWorktreeArchive` runs in a new checkout of the archive's branch (or of
 its head commit, when the branch is gone) that the client created through the
 normal worktree creation, so setup commands run. It first waits for that
 checkout's background population (`waitForActiveWorktreeBootstrap`) and refuses
-a failed one: changes applied while git still fills the folder raced the
-checkout. It then `cherry-pick --no-commit`s the snapshot, which applies it on
+a failed one with `WORKTREE_ARCHIVE_NOT_APPLIED`: changes applied while git
+still fills the folder raced the checkout. It then `cherry-pick --no-commit`s the snapshot, which applies it on
 top of whatever the branch gained since, and unstages it, and deletes the ref.
 A conflict leaves git's conflict state, which holds both sides, and deletes
 the ref too: kept, the archive would still claim sessions that are back at
 work. When git refuses to apply anything (files the setup commands wrote would
 be overwritten), the ref stays and the call fails with
 `WORKTREE_ARCHIVE_NOT_APPLIED`; the client then removes the checkout it made,
-so a retry finds the branch free. `deleteWorktreeArchive` deletes the ref and, with `deleteBranch`, the
-local branch unless a checkout uses it again.
+so a retry finds the branch free. After the cherry-pick, each saved submodule
+is put back, parents first: a submodule the new checkout has not fetched gets
+a new repository with the recorded remotes. The saved commits are fetched from
+the archive's copy, missing branches and tags are created, a branch behind the
+archived tip is fast-forwarded, and one that moved past it keeps its place. A
+ref that diverged, or the checked-out branch when it moved past the archived
+commit, leaves the archived tip under `<name>-archived-<short sha>`. HEAD
+returns to the recorded commit, on that branch when there was one, the
+uncommitted files are applied and unstaged, and the stash entries are stored
+again. A submodule that cannot be put back, or a missing copy, fails the call
+with `WORKTREE_ARCHIVE_NOT_APPLIED` naming it, and the archive stays. The copy
+is deleted after the ref, on restore and by `deleteWorktreeArchive` (which
+deletes the ref and, with `deleteBranch`, the local branch unless a checkout
+uses it again). A copy that cannot be deleted then, because another program
+holds a file in it, is logged and left: the restore or delete already
+happened.
+Every failure before the ref is deleted carries `WORKTREE_ARCHIVE_NOT_APPLIED`
+(or `WORKTREE_ARCHIVE_NOT_FOUND`), so these two are the answers that say the
+archive is still there. A successful reply comes after the ref is gone, so a
+client that never receives one must not treat the failure as a refusal.
 
 #### Why the ref is the record
 
@@ -656,6 +699,24 @@ obvious alternative and was rejected: the stash stack is shared by every
 worktree of the repository, so another session could pop or drop the entry.
 Files git ignores (`node_modules`, `.env`) are not kept; the project's setup
 commands bring them back on restore.
+
+#### Why submodule work goes to a separate bare repository
+
+Submodule commits have no place in the project's history. Fetched into the
+project's own object database under a ref, they would be reachable from
+`--all`, so the history graph (`getLog` with `all`) and every `git log --all`
+would fill with the submodule's commits, and they would stay on disk until a
+`gc` after the archive is gone. Keeping them in the main checkout's
+`.git/modules/<name>` was rejected too: that copy may not exist, belongs to
+another checkout, and has no place for nested submodules. A bare repository
+per archive holds only that archive's submodule work, is invisible to the
+project's commands, and is deleted with the archive in one `rm`. The ref stays
+the record: the archive's message lists what was saved, and restore fails when
+the listed copy is missing instead of bringing the worktree back without it.
+The archive itself never contacts a remote, so a submodule whose remote is
+unreachable is archived like any other; restore depends on the remote only
+through the normal checkout setup, which fetches submodules before restore
+runs.
 
 ### Worktree topology change tracking
 There is no filesystem watcher and no polling. The server notices worktree changes in two ways, and both scale with what users are doing rather than with the number of registered projects:

@@ -17,6 +17,7 @@ import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
@@ -28,6 +29,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
 import { consoleBudgetsI18n } from './console-budgets.i18n';
@@ -37,6 +39,7 @@ import { receivedPagesI18n } from './received-pages.i18n';
 import { memoryDreamingI18n } from './memory-dreaming.i18n';
 import { usageToolI18n } from './usage-tool.i18n';
 import { externalOpenCodePluginI18n } from './external-opencode-plugin.i18n';
+import { enterpriseAgentPolicyI18n } from './enterprise-agent-policy.i18n';
 import { openchamberToolsLayoutI18n } from './openchamber-tools-layout.i18n';
 import { openchamberToolOutputI18n } from './openchamber-tool-output.i18n';
 import { opencodeToolOutputI18n } from './opencode-tool-output.i18n';
@@ -73,6 +76,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -225,6 +230,7 @@ export const dict = {
   ...uiBlocksI18n.nl,
   ...updateDialogCanaryI18n.nl, ...updateIdleI18n.nl,
   ...aboutReleaseNotesI18n.nl,
+  ...themePackageI18n.nl,
   ...connectionUnavailableI18n.nl,
   ...updateCheckErrorsI18n.nl,
   ...secretRequestI18n.nl,
@@ -236,6 +242,7 @@ export const dict = {
   ...sessionWarmingI18n.nl,
   ...sessionCostI18n.nl,
   ...connectionHeartbeatI18n.nl,
+  ...openCodeProxyI18n.nl,
   ...compactionSettingsI18n.nl,
   ...heapSnapshotI18n.nl,
   ...consoleBudgetsI18n.nl,
@@ -245,6 +252,7 @@ export const dict = {
   ...memoryDreamingI18n.nl,
   ...usageToolI18n.nl,
   ...externalOpenCodePluginI18n.nl,
+  ...enterpriseAgentPolicyI18n.nl,
   ...openchamberToolsLayoutI18n.nl,
   ...openchamberToolOutputI18n.nl,
   ...opencodeToolOutputI18n.nl,
@@ -280,6 +288,8 @@ export const dict = {
   ...chatExchangeI18n['nl'],
   ...integrateConflictI18n['nl'],
   ...workflowsI18n['nl'],
+  ...workflowsPanelI18n['nl'],
+  ...workflowWebhooksI18n['nl'],
   ...subagentsI18n['nl'],
   ...sessionReferencesI18n['nl'],
   ...guestStatusViewI18n['nl'],
@@ -1028,11 +1038,13 @@ export const dict = {
   'sessions.sidebar.sessionDialogs.worktree.label': 'Worktree',
   'sessions.sidebar.sessionDialogs.worktree.pathUnavailable': 'Worktreepad niet beschikbaar.',
   'sessions.sidebar.sessionDialogs.worktree.uncommittedWarning': 'Niet-gecommitte wijzigingen worden verworpen.',
+  'sessions.sidebar.sessionDialogs.worktree.uncommittedCheckFailedWarning': 'Kon niet controleren op niet-gecommitte wijzigingen. Ze gaan verloren.',
   'sessions.sidebar.sessionDialogs.actions.deleteRemoteBranch': 'Remote branch verwijderen',
   'sessions.sidebar.sessionDialogs.actions.remoteBranchInfoUnavailable': 'Informatie over remote branch niet beschikbaar',
   'sessions.sidebar.sessionDialogs.actions.deleteLocalBranch': 'Lokale branch verwijderen',
   'sessions.sidebar.sessionDialogs.actions.deleting': 'Verwijderen…',
   'sessions.sidebar.sessionDialogs.actions.deleteWorktree': 'Worktree verwijderen',
+  'sessions.sidebar.sessionDialogs.actions.deleteAnyway': 'Toch verwijderen',
   'gitView.branch.branchToMergeInto': 'Branch om in {branch} te mergen',
   'gitView.branch.branchToRebaseOnto': 'Branch om op te rebasen',
   'gitView.branch.create': 'Nieuwe branch maken...',
@@ -1702,6 +1714,7 @@ export const dict = {
   'contextPanel.browser.annotate.commentPlaceholder': 'Beschrijf de wijziging...',
   'contextPanel.browser.annotate.submit': 'Toevoegen',
   'contextPanel.tab.closeTabAria': 'Tabblad {label} sluiten',
+  'contextPanel.tab.menu.openInMainChat': 'Openen in hoofdchat',
   'contextPanel.tab.menu.close': 'Sluiten',
   'contextPanel.tab.menu.closeOthers': 'Andere sluiten',
   'contextPanel.tab.menu.closeToLeft': 'Tabbladen links sluiten',
@@ -2593,6 +2606,7 @@ export const dict = {
   'chat.revert.toast.redo': 'Opnieuw uitgevoerd',
   'chat.revert.toast.restored': 'Alle berichten hersteld',
   'chat.revert.toast.filesUnchanged': 'Chat teruggedraaid. Bestanden zijn niet gewijzigd.',
+  'chat.revert.toast.failed': 'Kan niet terugdraaien naar dat bericht',
   'chat.toast.opencodeRestartInterrupted.title': 'Chat onderbroken',
   'chat.toast.opencodeRestartInterrupted.description': 'OpenCode is herstart terwijl er nog een antwoord liep. Stuur een bericht om verder te gaan.',
   'chat.toast.opencodeRestartInterrupted.autoResumeDescription': 'OpenCode is herstart terwijl er nog een antwoord liep. De chat gaat automatisch verder; stuur een bericht als dat niet gebeurt.',
@@ -3559,6 +3573,7 @@ export const dict = {
   'updateDialog.actions.openMobileUpdate': 'Update openen',
   'updateDialog.status.updating': 'Bijwerken...',
   'updateDialog.error.updateFailed': 'Kan niet bijwerken',
+  'updateDialog.error.installFailed': 'De update is mislukt. OpenChamber {version} draait nog steeds.',
   'updateDialog.error.takingLonger': 'De update duurt langer dan verwacht. Wacht even en vernieuw, of voer uit: openchamber update',
   'updateDialog.error.signatureRejected': 'De gedownloade update is geweigerd: de codesignatuur komt niet overeen met deze installatie. Meestal betekent dit dat de actieve versie niet is geïnstalleerd vanaf een officieel ondertekende release. Installeer OpenChamber vanaf een officiële release en werk daarna opnieuw bij.',
   'updateDialog.error.updaterDisabled': 'De updater is na een mislukte installatie gestopt. Sluit OpenChamber af, open het opnieuw en probeer de update opnieuw.',
@@ -3864,6 +3879,7 @@ export const dict = {
   'chat.formDock.linkInfo': 'Open de link en ga dan verder.',
   'chat.permissionCard.title': 'Toestemming vereist',
   'chat.permissionCard.summary.externalDirectory': "Bestanden buiten het project benaderen",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "Elke map buiten het project",
   'chat.permissionCard.summary.read': "Een bestand lezen",
   'chat.permissionCard.summary.edit': "Bestanden bewerken",
   'chat.permissionCard.summary.shell': "Een opdracht uitvoeren",
@@ -3898,6 +3914,10 @@ export const dict = {
   'chat.dispatchedSession.completedUntitled': 'Sessie voltooid',
   'chat.dispatchedSession.failedUntitled': 'Sessie mislukt',
   'chat.dispatchedSession.cancelledUntitled': 'Sessie gestopt',
+  'chat.dispatchedSession.waiting': 'Sessie wacht: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Sessie wacht',
+  'chat.dispatchedSession.needsDecision': 'Sessie heeft een beslissing nodig: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'Sessie heeft een beslissing nodig',
   'chat.dispatchedSession.showAnswer': 'Antwoord tonen',
   'chat.dispatchedSession.hideAnswer': 'Antwoord verbergen',
   'chat.dispatchedSession.open': 'Sessie openen',
@@ -3980,6 +4000,8 @@ export const dict = {
   'multirun.overview.keep.confirmSingle': '{name} behouden? De andere uitvoering wordt gearchiveerd en de worktree verwijderd. Het werk blijft terug te halen.',
   'multirun.overview.keep.done': '{name} behouden',
   'multirun.overview.keep.failed': 'Kan de andere uitvoeringen niet opruimen.',
+  'multirun.overview.keep.inUsePlural': '{name} behouden. {count} worktrees blijven: daarin zijn nog chats open.',
+  'multirun.overview.keep.inUseSingle': '{name} behouden. De worktree van {other} blijft: daarin is nog een chat open.',
   'multirun.overview.keep.partialPlural': '{name} behouden. {count} uitvoeringen konden niet worden opgeruimd en zijn gelaten zoals ze waren.',
   'multirun.overview.keep.partialSingle': '{name} behouden. Eén uitvoering kon niet worden opgeruimd en is gelaten zoals die was.',
   'multirun.overview.keep.working': 'Opruimen…',
@@ -4072,6 +4094,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Elke run neemt bij de start het standaardmodel, denkniveau en de agent uit Instellingen → Sessies (of de eigen standaarden van het project).',
   'sessions.scheduledTasks.editor.worktree.label': 'Elke uitvoering in een verse worktree uitvoeren',
   'sessions.scheduledTasks.editor.worktree.hint': 'Elke uitvoering krijgt een eigen worktree en branch.',
+  'sessions.scheduledTasks.editor.check.label': 'Alleen uitvoeren als',
+  'sessions.scheduledTasks.editor.check.hint': 'Voert deze opdracht vóór elke uitvoering uit in de projectmap. Als die niets uitvoert of eindigt met code 1, wordt de uitvoering overgeslagen. Anders wordt de uitvoer aan de prompt toegevoegd.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Bronbranch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Worktree na de run opruimen',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'De worktree en zijn branch worden verwijderd als de run eindigt.',

@@ -17,6 +17,7 @@ import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
@@ -28,6 +29,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
 import { consoleBudgetsI18n } from './console-budgets.i18n';
@@ -37,6 +39,7 @@ import { receivedPagesI18n } from './received-pages.i18n';
 import { memoryDreamingI18n } from './memory-dreaming.i18n';
 import { usageToolI18n } from './usage-tool.i18n';
 import { externalOpenCodePluginI18n } from './external-opencode-plugin.i18n';
+import { enterpriseAgentPolicyI18n } from './enterprise-agent-policy.i18n';
 import { openchamberToolsLayoutI18n } from './openchamber-tools-layout.i18n';
 import { openchamberToolOutputI18n } from './openchamber-tool-output.i18n';
 import { opencodeToolOutputI18n } from './opencode-tool-output.i18n';
@@ -73,6 +76,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -225,6 +230,7 @@ export const dict = {
   ...uiBlocksI18n.en,
   ...updateDialogCanaryI18n.en, ...updateIdleI18n.en,
   ...aboutReleaseNotesI18n.en,
+  ...themePackageI18n.en,
   ...connectionUnavailableI18n.en,
   ...updateCheckErrorsI18n.en,
   ...secretRequestI18n.en,
@@ -236,6 +242,7 @@ export const dict = {
   ...sessionWarmingI18n.en,
   ...sessionCostI18n.en,
   ...connectionHeartbeatI18n.en,
+  ...openCodeProxyI18n.en,
   ...compactionSettingsI18n.en,
   ...heapSnapshotI18n.en,
   ...consoleBudgetsI18n.en,
@@ -245,6 +252,7 @@ export const dict = {
   ...memoryDreamingI18n.en,
   ...usageToolI18n.en,
   ...externalOpenCodePluginI18n.en,
+  ...enterpriseAgentPolicyI18n.en,
   ...openchamberToolsLayoutI18n.en,
   ...openchamberToolOutputI18n.en,
   ...opencodeToolOutputI18n.en,
@@ -280,6 +288,8 @@ export const dict = {
   ...chatExchangeI18n['en'],
   ...integrateConflictI18n['en'],
   ...workflowsI18n['en'],
+  ...workflowsPanelI18n['en'],
+  ...workflowWebhooksI18n['en'],
   ...subagentsI18n['en'],
   ...sessionReferencesI18n['en'],
   ...guestStatusViewI18n['en'],
@@ -1033,11 +1043,13 @@ export const dict = {
   'sessions.sidebar.sessionDialogs.worktree.label': 'Worktree',
   'sessions.sidebar.sessionDialogs.worktree.pathUnavailable': 'Worktree path unavailable.',
   'sessions.sidebar.sessionDialogs.worktree.uncommittedWarning': 'Uncommitted changes will be discarded.',
+  'sessions.sidebar.sessionDialogs.worktree.uncommittedCheckFailedWarning': 'Couldn\'t check for uncommitted changes. They will be lost.',
   'sessions.sidebar.sessionDialogs.actions.deleteRemoteBranch': 'Delete remote branch',
   'sessions.sidebar.sessionDialogs.actions.remoteBranchInfoUnavailable': 'Remote branch info unavailable',
   'sessions.sidebar.sessionDialogs.actions.deleteLocalBranch': 'Delete local branch',
   'sessions.sidebar.sessionDialogs.actions.deleting': 'Deleting…',
   'sessions.sidebar.sessionDialogs.actions.deleteWorktree': 'Delete worktree',
+  'sessions.sidebar.sessionDialogs.actions.deleteAnyway': 'Delete anyway',
   'gitView.branch.branchToMergeInto': 'Branch to merge into {branch}',
   'gitView.branch.branchToRebaseOnto': 'Branch to rebase onto',
   'gitView.branch.create': 'Create new branch...',
@@ -1707,6 +1719,7 @@ export const dict = {
   'contextPanel.browser.annotate.commentPlaceholder': 'Describe the change...',
   'contextPanel.browser.annotate.submit': 'Attach',
   'contextPanel.tab.closeTabAria': 'Close {label} tab',
+  'contextPanel.tab.menu.openInMainChat': 'Open in main chat',
   'contextPanel.tab.menu.close': 'Close',
   'contextPanel.tab.menu.closeOthers': 'Close others',
   'contextPanel.tab.menu.closeToLeft': 'Close tabs to the left',
@@ -2593,6 +2606,7 @@ export const dict = {
   'chat.revert.toast.redo': 'Redone',
   'chat.revert.toast.restored': 'Restored all messages',
   "chat.revert.toast.filesUnchanged": "Chat reverted. Files weren't changed.",
+  "chat.revert.toast.failed": "Couldn't revert to that message",
   'chat.toast.opencodeRestartInterrupted.title': 'Chat interrupted',
   'chat.toast.opencodeRestartInterrupted.description': 'OpenCode restarted while a response was still running. Send a message to continue.',
   'chat.toast.opencodeRestartInterrupted.autoResumeDescription': 'OpenCode restarted while a response was still running. The chat will resume automatically; send a message if it does not.',
@@ -3559,6 +3573,7 @@ export const dict = {
   'updateDialog.actions.openMobileUpdate': 'Open update',
   'updateDialog.status.updating': 'Updating...',
   'updateDialog.error.updateFailed': 'Update failed',
+  'updateDialog.error.installFailed': 'Update failed. OpenChamber {version} is still running.',
   'updateDialog.error.takingLonger': 'Update is taking longer than expected. Wait a bit and refresh, or run: openchamber update',
   'updateDialog.error.signatureRejected': 'The downloaded update was rejected: its code signature does not match this installation. This usually means the running copy was not installed from an official signed release. Install OpenChamber from an official release, then update again.',
   'updateDialog.error.updaterDisabled': 'The updater stopped after a failed install. Quit OpenChamber, open it again, and retry the update.',
@@ -3864,6 +3879,7 @@ export const dict = {
   'chat.formDock.linkInfo': 'Open the link, then continue.',
   'chat.permissionCard.title': 'Permission required',
   'chat.permissionCard.summary.externalDirectory': "Access files outside the project",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "Any folder outside the project",
   'chat.permissionCard.summary.read': "Read a file",
   'chat.permissionCard.summary.edit': "Edit files",
   'chat.permissionCard.summary.shell': "Run a command",
@@ -3898,6 +3914,10 @@ export const dict = {
   'chat.dispatchedSession.completedUntitled': 'Session finished',
   'chat.dispatchedSession.failedUntitled': 'Session failed',
   'chat.dispatchedSession.cancelledUntitled': 'Session stopped',
+  'chat.dispatchedSession.waiting': 'Session waiting: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Session waiting',
+  'chat.dispatchedSession.needsDecision': 'Session needs a decision: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'Session needs a decision',
   'chat.dispatchedSession.showAnswer': 'Show answer',
   'chat.dispatchedSession.hideAnswer': 'Hide answer',
   'chat.dispatchedSession.open': 'Open session',
@@ -3980,6 +4000,8 @@ export const dict = {
   'multirun.overview.keep.confirmSingle': 'Keep {name}? The other run is archived and its worktree removed. Its work stays recoverable.',
   'multirun.overview.keep.done': 'Kept {name}',
   'multirun.overview.keep.failed': 'Could not clean up the other runs.',
+  'multirun.overview.keep.inUsePlural': 'Kept {name}. {count} worktrees stay: chats are still open in them.',
+  'multirun.overview.keep.inUseSingle': 'Kept {name}. The worktree of {other} stays: a chat is still open in it.',
   'multirun.overview.keep.partialPlural': 'Kept {name}. {count} runs could not be cleaned up and were left as they were.',
   'multirun.overview.keep.partialSingle': 'Kept {name}. One run could not be cleaned up and was left as it was.',
   'multirun.overview.keep.working': 'Cleaning up…',
@@ -4072,6 +4094,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Each run takes the default model, thinking level and agent from Settings → Sessions (or the project\'s own defaults) at the time it starts.',
   'sessions.scheduledTasks.editor.worktree.label': 'Run each run in a fresh worktree',
   'sessions.scheduledTasks.editor.worktree.hint': 'Each run gets its own worktree and branch.',
+  'sessions.scheduledTasks.editor.check.label': 'Run only if',
+  'sessions.scheduledTasks.editor.check.hint': 'Runs this command in the project folder before each run. If it prints nothing or exits with code 1, the run is skipped. Otherwise its output is added to the prompt.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Source branch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Clean up worktree after run',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'The worktree and its branch are removed when the run ends.',

@@ -34,6 +34,13 @@
     "opencodeBinary": {
       "scope": "instance"
     },
+    "outboundProxyUrl": {
+      "scope": "instance"
+    },
+    "outboundProxySupported": {
+      "scope": "instance",
+      "computed": true
+    },
     "useGlobalOpenCodeService": {
       "scope": "instance"
     },
@@ -436,10 +443,6 @@
     "showReasoningTraces": {
       "scope": "profile"
     },
-    "streamingAutoFollowEnabled": {
-      "scope": "profile",
-      "perSurface": true
-    },
     "collapsibleThinkingBlocks": {
       "scope": "profile"
     },
@@ -496,9 +499,6 @@
       "scope": "profile"
     },
     "showToolFileIcons": {
-      "scope": "profile"
-    },
-    "showLiveActivityPreview": {
       "scope": "profile"
     },
     "codeBlockLineWrap": {
@@ -1073,6 +1073,10 @@
       "scope": "device",
       "local": true
     },
+    "workflowsSidebarWidth": {
+      "scope": "device",
+      "local": true
+    },
     "lastGitPanelScope": {
       "scope": "device",
       "local": true
@@ -1183,6 +1187,13 @@
       ]
     },
     "desktopInstallId": {
+      "scope": "instance",
+      "owner": "desktop-shell",
+      "surfaces": [
+        "desktop"
+      ]
+    },
+    "desktopKeepServerRunning": {
       "scope": "instance",
       "owner": "desktop-shell",
       "surfaces": [

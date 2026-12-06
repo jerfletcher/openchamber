@@ -9,8 +9,9 @@ import {
   type GlobalSessionMutation,
 } from "@/stores/useGlobalSessionsStore"
 import { getRuntimeKey, subscribeRuntimeEndpointWillChange } from "@/lib/runtime-switch"
+import { applyRunOwnerEvents } from "@/lib/workflows/runOwners"
 import { streamPerfCount, streamPerfMark } from "@/stores/utils/streamDebug"
-import { applySessionPatch } from "./event-reducer"
+import { applySessionPatch, backfillSessionSelectionFromMessage } from "./event-reducer"
 import { stripSessionDiffSnapshots } from "./sanitize"
 import { shouldSkipStaleSessionEvent } from "./session-event-freshness"
 import { publishGlobalSessionMoves, type GlobalSessionMove } from "./session-moves"
@@ -125,6 +126,7 @@ subscribeRuntimeEndpointWillChange(clearPendingGlobalSessionUpdates)
 
 export const applySessionEventsToGlobalSessions = (payloads: readonly SyncEvent[]): void => {
   if (payloads.length === 0) return
+  applyRunOwnerEvents(payloads)
   const runtimeKey = getRuntimeKey()
   const store = useGlobalSessionsStore.getState()
   const changed = new Map<string, Session | null>()
@@ -198,6 +200,15 @@ export const applySessionEventsToGlobalSessions = (payloads: readonly SyncEvent[
         appendUpsert(session)
         streamPerfCount("ui.global_sessions.event_update_immediate")
       }
+      continue
+    }
+
+    if (payload.type === "message.updated" && payload.properties.info.role === "assistant") {
+      const info = payload.properties.info
+      const currentSession = read(info.sessionID) ?? null
+      if (!currentSession) continue
+      const next = backfillSessionSelectionFromMessage(currentSession, info)
+      if (next !== currentSession) appendUpsert(next)
       continue
     }
 

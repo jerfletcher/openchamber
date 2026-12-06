@@ -4,7 +4,7 @@ import { applyWaitingPageEvent } from "./global-blocking-requests"
 import { applySessionAssistEvent } from "./pending-session-assists"
 import { applyAcpPermissionEvents } from "./acp-permissions"
 import { applyAcpConfigEvents } from "./acp-config"
-import { useWorkflowRunsStore } from "@/lib/workflows/store"
+import { runGroupOf, useWorkflowRunsStore } from "@/lib/workflows/store"
 import { resolveCachedSessionDirectory } from "./event-routing-index"
 import { notifyAcpPermission, notifyWaitingPage } from "./sync-request-notifications"
 
@@ -38,7 +38,7 @@ export const applyControlStreamOnlyEvent = (payload: ControlStreamOnlyEvent): vo
       useWorkflowRunsStore.getState().apply(payload.properties.run)
       return
     case "openchamber.workflow-run-removed":
-      useWorkflowRunsStore.getState().remove(payload.properties.parentSessionId, payload.properties.runId)
+      useWorkflowRunsStore.getState().remove(runGroupOf(payload.properties), payload.properties.runId)
       return
     // An ACP agent is blocked until the user answers, so the prompt is kept in
     // its own store (the session need not be open) and cleared when it settles.

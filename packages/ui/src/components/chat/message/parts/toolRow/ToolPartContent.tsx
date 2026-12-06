@@ -26,6 +26,7 @@ import { parseDiffStats, parseWriteLineCount } from './toolChangeSummary';
 import { getToolDescriptionPath, toolDisplayName, getToolDescription, describeOpenChamberRow, describeOpencodeRow } from './toolDescriptions';
 import type { AcpToolMetadataContext } from '@/lib/toolHelpers';
 import { getRelativePath } from './toolPaths';
+import { SHELL_TOKEN_CLASS, tokenizeShellCommand } from './shellCommandPreview';
 
 const ACP_KIND_ICON_TOOL: Record<string, string> = {
     read: 'read',
@@ -44,6 +45,14 @@ import { useToolRowTiming } from './useToolRowTiming';
 import { useToolRowOpenActions } from './useToolRowOpenActions';
 
 const optionalDescription = z.string().optional();
+
+const renderShellCommandTokens = (command: string): React.ReactNode => (
+    tokenizeShellCommand(command).map((token, index) => (
+        token.kind === 'plain'
+            ? token.text
+            : <span key={index} className={SHELL_TOKEN_CLASS[token.kind]}>{token.text}</span>
+    ))
+);
 
 export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader; subagentSessionId?: string }> = ({
     part,
@@ -347,7 +356,9 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                                         style={{ color: 'var(--tools-title)' }}
                                         title={description}
                                     >
-                                        {description}
+                                        {isShellTool(normalizedPartTool) && !guestSubtitle
+                                            ? renderShellCommandTokens(description)
+                                            : description}
                                     </Text>
                                 )
                             )}
