@@ -4,7 +4,7 @@ import { normalizeLargeTextPasteBehavior, normalizeFileEditorKeymap } from './pr
 import type { SessionTiledState, UIStore, UIStoreSlice } from './types';
 
 const DEFAULT_SESSION_TILED_STATE: SessionTiledState = {
-  enabled: false,
+  enabled: true,
   layout: 'auto',
   pinnedId: null,
   sessionIds: [],

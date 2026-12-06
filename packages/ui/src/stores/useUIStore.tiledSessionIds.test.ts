@@ -20,8 +20,8 @@ describe('per-session tiled state', () => {
 
     useSessionUIStore.setState({ currentSessionId: 'session-b' });
     // A session with no saved state falls back to DEFAULT_SESSION_TILED_STATE:
-    // view off, adaptive `auto` layout.
-    expect(ui().tiledSwarmViewEnabled).toBe(false);
+    // view on (adaptive-default spec), adaptive `auto` layout.
+    expect(ui().tiledSwarmViewEnabled).toBe(true);
     expect(ui().tiledSwarmLayout).toBe('auto');
     expect(ui().tiledSwarmPinnedId).toBeNull();
     expect(ui().tiledSessionIds).toEqual([]);
@@ -35,7 +35,7 @@ describe('per-session tiled state', () => {
 
     useSessionUIStore.setState({ currentSessionId: 'session-b' });
     expect(ui().tiledSwarmLayout).toBe('split-2');
-    expect(ui().tiledSwarmViewEnabled).toBe(false);
+    expect(ui().tiledSwarmViewEnabled).toBe(true);
   });
 
   test('switching to a null draft resets top-level state but keeps saved session', () => {
@@ -47,7 +47,7 @@ describe('per-session tiled state', () => {
     ui().setTiledSessionIds(['x', 'y']);
 
     useSessionUIStore.setState({ currentSessionId: null });
-    expect(ui().tiledSwarmViewEnabled).toBe(false);
+    expect(ui().tiledSwarmViewEnabled).toBe(true);
     expect(ui().tiledSwarmLayout).toBe('auto');
     expect(ui().tiledSwarmPinnedId).toBeNull();
     expect(ui().tiledSessionIds).toEqual([]);
