@@ -98,6 +98,16 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'sessionGoalDefaultBudget'
   | 'collapsibleThinkingBlocks'
   | 'expandReasoningWhileStreaming'
+  | 'activityRenderMode'
+  | 'tiledSwarmViewEnabled'
+  | 'tiledSwarmPinnedId'
+  | 'tiledSwarmLayout'
+  | 'tiledSessionIds'
+  | 'tiledStateBySession'
+  | 'expandCommandsByDefault'
+  | 'expandSubagentsByDefault'
+  | 'expandSearchesByDefault'
+  | 'expandEditsByDefault'
   | 'showDeletionDialog'
   | 'autoDeleteEnabled'
   | 'autoSaveEnabled'
@@ -335,6 +345,16 @@ export const createInitialUIState = (): Pick<UIStore,
   sessionGoalDefaultBudget: 200_000,
   collapsibleThinkingBlocks: true,
   expandReasoningWhileStreaming: false,
+  activityRenderMode: 'grouped',
+  tiledSwarmViewEnabled: true,
+  tiledSwarmPinnedId: null,
+  tiledSwarmLayout: 'auto',
+  tiledSessionIds: [],
+  tiledStateBySession: {},
+  expandCommandsByDefault: true,
+  expandSubagentsByDefault: false,
+  expandSearchesByDefault: false,
+  expandEditsByDefault: true,
   showDeletionDialog: true,
   autoDeleteEnabled: false,
   autoSaveEnabled: true,
