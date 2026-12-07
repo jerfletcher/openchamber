@@ -405,12 +405,20 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     isVertical ? clampHeight(next, maxPanelHeight(available)) : clampWidth(next, maxPanelWidth(available))
   ), [isVertical]);
   const chatMinimum = isVertical ? CONTEXT_CHAT_MIN_HEIGHT : CONTEXT_CHAT_MIN_WIDTH;
+  // Expanded, the zone takes everything but a chat column: the one the user
+  // resized it to while expanded, else about as wide as the session sidebar
+  // it folds away (ZoneFitArbiter), never under the minimum, so the chat
+  // stays on screen beside it. The chat's size is kept, not the zone's, so a
+  // window resize goes to the zone the user expanded.
+  const isTerminalSurface = activeTab?.mode === 'terminal';
   const sidebarWidth = useUIStore((state) => (isVertical ? 0 : state.sidebarWidth));
   const expandedChatManual = useUIStore((state) => state.contextZoneExpandedChatSizes[zone]);
-  const expandedChatSize = Math.max(
-    chatMinimum,
-    expandedChatManual ?? (isVertical ? CONTEXT_CHAT_MIN_HEIGHT : sidebarWidth),
-  );
+  const expandedChatSize = isTerminalSurface
+    ? 0
+    : Math.max(
+        chatMinimum,
+        expandedChatManual ?? (isVertical ? CONTEXT_CHAT_MIN_HEIGHT : sidebarWidth),
+      );
 
   const otherSide = zone === 'right' ? 'left' : zone === 'left' ? 'right' : null;
   const otherSideWidth = useUIStore((state) => {
@@ -443,7 +451,9 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
   const size = isTreeOnly
     ? desiredSize
     : isExpanded && areaSize !== null
-      ? (isVertical ? Math.max(CONTEXT_PANEL_MIN_HEIGHT, areaSize - expandedChatSize) : Math.max(CONTEXT_PANEL_MIN_WIDTH, areaSize - expandedChatSize))
+      ? (isTerminalSurface
+          ? areaSize
+          : (isVertical ? Math.max(CONTEXT_PANEL_MIN_HEIGHT, areaSize - expandedChatSize) : Math.max(CONTEXT_PANEL_MIN_WIDTH, areaSize - expandedChatSize)))
       : clampSize(desiredSize, areaSize);
   const showsChatTabs = isOpen && activeTab?.mode === 'chat';
   const chatSessionIDs = React.useMemo(() => {

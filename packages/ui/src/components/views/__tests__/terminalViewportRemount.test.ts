@@ -36,9 +36,9 @@ const createSurface: TerminalSurfaceFactory = async () => {
         setTheme: (next) => { themes.push(next); },
         setFont: async () => { fontUpdates += 1; },
         setVisible: () => {}, fit: () => true, refresh: () => {}, focus: () => {},
-        getSelection: () => '', pasteFromClipboard: async () => {}, getSelectionPosition: () => null,
-        scrollLines: () => {}, selectWordAt: () => false, extendSelectionTo: () => {},
-        dispose: () => { disposals += 1; },
+        getSelection: () => '', getScreenText: () => '', pasteFromClipboard: async () => {}, pasteText: () => {},
+        getSelectionPosition: () => null, scrollLines: () => {}, selectWordAt: () => false, extendSelectionTo: () => {},
+        selectAll: () => {}, setBypassMouseReporting: () => {}, isBypassMouseReporting: () => false, dispose: () => { disposals += 1; },
     };
 };
 let root: Root;

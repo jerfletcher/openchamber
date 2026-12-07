@@ -321,7 +321,7 @@ export function isTerminalPasteShortcut(
     return event.shiftKey && !event.ctrlKey && !event.metaKey;
   }
   if (key !== 'v') return false;
-  return isMacPlatform(platform) ? event.metaKey : event.ctrlKey && event.shiftKey;
+  return isMacPlatform(platform) ? event.metaKey : event.ctrlKey;
 }
 
 export function isTerminalMacAppShortcut(
@@ -663,6 +663,15 @@ export class GhosttyTerminalSurface {
   private inputLeft = -1;
   private inputTop = -1;
   private lastTouchPointerAt = Number.NEGATIVE_INFINITY;
+  private bypassMouseReporting = true;
+
+  setBypassMouseReporting(bypass: boolean): void {
+    this.bypassMouseReporting = bypass;
+  }
+
+  isBypassMouseReporting(): boolean {
+    return this.bypassMouseReporting;
+  }
 
   private constructor(
     mount: HTMLElement,
@@ -954,12 +963,30 @@ export class GhosttyTerminalSurface {
     if (encoded.length > 0) this.options.onData(encoded);
   }
 
+  /**
+   * Deliver already-read text to the shell as a paste. The prompt fallback the
+   * dock shows when the async clipboard read is refused uses this so its text
+   * takes the same bracketed-paste path as {@link pasteFromClipboard}: it must
+   * reach the PTY through `onData`, not `write` (which paints program output
+   * into the emulator and would never reach the shell). `core` stays private,
+   * so this is the only public encoding seam the viewport needs.
+   */
+  pasteText(text: string): void {
+    if (this.disposed || text.length === 0) return;
+    const encoded = this.core.encodePaste(text);
+    if (encoded.length > 0) this.options.onData(encoded);
+  }
+
   hasSelection(): boolean {
     return this.core.selectionText().length > 0;
   }
 
   getSelection(): string {
     return this.core.selectionText();
+  }
+
+  getScreenText(): string {
+    return this.core.getScreenText();
   }
 
   getSelectionPosition(): GhosttySelectionPosition | null {
@@ -998,6 +1025,24 @@ export class GhosttyTerminalSurface {
     this.options.onSelectionChange?.();
     this.forceFullRender = true;
     this.requestRender();
+  }
+
+  selectAll(): void {
+    this.selectionMode = 'cell';
+    this.selectionBase = null;
+    const cols = Math.max(1, this.cols);
+    const rows = Math.max(1, this.rows);
+    const start = { x: 0, y: 0, tag: 1 as const };
+    const end = { x: cols - 1, y: rows - 1, tag: 1 as const };
+    const screenStart = this.core.viewportPointToScreen(0, 0);
+    const screenEnd = this.core.viewportPointToScreen(cols - 1, rows - 1);
+    this.selectionAnchorScreen = screenStart ?? { x: 0, y: 0 };
+    this.selectionEndScreen = screenEnd ?? { x: cols - 1, y: rows - 1 };
+    this.selectionEnd = { x: cols - 1, y: rows - 1 };
+    this.core.setSelection(start, end);
+    this.forceFullRender = true;
+    this.requestRender();
+    this.options.onSelectionChange?.();
   }
 
   scrollToBottom(): void {
@@ -1091,32 +1136,18 @@ export class GhosttyTerminalSurface {
     if (isTerminalCopyShortcut(event) && this.hasSelection()) {
       const selection = this.getSelection();
       this.primeCopy(selection);
-      if (event.shiftKey) {
-        event.preventDefault();
-        document.execCommand('copy');
+      event.preventDefault();
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(selection).catch(() => {
+          document.execCommand('copy');
+        });
       } else {
-        this.clearSelectionAfterCopy = !event.shiftKey && !isMacPlatform(navigator.platform);
-        const clipboard = navigator.clipboard;
-        if (clipboard) {
-          const token = ++this.copyShortcutToken;
-          void Promise.resolve().then(() => {
-            if (this.disposed || this.copyShortcutToken !== token) return;
-            void clipboard.writeText(selection).then(
-              () => {
-                if (this.disposed || this.copyShortcutToken !== token) return;
-                if (this.clearSelectionAfterCopy) {
-                  this.clearSelectionAfterCopy = false;
-                  this.clearSelection();
-                }
-              },
-              () => {
-                if (this.copyShortcutToken === token) {
-                  this.clearSelectionAfterCopy = false;
-                }
-              },
-            );
-          });
-        }
+        document.execCommand('copy');
+      }
+      this.clearSelectionAfterCopy = !event.shiftKey && !isMacPlatform(navigator.platform);
+      if (this.clearSelectionAfterCopy) {
+        this.clearSelectionAfterCopy = false;
+        this.clearSelection();
       }
       this.suppressedKeyCodes.add(event.code);
       return;
@@ -1362,7 +1393,10 @@ export class GhosttyTerminalSurface {
     const onMiddleClickPaste = this.options.onMiddleClickPaste;
     const middleClick = event.button === 1;
     const shiftBypassesMouse = middleClick && event.shiftKey;
-    const reportsMouse = shouldReportTerminalMouse(mouseTracking, event);
+    const reportsMouse = !this.bypassMouseReporting && shouldReportTerminalMouse(mouseTracking, event);
+    // A middle click pastes PRIMARY only when the application is not taking
+    // mouse events: tracking is off, or Shift bypassed it. While an
+    // application tracks the mouse, the click belongs to it.
     const suppressesNativeMiddleClickPaste = Boolean(onMiddleClickPaste)
       && middleClick
       && !event.ctrlKey
@@ -1443,7 +1477,7 @@ export class GhosttyTerminalSurface {
     const anyEventTracking = this.synchronizeMouseTrackingState();
     if (
       this.mouseReportingPointerId === event.pointerId ||
-      shouldReportTerminalMouse(anyEventTracking, event)
+      (!this.bypassMouseReporting && shouldReportTerminalMouse(anyEventTracking, event))
     ) {
       event.preventDefault();
       this.hoverPointer = { x: event.clientX, y: event.clientY };
@@ -1622,7 +1656,7 @@ export class GhosttyTerminalSurface {
     this.wheelRemainder = delta.remainder;
     if (delta.rows === 0) return;
     const magnitude = Math.abs(delta.rows);
-    if (shouldReportTerminalMouse(this.core.isMouseTracking(), event)) {
+    if (!this.bypassMouseReporting && shouldReportTerminalMouse(this.core.isMouseTracking(), event)) {
       const button = delta.rows < 0 ? 4 : 5;
       for (let index = 0; index < magnitude; index += 1) {
         this.sendMouse('press', button, event);
@@ -1643,10 +1677,7 @@ export class GhosttyTerminalSurface {
   };
 
   private readonly onContextMenu = (event: MouseEvent) => {
-    if (shouldReportTerminalMouse(this.core.isMouseTracking(), event)) {
-      event.preventDefault();
-      return;
-    }
+    event.preventDefault();
     this.options.onContextMenu?.(event);
   };
 
