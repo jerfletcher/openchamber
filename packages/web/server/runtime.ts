@@ -43,6 +43,7 @@ import {
 } from './lib/tunnels/types.js';
 import { prepareNotificationLastMessage } from './lib/notifications/index.js';
 import { registerTtsRoutes } from './lib/tts/routes.js';
+import { wireAcpBridge, registerAcpBridgeRoutes } from './lib/acp/acp-runtime-wiring.js';
 import { detectSayTtsCapability } from './lib/tts/capability-runtime.js';
 import { createTerminalRuntime } from './lib/terminal/runtime.js';
 import { createDictationRuntime } from './lib/dictation/runtime.js';
@@ -1222,6 +1223,7 @@ const globalMessageStreamHub = createGlobalMessageStreamHub({
   upstreamStallTimeoutMs: getUpstreamStallTimeoutMs,
   deltaCoalesceWindowMs: resolveDeltaCoalesceWindowMs(),
 });
+wireAcpBridge({ eventHub: globalMessageStreamHub, uiBroadcaster: broadcastOpenChamberUiEvent });
 
 const sessionIndexRuntime = createSessionIndexRuntime({ buildOpenCodeUrl, getOpenCodeAuthHeaders, globalEventHub: globalMessageStreamHub, hiddenSessions, readArchiveOverlay: () => openChamberSessionService.archiveStore.getAll({ requireComplete: true }) });
 const routingRuntime = createRoutingRuntime({
@@ -1569,6 +1571,7 @@ const serverUtilsRuntime = createServerUtilsRuntime({
     return spacesHost.mergeSessionList(payload);
   } : null),
   getSpaceEventHub: () => (spacesHost ? globalMessageStreamHub : null),
+  getGlobalEventHub: () => globalMessageStreamHub,
   hiddenSessions,
   openCodeTrust,
   mcpOAuthSignIn,
@@ -1685,6 +1688,7 @@ const bootstrapRuntime = createBootstrapRuntime({
   registerCommonRequestMiddleware,
   registerAuthAndAccessRoutes,
   registerTtsRoutes,
+  registerAcpRoutes: registerAcpBridgeRoutes,
   registerNotificationRoutes,
   registerOpenChamberRoutes,
   registerAgentToolRoutes: (app, options) => {

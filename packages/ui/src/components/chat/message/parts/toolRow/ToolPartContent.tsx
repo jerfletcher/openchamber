@@ -24,7 +24,20 @@ import { LiveDuration } from './LiveDuration';
 import { useDeferredExpandedContent } from '@/hooks/useDeferredExpandedContent';
 import { parseDiffStats, parseWriteLineCount } from './toolChangeSummary';
 import { getToolDescriptionPath, toolDisplayName, getToolDescription, describeOpenChamberRow, describeOpencodeRow } from './toolDescriptions';
+import type { AcpToolMetadataContext } from '@/lib/toolHelpers';
+import { getRelativePath } from './toolPaths';
 import { SHELL_TOKEN_CLASS, tokenizeShellCommand } from './shellCommandPreview';
+
+const ACP_KIND_ICON_TOOL: Record<string, string> = {
+    read: 'read',
+    edit: 'edit',
+    delete: 'edit',
+    move: 'edit',
+    search: 'search',
+    execute: 'bash',
+    think: 'reasoning',
+    fetch: 'fetch',
+};
 import { OpenSubtaskButton } from './OpenSubtaskButton';
 import { renderAnimatedPathWithIcon } from './toolPathRendering';
 import { ToolRowBody } from './ToolRowBody';
@@ -90,9 +103,40 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     const isMultiFileApplyPatch = isPatchTool(normalizedPartTool) && Array.isArray(metadata?.files) && metadata.files.length > 1;
     const normalizedPart = normalizedPartTool !== part.tool ? { ...part, tool: normalizedPartTool } : part;
     const descriptionPath = getToolDescriptionPath(normalizedPart, state, currentDirectory);
-    const stateOutput = stateWithData.output;
+    const stateOutput = typeof stateWithData.output === 'string' ? stateWithData.output : undefined;
+    const partRecord = part as unknown as Record<string, unknown>;
+    const acpKind = typeof partRecord.kind === 'string'
+        ? partRecord.kind
+        : typeof metadata?.kind === 'string'
+            ? metadata.kind
+            : undefined;
+    const acpTitle = typeof partRecord.title === 'string'
+        ? partRecord.title
+        : typeof metadata?.title === 'string'
+            ? metadata.title
+            : undefined;
+    const rawAcpLocations = Array.isArray(partRecord.locations)
+        ? partRecord.locations
+        : Array.isArray(metadata?.locations)
+            ? metadata.locations
+            : [];
+    const acpLocationDescription = React.useMemo(() => {
+        for (const loc of rawAcpLocations) {
+            if (!loc || typeof loc !== 'object') continue;
+            const locPath = (loc as { path?: unknown }).path;
+            if (typeof locPath !== 'string' || !locPath.trim()) continue;
+            const rel = getRelativePath(locPath, currentDirectory);
+            const locLine = (loc as { line?: unknown }).line;
+            return typeof locLine === 'number' && Number.isFinite(locLine) ? `${rel}:${locLine}` : rel;
+        }
+        return '';
+    }, [currentDirectory, rawAcpLocations]);
+    const acpContext = React.useMemo<AcpToolMetadataContext | null>(
+        () => (acpKind || acpTitle ? { kind: acpKind, title: acpTitle } : null),
+        [acpKind, acpTitle],
+    );
     const scriptNamespace = isExecuteTool(part.tool) ? executeNamespace(metadata) : undefined;
-    const plainDescription = getToolDescription(normalizedPart, state, currentDirectory, t, scriptNamespace);
+    const plainDescription = getToolDescription(normalizedPart, state, currentDirectory, t, scriptNamespace) || acpLocationDescription;
     const builtInDescription = describeOpenChamberRow(normalizedPart, input, stateOutput, t)
         ?? describeOpencodeRow(part, plainDescription, t)
         ?? plainDescription;
@@ -102,7 +146,10 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     );
     const description = guestHeader?.subtitle ?? builtInDescription;
     const rowTool = scriptNamespace ?? (normalizedPartTool || part.tool);
-    const displayName = guestHeader?.title ?? toolDisplayName(rowTool, t);
+    const iconTool = (acpKind && rowTool === 'bash')
+        ? (ACP_KIND_ICON_TOOL[acpKind.toLowerCase()] ?? rowTool)
+        : rowTool;
+    const displayName = guestHeader?.title ?? toolDisplayName(rowTool, t, acpContext);
 
     const failureDetail = isError && !isExpanded ? failureReason : undefined;
 
@@ -182,7 +229,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                                         'absolute inset-0 flex items-center justify-center transition-opacity',
                                         isExpanded ? 'opacity-0' : 'group-hover/tool:opacity-0',
                                     )} style={iconStyle}>
-                                        {getToolIcon(rowTool, presentation)}
+                                        {getToolIcon(iconTool, presentation)}
                                     </span>
                                     <Icon
                                         name={isExpanded ? 'arrow-down-s' : 'arrow-right-s'}
@@ -225,7 +272,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                                     )}
                                     style={iconStyle}
                                 >
-                                    {getToolIcon(rowTool, presentation)}
+                                    {getToolIcon(iconTool, presentation)}
                                 </div>
                                 <div
                                     className={cn(

@@ -52,7 +52,7 @@ import { ComposerFooter } from '../../composer/ui/ComposerFooter';
 import { MobilePillComposer } from '../../composer/ui/MobilePillComposer';
 import { PromptHistorySearchPanel } from '../../composer/ui/PromptHistorySearchPanel';
 import { LargeTextPasteChoice } from '../../composer/ui/LargeTextPasteChoice';
-import { FormDock } from '@/components/chat/FormDock';
+import { AcpFormDock } from '@/components/acp/AcpFormDock';
 import { PermissionDock } from '@/components/chat/PermissionDock';
 import { MessageSelectionBar } from '@/components/chat/messageSelection/MessageSelectionBar';
 import { ComposerUnderMessageSelectionContext } from '@/lib/dictation/composerRecording';
@@ -82,7 +82,7 @@ type Dependencies = {
     expansion: Pick<ReturnType<typeof useComposerExpansion>, 'isDesktopExpanded' | 'isMobileExpanded' | 'isComposerExpanded'>;
     preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile' | 'inputBarOffset' | 'currentTheme' | 'chatInputRadius' | 'hasHardwareKeyboard' | 'mobileReturnKeySends' | 'inputSpellcheckEnabled'>;
     draftTarget: Pick<ReturnType<typeof useComposerDraftTarget>, 'showDesktopDraftPresentation' | 'draftPresentationClassName' | 'draftHeading' | 'draftProjectLabel' | 'showDraftTargetSelectors' | 'selectedDraftProject' | 'draftProjects' | 'selectedDraftDirectory' | 'selectedDraftBranchLabel' | 'selectedDraftBranchIsKnown' | 'selectedDraftDirectoryHasUncommittedChanges' | 'projectRootBranchOption' | 'worktreeBranchOptions' | 'spaceBranchOptions' | 'draftBranchItems' | 'shouldShowDraftBranchSelector' | 'handleDraftProjectChange' | 'handleDraftDirectoryChange' | 'refreshDraftTarget' | 'handleCreateSpace' | 'handleCreateCustomWorktree' | 'handleMobileDraftPickerChange'>;
-    controls: Pick<ReturnType<typeof useComposerControls>, 'abortShortcutReaches' | 'pillText' | 'footerIconButtonClass' | 'iconSizeClass' | 'sendIconSizeClass' | 'stopIconSizeClass' | 'openMobileAttachSheet' | 'toggleDictation' | 'desktopDictating' | 'iconButtonBaseClass' | 'goalObjectiveLength' | 'footerPaddingClass' | 'shownPermissionMode' | 'permissionModesLock' | 'isPermissionAutoAcceptInteractive' | 'handlePermissionModeCycle' | 'setDesktopDictating' | 'waitingForOpenCode' | 'footerGapClass'>;
+    controls: Pick<ReturnType<typeof useComposerControls>, 'abortShortcutReaches' | 'pillText' | 'footerIconButtonClass' | 'iconSizeClass' | 'sendIconSizeClass' | 'stopIconSizeClass' | 'openMobileAttachSheet' | 'toggleDictation' | 'desktopDictating' | 'iconButtonBaseClass' | 'goalObjectiveLength' | 'footerPaddingClass' | 'shownPermissionMode' | 'permissionModesLock' | 'isPermissionAutoAcceptInteractive' | 'acpMode' | 'handlePermissionModeCycle' | 'setDesktopDictating' | 'waitingForOpenCode' | 'footerGapClass'>;
     props: Pick<ChatInputProps, 'draftPresentationExiting' | 'onOpenSettings'>;
     mobileShell: Pick<ReturnType<typeof useComposerMobileShell>, 'mobileComposerExpanded' | 'mobileShell'>;
     language: Pick<ReturnType<typeof useComposerLanguage>, 'attachmentFilenames' | 'languageContext'>;
@@ -152,7 +152,7 @@ export function renderComposerForm({
         abortShortcutReaches, pillText, footerIconButtonClass, iconSizeClass, sendIconSizeClass,
         stopIconSizeClass, openMobileAttachSheet, toggleDictation, desktopDictating,
         iconButtonBaseClass, goalObjectiveLength, footerPaddingClass, shownPermissionMode,
-        isPermissionAutoAcceptInteractive, permissionModesLock, handlePermissionModeCycle, setDesktopDictating,
+        isPermissionAutoAcceptInteractive, acpMode, permissionModesLock, handlePermissionModeCycle, setDesktopDictating,
         waitingForOpenCode, footerGapClass,
     } = controls;
     const { draftPresentationExiting, onOpenSettings } = props;
@@ -507,6 +507,7 @@ export function renderComposerForm({
                         permissionMode={shownPermissionMode}
                         permissionModesLock={permissionModesLock}
                         isPermissionAutoAcceptInteractive={isPermissionAutoAcceptInteractive}
+                        acpMode={acpMode}
                         dictationActive={mobileShell.dictationActive}
                         onOpenSettings={onOpenSettings}
                         onPickLocalFiles={handlePickLocalFiles}
@@ -582,7 +583,7 @@ export function renderComposerForm({
                 directory={currentSessionDirectoryForSync ?? currentDirectory ?? undefined}
                 hidden={newSessionDraftOpen || isBtwActive || isBtwPanelVisible || isPromptHistorySearchOpen}
             />
-            <FormDock
+            <AcpFormDock
                 sessionId={currentSessionId}
                 directory={currentSessionDirectoryForSync ?? currentDirectory ?? undefined}
                 hidden={newSessionDraftOpen || isBtwActive || isBtwPanelVisible || hasPendingPermission || isPromptHistorySearchOpen}

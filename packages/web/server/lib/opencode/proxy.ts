@@ -27,6 +27,9 @@ import type { OpenCodeTrust, OpenCodeTrustAnswer } from '../opencode-trust/index
 import type { createHiddenSessionRegistry } from './hidden-sessions.js';
 import type { createMcpOAuthSignIn } from './mcp-oauth.js';
 import type { createGlobalMessageStreamHub } from '../event-stream/global-hub.js';
+import { attachAcpEventHub, mergeAcpSessionList, registerAcpProxyRoutes, subscribeAcpProxyEvents } from '../acp/acp-proxy-wrapper.js';
+import type { AcpSessionBridgeProxy } from '../acp/acp-proxy-wrapper.js';
+export type { AcpSessionBridgeProxy } from '../acp/acp-proxy-wrapper.js';
 import { readStoredSessionState, withoutRetiredMetadataKeys, withStoredSessionState } from './stored-session-state.js';
 import type { StoredSessionState } from './stored-session-state.js';
 import type { UnreadBaselineOverlay } from '../openchamber-sessions/unread-baseline.js';
@@ -55,10 +58,12 @@ export interface OpenCodeProxyDependencies {
   getStoredSessionState?: (() => Promise<StoredSessionState | null>) | null;
   getUnreadBaseline?: (() => Promise<number | null>) | null;
   mergeSpaceSessionList?: (<Payload>(payload: Payload) => Promise<ReturnType<typeof mergeSessionLists<Payload>>>) | null;
-  spaceEventHub?: Pick<ReturnType<typeof createGlobalMessageStreamHub>, 'subscribeEvent'> | null;
+  spaceEventHub?: (Pick<ReturnType<typeof createGlobalMessageStreamHub>, 'subscribeEvent'> & Partial<Pick<ReturnType<typeof createGlobalMessageStreamHub>, 'injectEvent'>>) | null;
   hiddenSessions?: ReturnType<typeof createHiddenSessionRegistry> | null;
   openCodeTrust?: OpenCodeTrust | null;
   mcpOAuthSignIn?: ReturnType<typeof createMcpOAuthSignIn> | null;
+  globalEventHub?: (Pick<ReturnType<typeof createGlobalMessageStreamHub>, 'subscribeEvent'> & Partial<Pick<ReturnType<typeof createGlobalMessageStreamHub>, 'injectEvent'>>) | null;
+  acpSessionBridge?: AcpSessionBridgeProxy | null;
   registerAccountActivation?: ((app: Application) => void) | null;
 }
 
@@ -399,12 +404,22 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
     getUnreadBaseline = null,
     mergeSpaceSessionList = null,
     spaceEventHub = null,
+    globalEventHub = null,
+    // Sessions OpenChamber runs for itself (`hidden-sessions.js`): left out of every list.
     hiddenSessions = null,
     openCodeTrust = null,
     mcpOAuthSignIn = null,
+    acpSessionBridge = null,
     registerAccountActivation = null,
   } = deps;
 
+  attachAcpEventHub(acpSessionBridge, globalEventHub, spaceEventHub);
+
+  /**
+   * `{ [sessionID]: archivedAt }` for the current instance, or `null` when the
+   * store cannot answer. `null` means "unknown", and an unknown answer leaves
+   * the upstream record untouched — never rewrites a session as un-archived.
+   */
   const readArchivedSessions = async () => {
     if (!getArchivedSessions) return null;
     try {
@@ -649,6 +664,7 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
     let upstreamStallTimer: ReturnType<typeof setTimeout> | null = null;
     let didUpstreamStall = false;
     let unsubscribeSpaceEvents: (() => void) | null = null;
+    let unsubscribeAcpEvents: (() => void) | null = null;
     let writeQueue = Promise.resolve(true);
     const sseBoundary = createSseBoundaryTracker();
 
@@ -750,11 +766,15 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
       };
       if (spaceEventHub && isGlobalStream) {
         unsubscribeSpaceEvents = spaceEventHub.subscribeEvent((event) => {
-          if (event.spaceId === null) return;
+          if (event.spaceId === null || event.spaceId === 'acp') return;
           pendingSpaceBlocks.push(`data: ${JSON.stringify(event.payload)}\n\n`);
           void flushSpaceBlocks();
         }, { spaces: true });
       }
+      unsubscribeAcpEvents = subscribeAcpProxyEvents(acpSessionBridge, (block) => {
+        pendingSpaceBlocks.push(block);
+        void flushSpaceBlocks();
+      });
 
       scheduleHeartbeat();
       resetUpstreamStallTimer();
@@ -795,6 +815,7 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
       }
     } finally {
       unsubscribeSpaceEvents?.();
+      unsubscribeAcpEvents?.();
       if (heartbeatTimer) {
         clearTimeout(heartbeatTimer);
         heartbeatTimer = null;
@@ -850,8 +871,38 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
     }
   };
 
+  /**
+   * The routed session id for the ACP checks that run ahead of the upstream read.
+   *
+   * Express fills `req.params` on a real request, but the route-level unit tests
+   * call these handlers directly with a bare request object, and every handler
+   * this merged into is path-driven (`getRequestUpstreamPath`) rather than
+   * params-driven. Reading the id off the path keeps the ACP checks from turning
+   * a missing `params` into a TypeError that escapes the route.
+   */
+  const sessionIdFromRequest = (req: Request): string => {
+    const routed = req.params?.sessionID;
+    if (typeof routed === 'string' && routed.length > 0) return routed;
+    const raw = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
+      ? req.originalUrl
+      : (typeof req.url === 'string' ? req.url : '');
+    const match = /\/api\/session\/([^/?#]+)/.exec(raw);
+    return match?.[1] ? decodeURIComponent(match[1]) : '';
+  };
+
+  /** The routed message id, with the same params-tolerant contract as `sessionIdFromRequest`. */
+  const messageIdFromRequest = (req: Request): string => {
+    const routed = req.params?.messageID;
+    if (typeof routed === 'string' && routed.length > 0) return routed;
+    const raw = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
+      ? req.originalUrl
+      : (typeof req.url === 'string' ? req.url : '');
+    const match = /\/api\/session\/[^/?#]+\/message\/([^/?#]+)/.exec(raw);
+    return match?.[1] ? decodeURIComponent(match[1]) : '';
+  };
+
   const getRequestUpstreamPath = async (req: Request) => {
-    const requestUrl = req.originalUrl.length > 0
+    const requestUrl = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
       ? req.originalUrl
       : req.url;
     return canonicalizeDirectoryQuery(requestUrl);
@@ -884,7 +935,11 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
       const listQuery = new URL(upstreamPath, 'http://localhost').searchParams;
       const scopedToDirectory = Boolean(listQuery.get('directory') || req.get('x-opencode-directory'));
       const wantsSpaces = mergeSpaceSessionList && !listQuery.get('cursor') && !scopedToDirectory;
-      res.json(wantsSpaces ? await mergeSpaceSessionList(hostList) : hostList);
+      let finalResult: unknown = wantsSpaces ? await mergeSpaceSessionList(hostList) : hostList;
+
+      finalResult = mergeAcpSessionList(acpSessionBridge, finalResult, { hasCursor: Boolean(listQuery.get('cursor')), directory: scopedToDirectory ? (listQuery.get('directory') || req.get('x-opencode-directory') || null) : null });
+
+      res.json(finalResult);
     } catch (error) {
       const status = sessionRouteErrorStatus(error);
       if (status === null) {
@@ -926,6 +981,7 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
 
   const resolveSessionDirectory = createSessionDirectoryResolver({ fetchImpl: fetch, buildOpenCodeUrl, getOpenCodeAuthHeaders });
   const parseJsonBody = express.json({ limit: '64kb' });
+  const parsePromptJson = express.json({ limit: '50mb' });
   const readBody = (req: Request, res: Response) => new Promise<unknown>((resolve, reject) => {
     parseJsonBody(req, res, (error) => {
       if (error) {
@@ -1012,6 +1068,13 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
     });
   }
 
+  registerAcpProxyRoutes({
+    app, acpSessionBridge, parseJsonBody, parsePromptJson, sessionIdFromRequest, messageIdFromRequest,
+    createUpstreamReadSignal, getRequestUpstreamPath, fetchSessionListPayload, applyForwardProxyResponseHeaders,
+    sessionRouteErrorStatus, SESSION_UPSTREAM_TIMEOUT_MS,
+  });
+
+  // V2 lists sessions across directories on every platform and owns pagination.
   app.get('/api/session', (req, res, next) => {
     return forwardSanitizedSessionListRequest(req, res, next);
   });
@@ -1078,7 +1141,10 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
     }
   });
 
+  // A client that asks for it gets message pages with finished tool results
+  // shelled (see message-shells.js); anyone else reaches OpenCode untouched.
   app.get('/api/session/:sessionID/message', async function forwardMessageListRequest(req, res, next) {
+    const sessionID = sessionIdFromRequest(req);
     const keepWhole = parsePartShellsHeader(req.get(PART_SHELLS_HEADER));
     if (!keepWhole) return next();
     try {

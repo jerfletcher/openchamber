@@ -30,6 +30,7 @@ interface BootstrapDependencies {
   registerCommonRequestMiddleware: typeof registerCommonRequestMiddleware;
   registerAuthAndAccessRoutes: typeof registerAuthAndAccessRoutes;
   registerTtsRoutes: (app: Application, dependencies: SayTtsDependencies) => void;
+  registerAcpRoutes?: (app: Application) => void;
   registerNotificationRoutes: typeof registerNotificationRoutes;
   registerOpenChamberRoutes: typeof registerOpenChamberRoutes;
   registerAgentToolRoutes?: (app: Application, dependencies: { express: ExpressFactory; agentToolRuntime: AgentTool }) => void;
@@ -60,6 +61,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
     registerCommonRequestMiddleware,
     registerAuthAndAccessRoutes,
     registerTtsRoutes,
+    registerAcpRoutes = () => {},
     registerNotificationRoutes,
     registerOpenChamberRoutes,
     registerAgentToolRoutes = () => {},
@@ -192,6 +194,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
     registerFreePortRoute({ app, requireAuth: requireApiAuth });
 
     registerTtsRoutes(app, { sayTTSCapability });
+    registerAcpRoutes(app);
 
     registerNotificationRoutes(app, {
       uiAuthController,

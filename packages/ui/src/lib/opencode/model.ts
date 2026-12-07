@@ -1,4 +1,5 @@
 
+import type { AcpNotice } from "@/lib/acp/types"
 import type {
   AgentInfo,
   CommandInfo,
@@ -162,6 +163,7 @@ export type AssistantMessage = MessageBase & {
   tokens?: TokenUsageInfo
   snapshot?: { start?: string; end?: string; files?: string[] }
   retry?: { attempt: number; at: number; error: StructuredError }
+  acpNotices?: AcpNotice[]
 }
 
 export type SyntheticMessage = MessageBase & {

@@ -343,7 +343,13 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
             );
         }
 
-        if (isFileChangeTool(part.tool) && (diffEntries.length > 0 || !!diagnosticSection)) {
+        const partRecordForDiff = part as unknown as Record<string, unknown>;
+        const diffKind = typeof partRecordForDiff.kind === 'string'
+            ? partRecordForDiff.kind
+            : typeof metadata?.kind === 'string'
+                ? metadata.kind
+                : undefined;
+        if ((isFileChangeTool(part.tool) || diffKind === 'edit' || Array.isArray(metadata?.diffs)) && (diffEntries.length > 0 || !!diagnosticSection)) {
             const renderEntryActions = (entry: DiffPatchEntry, delegateTooltips = false) => {
                 const renderOpenAction = (label: string, icon: 'file-edit' | 'git-pull-request', onClick: React.MouseEventHandler<HTMLButtonElement>) => {
                     const button = (

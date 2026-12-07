@@ -1681,7 +1681,7 @@ describe('render.page with answerLater', () => {
   it('keeps a ui page\'s program as what it asked', async () => {
     const { laterPages, posts, dataDir } = await createLater();
     const { service } = createService({ laterPages });
-    const ui = 'root = Choice("deploy", "Deploy the green build?", ["Yes", "No"])';
+    const ui = 'root = Stack([Choice("deploy", ["Yes", "No"], "Deploy the green build?")])';
 
     await service.execute('render.page', { ui, title: 'Decision', answerLater: true }, '/repo', call);
     await service.answerPage({ sessionId: 'ses_1', callId: 'call_1', declined: true });
@@ -1827,7 +1827,7 @@ describe('render.page', () => {
 
     it('hands the agent the errors when a client cannot draw its ui', async () => {
       const { service, waitForPage } = createWaitingService();
-      const pending = service.execute('render.page', { ui: 'root = Stack([Text(1)])', title: 'Pick', awaitAnswer: true }, '/repo', call);
+      const pending = service.execute('render.page', { ui: 'root = Stack([Text("Pick")])', title: 'Pick', awaitAnswer: true }, '/repo', call);
       await waitForPage();
 
       expect(service.answerPage({ sessionId: 'ses_1', callId: 'call_1', notDrawn: ['Text /markdown: expects string'] })).toEqual({ answered: false });

@@ -48,6 +48,7 @@ type ChatContainerProps = {
     active?: boolean;
     autoOpenDraft?: boolean;
     readOnly?: boolean;
+    hideReadOnlyBanner?: boolean;
     pinnedSession?: { sessionId: string; directory: string | null };
     registerParentSessionBack?: (handler: (() => void) | null) => void;
 };
@@ -58,6 +59,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     active = true,
     autoOpenDraft: autoOpenDraftProp = true,
     readOnly = false,
+    hideReadOnlyBanner = false,
     pinnedSession,
     registerParentSessionBack,
 }) => {
@@ -174,7 +176,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     });
     useAutoOpenDraft({ autoOpenDraft, liveSessionId, draftOpen });
 
-    const { composerOverlayHeight, onStatusOverlayNode } = useStatusOverlayHeight();
+    const compactTail = promptReadOnly && hideReadOnlyBanner;
+    const { composerOverlayHeight, onStatusOverlayNode } = useStatusOverlayHeight(compactTail);
     const {
         scrollRef,
         scrollNode,
@@ -278,6 +281,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         draftOpen,
         isDesktopExpandedInput,
         useCompactDraftLayout,
+        compactTail,
         clearMaterializedDraftSession,
     });
     const scrollNodeRef = React.useMemo(() => ({ current: scrollNode }), [scrollNode]);
@@ -332,6 +336,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             tableExpansion={!pinned}
             floatingComposer={floatingComposer}
             statusRowClearance={sessionIsWorking ? composerOverlayHeight : 0}
+            compactTail={compactTail}
             directory={effectiveSessionDirectory}
             scrollRef={scrollRef}
             registerList={registerList}
@@ -428,6 +433,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                         userOwnsScroll={userOwnsScroll}
                         onStatusOverlayNode={onStatusOverlayNode}
                         promptReadOnly={promptReadOnly}
+                        hideReadOnlyBanner={hideReadOnlyBanner}
                         messageSelectionActive={messageSelectionActive}
                         currentSessionId={currentSessionId}
                         directory={effectiveSessionDirectory}
