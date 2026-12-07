@@ -139,6 +139,15 @@ const MessagesTab: React.FC = () => {
   const setExpandAllSteps = useUIStore((state) => state.setExpandAllSteps);
   const showTurnChangedFiles = useUIStore((state) => state.showTurnChangedFiles);
   const setShowTurnChangedFiles = useUIStore((state) => state.setShowTurnChangedFiles);
+  const expandCommandsByDefault = useUIStore((state) => state.expandCommandsByDefault);
+  const setExpandCommandsByDefault = useUIStore((state) => state.setExpandCommandsByDefault);
+  const expandEditsByDefault = useUIStore((state) => state.expandEditsByDefault);
+  const setExpandEditsByDefault = useUIStore((state) => state.setExpandEditsByDefault);
+  const expandSubagentsByDefault = useUIStore((state) => state.expandSubagentsByDefault);
+  const setExpandSubagentsByDefault = useUIStore((state) => state.setExpandSubagentsByDefault);
+  const expandSearchesByDefault = useUIStore((state) => state.expandSearchesByDefault);
+  const setExpandSearchesByDefault = useUIStore((state) => state.setExpandSearchesByDefault);
+
   const chatWidth = useUIStore((state) => state.chatWidth);
   const setChatWidth = useUIStore((state) => state.setChatWidth);
   const promptNavigatorEnabled = useUIStore((state) => state.promptNavigatorEnabled);
@@ -248,6 +257,34 @@ const MessagesTab: React.FC = () => {
             label={t('settings.openchamber.visual.field.showTurnChangedFiles')}
             ariaLabel={t('settings.openchamber.visual.field.showTurnChangedFilesAria')}
             settingsItem="chat.changed-files"
+          />
+          <SettingsCheckboxRow
+            checked={expandCommandsByDefault}
+            onChange={(enabled) => setExpandCommandsByDefault(enabled)}
+            label="Expand shell commands & tool use by default"
+            ariaLabel="Expand shell commands and tool use by default"
+            info="Keep bash commands, MCP and web tool executions open in the activity stream."
+          />
+          <SettingsCheckboxRow
+            checked={expandEditsByDefault}
+            onChange={(enabled) => setExpandEditsByDefault(enabled)}
+            label="Expand file changes by default"
+            ariaLabel="Expand file changes by default"
+            info="Off: edit, write, and patch rows stay folded to their file headers."
+          />
+          <SettingsCheckboxRow
+            checked={expandSubagentsByDefault}
+            onChange={(enabled) => setExpandSubagentsByDefault(enabled)}
+            label="Expand subagent task rows by default"
+            ariaLabel="Expand subagent task rows by default"
+            info="Off: subagent dispatch stays folded to its header row and hides the sent prompt."
+          />
+          <SettingsCheckboxRow
+            checked={expandSearchesByDefault}
+            onChange={(enabled) => setExpandSearchesByDefault(enabled)}
+            label="Expand file reads & searches by default"
+            ariaLabel="Expand file reads and searches by default"
+            info="Off: read, glob, and grep rows stay folded to their headers."
           />
         </div>
       </SettingsSection>

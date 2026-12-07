@@ -141,7 +141,8 @@ type BooleanSettingsKey =
   | 'sidebarKeepWorkInPlace' | 'sidebarKeepPinnedInPlace' | 'sidebarShowChatsSection' | 'sidebarShowWorkSection'
   | 'sidebarShowPinnedSection' | 'sidebarDetailedZoneRows' | 'sidebarShowSubagentSessions' | 'sidebarWorktreeNameByBranch'
   | 'draftStartersVisible' | 'draftStartersCraftGoalAdded' | 'draftStartersScheduleTaskAdded'
-  | 'showReasoningTraces' | 'expandReasoningWhileStreaming'
+  | 'showReasoningTraces' | 'streamingAutoFollowEnabled' | 'expandReasoningWhileStreaming'
+  | 'expandCommandsByDefault' | 'expandEditsByDefault' | 'expandSubagentsByDefault' | 'expandSearchesByDefault'
   | 'codeBlockLineWrap' | 'tableCellWrap' | 'copyMessagesAsPlainText' | 'autoSaveEnabled' | 'fileEditorWrapLines'
   | 'confirmFileTreeMove' | 'layoutAnimations' | 'openLinksInBrowserPanel' | 'agentBrowserSharesLogins'
   | 'openTrackerLinksOnBoard' | 'diffWrapLines' | 'diffHideWhitespace' | 'allowPromptingSubagentSessions' | 'referencePreviewNewestFirst'
@@ -691,6 +692,21 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     }
     if (isBoolean(candidate.expandReasoningWhileStreaming)) {
       result.expandReasoningWhileStreaming = candidate.expandReasoningWhileStreaming;
+    }
+    // The per-category auto-expand settings the UI registry already exposes.
+    // Without a branch here the save path silently dropped them: the registry
+    // gate in settings-helpers.test.js is what keeps the two lists in step.
+    if (isBoolean(candidate.expandCommandsByDefault)) {
+      result.expandCommandsByDefault = candidate.expandCommandsByDefault;
+    }
+    if (isBoolean(candidate.expandEditsByDefault)) {
+      result.expandEditsByDefault = candidate.expandEditsByDefault;
+    }
+    if (isBoolean(candidate.expandSubagentsByDefault)) {
+      result.expandSubagentsByDefault = candidate.expandSubagentsByDefault;
+    }
+    if (isBoolean(candidate.expandSearchesByDefault)) {
+      result.expandSearchesByDefault = candidate.expandSearchesByDefault;
     }
     if (isBoolean(candidate.codeBlockLineWrap)) {
       result.codeBlockLineWrap = candidate.codeBlockLineWrap;
