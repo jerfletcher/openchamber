@@ -48,6 +48,7 @@
   },
   "dependencies": {
     "7zip-bin": "5.2.0",
+    "@agentclientprotocol/sdk": "^2.4.0",
     "@clack/prompts": "^1.1.0",
     "@ff-labs/fff-node": "0.10.5",
     "@gitbeaker/rest": "43.8.0",
