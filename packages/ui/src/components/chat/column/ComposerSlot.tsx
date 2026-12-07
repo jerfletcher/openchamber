@@ -65,7 +65,8 @@ const ReadOnlyComposer: React.FC<{
     spaceArchiveName: string | null;
     sessionStatusType: string;
     recordingSlot: string;
-}> = ({ sessionId, directory, permissionCount, spaceArchiveName, sessionStatusType, recordingSlot }) => {
+    hideReadOnlyBanner?: boolean;
+}> = ({ sessionId, directory, permissionCount, spaceArchiveName, sessionStatusType, recordingSlot, hideReadOnlyBanner = false }) => {
     const { t } = useI18n();
     const recording = useSlotComposerRecording(recordingSlot);
     const listedSession = useGlobalSessionsStore((state) => (sessionId ? state.entityById.get(sessionId) : undefined));
@@ -93,7 +94,7 @@ const ReadOnlyComposer: React.FC<{
                 directory={directory}
                 hidden={permissionCount > 0}
             />
-            <ReadOnlyPromptBanner
+            {hideReadOnlyBanner ? null : <ReadOnlyPromptBanner
                 text={spaceArchiveName !== null
                     ? t('spaces.archive.readOnlyBanner', { name: spaceArchiveName })
                     : sessionText}
@@ -108,7 +109,7 @@ const ReadOnlyComposer: React.FC<{
                         buttonClassName={buttonVariants({ variant: 'ghost', size: 'icon', className: '-my-1.5 text-muted-foreground hover:text-foreground' })}
                     />
                 ) : null}
-            />
+            />}
         </>
     );
 };
@@ -127,6 +128,7 @@ export const ComposerSlot: React.FC<{
     userOwnsScroll: boolean;
     onStatusOverlayNode: (node: HTMLDivElement | null) => void;
     promptReadOnly: boolean;
+    hideReadOnlyBanner?: boolean;
     messageSelectionActive: boolean;
     currentSessionId: string | null;
     directory: string | undefined;
@@ -151,6 +153,7 @@ export const ComposerSlot: React.FC<{
     userOwnsScroll,
     onStatusOverlayNode,
     promptReadOnly,
+    hideReadOnlyBanner = false,
     messageSelectionActive,
     currentSessionId,
     directory,
@@ -206,6 +209,7 @@ export const ComposerSlot: React.FC<{
                     spaceArchiveName={spaceArchiveName}
                     sessionStatusType={sessionStatusType}
                     recordingSlot={recordingSlot}
+                    hideReadOnlyBanner={hideReadOnlyBanner}
                 />
             ) : null}
             {!promptReadOnly || keepComposerMounted ? (

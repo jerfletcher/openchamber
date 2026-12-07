@@ -2,9 +2,9 @@ import React from 'react';
 
 const STATUS_OVERLAY_RESERVED_HEIGHT = 40;
 
-export const useStatusOverlayHeight = () => {
+export const useStatusOverlayHeight = (compactTail = false) => {
     const [statusOverlayHeight, setStatusOverlayHeight] = React.useState(0);
-    const composerOverlayHeight = Math.max(STATUS_OVERLAY_RESERVED_HEIGHT, statusOverlayHeight);
+    const composerOverlayHeight = compactTail ? statusOverlayHeight : Math.max(STATUS_OVERLAY_RESERVED_HEIGHT, statusOverlayHeight);
     const statusOverlayObserverRef = React.useRef<ResizeObserver | null>(null);
     const onStatusOverlayNode = React.useCallback((node: HTMLDivElement | null) => {
         statusOverlayObserverRef.current?.disconnect();

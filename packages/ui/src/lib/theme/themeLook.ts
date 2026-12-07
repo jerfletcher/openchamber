@@ -43,6 +43,10 @@ function backgroundVariables(background: Partial<ThemeBackground>): string[] {
 
 const paintsBackdrop = (background: Partial<ThemeBackground> | undefined) => Boolean(background && (background.image || background.pattern || background.dim));
 
+// A background only warrants hiding .chat-scroll-fade when it actually occludes the chat
+// surface (an image layer or a non-zero dim tint); pattern-only backdrops keep the fades.
+const occludesChat = (background: Partial<ThemeBackground> | undefined) => Boolean(background && (background.image || (background.dim ?? 0) > 0));
+
 function partRules(parts: ThemeParts): Rule[] {
   const rules: Rule[] = [];
   const add = (selector: string, entries: Array<[string, string | undefined]>) => {
@@ -128,7 +132,7 @@ function lookRules(theme: Theme, look: ThemeStateVariant & { background?: Partia
   }
   const variables = look.background ? backgroundVariables(look.background) : [];
   if (variables.length > 0) rules.push(['', variables]);
-  if (paintsBackdrop(look.background) || look.parts?.chat?.background) {
+  if (occludesChat(look.background) || look.parts?.chat?.background) {
     rules.push(['.chat-scroll-fade', ['display: none !important;']]);
   }
   if (look.parts) rules.push(...partRules(look.parts));
