@@ -14,6 +14,7 @@ import { completeFormAnswer } from './form-answer.js';
 import { createImageGenerationAction } from './generate-image.js';
 import { createSecretRequests } from './secret-request.js';
 import { createUsageReadAction } from './usage-read.js';
+import { createSettingsTool } from './settings-tool.js';
 import { createTerminalReadAction } from './terminal-read.js';
 import { runWaitAction } from './waits.js';
 import { readLocationCatalog } from '../opencode/location-plugins.js';
@@ -125,6 +126,8 @@ export interface ControlDependencies {
   isHiddenSession?: (id: string | null, record?: ListedSessionRecord) => boolean;
   sessionFoldersStore?: SessionFoldersStore | null;
   resolveWorktreeRoot?: SessionFolderActionsDependencies['resolveWorktreeRoot'];
+  persistSettings?: ((changes: Record<string, unknown>) => Promise<Record<string, unknown>>) | null;
+  formatSettingsResponse?: ((settings: Record<string, unknown>) => Record<string, unknown>) | null;
 }
 
 const hasText = (value: unknown): value is string => Boolean(asNonEmptyString(value));
@@ -228,6 +231,8 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
     extensionWaits = null,
     laterPages = null,
     workflowRuntime = null,
+    persistSettings = null,
+    formatSettingsResponse = null,
     leadActions = null,
     sharePages = null,
     archiveStore = null,
@@ -990,6 +995,15 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
     return result;
   };
 
+  const settingsTool = createSettingsTool({
+    readSettings: async () => {
+      const settings = await readSettingsFromDiskMigrated().catch(() => null);
+      return isRecord(settings) ? settings : {};
+    },
+    persistSettings,
+    formatSettingsResponse,
+  });
+
   const execute = async (action: string, input: ControlInput = {}, contextDirectory?: ControlInput['directory'], options: ControlOptions = {}) => {
     try {
       if (!CONTROL_ACTIONS.has(action)) {
@@ -1047,6 +1061,9 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
       if (action === 'usage.read') {
         if (!readUsage) throw new OpenChamberControlError('Usage is not available on this server', 503);
         return await readUsage(input, { signal: options.signal });
+      }
+      if (action.startsWith('settings.')) {
+        return await settingsTool.execute(action, input);
       }
       if (action.startsWith('terminal.')) {
         return await readTerminal(action, input, contextDirectory);

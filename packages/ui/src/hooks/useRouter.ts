@@ -32,6 +32,7 @@ export function useRouter(): void {
 
   const setSettingsDialogOpen = useUIStore((state) => state.setSettingsDialogOpen);
   const setSettingsPage = useUIStore((state) => state.setSettingsPage);
+  const openSettingsAt = useUIStore((state) => state.openSettingsAt);
   const navigateToDiff = useUIStore((state) => state.navigateToDiff);
 
   const applyRouteState = React.useCallback(
@@ -56,8 +57,13 @@ export function useRouter(): void {
       }
 
       if (route.settingsPath) {
-        setSettingsPage(resolveSettingsSlug(route.settingsPath));
-        setSettingsDialogOpen(true);
+        const resolvedSlug = resolveSettingsSlug(route.settingsPath);
+        if (route.settingId) {
+          openSettingsAt(resolvedSlug, route.settingId);
+        } else {
+          setSettingsPage(resolvedSlug);
+          setSettingsDialogOpen(true);
+        }
         return;
       }
 
@@ -73,7 +79,7 @@ export function useRouter(): void {
         navigateToDiff(route.diffFile);
       }
     },
-    [setSettingsDialogOpen, setSettingsPage, navigateToDiff]
+    [setSettingsDialogOpen, setSettingsPage, openSettingsAt, navigateToDiff]
   );
 
   const getCurrentAppState = React.useCallback((): AppRouteState => {
@@ -84,6 +90,7 @@ export function useRouter(): void {
       sessionId: sessionState.currentSessionId,
       isSettingsOpen: uiState.isSettingsDialogOpen,
       settingsPath: uiState.settingsPage,
+      settingId: uiState.settingsJumpRequest?.itemId ?? null,
     };
   }, []);
 
@@ -103,6 +110,7 @@ export function useRouter(): void {
             ...state,
             sessionId: state.sessionId ?? request.route.sessionId,
             settingsPath: request.route.settingsPath ?? state.settingsPath,
+            settingId: request.route.settingId ?? state.settingId,
           } : state, { replace: true, force: request.initial });
         }
       }

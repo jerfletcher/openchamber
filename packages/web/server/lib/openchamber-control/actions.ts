@@ -148,6 +148,17 @@ export const OPENCHAMBER_USAGE_ACTIONS = Object.freeze(
   OPENCHAMBER_USAGE_ACTION_DEFINITIONS.map(({ action }) => action),
 );
 
+export const OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS = Object.freeze([
+  { action: 'settings.get', title: 'Read OpenChamber settings', description: 'Read server-persisted OpenChamber settings (secrets redacted), or one key with key; returns a deep link when applicable' },
+  { action: 'settings.list', title: 'List OpenChamber settings', description: 'List server-persisted OpenChamber settings (secrets redacted) and writable keys' },
+  { action: 'settings.set', title: 'Update OpenChamber settings', description: 'Update allowlisted server-persisted settings (key + value, or changes object); returns updated settings and deep link' },
+  { action: 'settings.link', title: 'Link to a settings page or item', description: 'Build a deep-link URL/path (?settings=<page>&setting=<itemId>) for any settings page or browser-local preference' },
+]);
+
+export const OPENCHAMBER_SETTINGS_ACTIONS = Object.freeze(
+  OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS.map(({ action }) => action),
+);
+
 export const OPENCHAMBER_TERMINAL_ACTION_DEFINITIONS = Object.freeze([
   { action: 'terminal.list', title: 'List terminals', description: "This folder's terminal panels: sessionId, cwd, status, createdAt, mode and purpose, without their output; directory lists another folder's" },
   { action: 'terminal.read', title: 'Read a terminal', description: 'The output a terminal from terminal.list printed, as plain text end-aligned to a line; maxBytes caps it, truncated says older output was dropped and retainedBytes how much this server still holds' },
@@ -267,6 +278,7 @@ const ACTIONS_BY_TOOL: Readonly<Record<string, readonly string[]>> = Object.free
   openchamber_image: OPENCHAMBER_IMAGE_ACTIONS,
   openchamber_secret: OPENCHAMBER_SECRET_ACTIONS,
   openchamber_usage: OPENCHAMBER_USAGE_ACTIONS,
+  openchamber_settings: OPENCHAMBER_SETTINGS_ACTIONS,
   openchamber_terminal: OPENCHAMBER_TERMINAL_ACTIONS,
   openchamber_actions: OPENCHAMBER_PROJECT_ACTIONS_ACTIONS,
   openchamber_workflow: OPENCHAMBER_WORKFLOW_ACTIONS,
@@ -285,6 +297,7 @@ export const AGENT_TOOL_ACTION_TITLES: Readonly<Record<string, string>> = Object
   ...OPENCHAMBER_IMAGE_ACTION_DEFINITIONS,
   ...OPENCHAMBER_SECRET_ACTION_DEFINITIONS,
   ...OPENCHAMBER_USAGE_ACTION_DEFINITIONS,
+  ...OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS,
   ...OPENCHAMBER_TERMINAL_ACTION_DEFINITIONS,
   ...OPENCHAMBER_PROJECT_ACTIONS_ACTION_DEFINITIONS,
   ...OPENCHAMBER_WORKFLOW_ACTION_DEFINITIONS,
@@ -336,6 +349,7 @@ export const OPENCHAMBER_ALL_ACTIONS = Object.freeze([
   ...OPENCHAMBER_IMAGE_ACTIONS,
   ...OPENCHAMBER_SECRET_ACTIONS,
   ...OPENCHAMBER_USAGE_ACTIONS,
+  ...OPENCHAMBER_SETTINGS_ACTIONS,
   ...OPENCHAMBER_TERMINAL_ACTIONS,
   ...OPENCHAMBER_PROJECT_ACTIONS_ACTIONS,
   ...OPENCHAMBER_WORKFLOW_ACTIONS,
