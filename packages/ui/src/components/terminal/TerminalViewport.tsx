@@ -29,11 +29,16 @@ export type TerminalSurface = Pick<
   | 'refresh'
   | 'focus'
   | 'getSelection'
+  | 'getScreenText'
   | 'pasteFromClipboard'
+  | 'pasteText'
   | 'getSelectionPosition'
   | 'scrollLines'
   | 'selectWordAt'
   | 'extendSelectionTo'
+  | 'selectAll'
+  | 'setBypassMouseReporting'
+  | 'isBypassMouseReporting'
   | 'dispose'
 >;
 
@@ -86,7 +91,13 @@ export type TerminalController = {
   focus: () => void;
   fit: () => void;
   getSelection: () => { text: string; startLine: number; endLine: number } | null;
+  getSelectionText: () => string;
+  getScreenText: () => string;
+  /** Reads the clipboard and sends it to the shell as a paste. Call it from the click itself. */
   pasteClipboard: () => Promise<void>;
+  selectAll: () => void;
+  setBypassMouseReporting: (bypass: boolean) => void;
+  isBypassMouseReporting: () => boolean;
 };
 
 type Props = {
@@ -171,9 +182,20 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
     try {
       await surface.pasteFromClipboard(readText, isCurrent);
     } catch {
-      if (isCurrent()) toast.error(failedMessage);
+      if (isCurrent()) {
+        try {
+          const text = window.prompt(t('terminalView.actions.pastePrompt') || 'Paste text into terminal:');
+          if (text !== null && text.length > 0) {
+            surface.pasteText(text);
+            return;
+          }
+        } catch {
+          // ignore prompt error
+        }
+        toast.error(failedMessage);
+      }
     }
-  }, []);
+  }, [t]);
 
   const pasteSelectionClipboard = React.useCallback(() => {
     const selectionClipboard = clipboardRef.current?.selection;
@@ -224,7 +246,8 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
           },
           onContextMenu: (event) => {
             allowedContextEventRef.current = event;
-            setMenuSelection(surface?.getSelection() ?? '');
+            const text = surface?.getSelection() || surface?.getScreenText() || '';
+            setMenuSelection(text);
           },
         });
       } catch (error) {
@@ -282,10 +305,15 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
   }, [sessionKey, isVisible, ready]);
 
   const copySelection = async () => {
-    if (!menuSelection) return;
+    const textToCopy = menuSelection || surfaceRef.current?.getSelection() || surfaceRef.current?.getScreenText() || '';
+    if (!textToCopy) return;
     try {
-      const result = await copyTextToClipboard(menuSelection);
-      if (!result.ok) toast.error(t('terminalView.toast.copyFailed'));
+      const result = await copyTextToClipboard(textToCopy);
+      if (!result.ok) {
+        toast.error(t('terminalView.toast.copyFailed'));
+      } else {
+        toast.success(t('terminalView.toast.selectionCopied') || 'Copied to clipboard');
+      }
     } catch {
       toast.error(t('terminalView.toast.copyFailed'));
     }
@@ -417,11 +445,21 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
     getSelection: () => {
       const surface = surfaceRef.current;
       const range = surface?.getSelectionPosition();
-      const text = surface?.getSelection() ?? '';
-      if (!range || !text.trim()) return null;
-      return { text, startLine: range.start.y + 1, endLine: range.end.y + 1 };
+      const text = surface?.getSelection() || surface?.getScreenText() || '';
+      if (!text.trim()) return null;
+      return { text, startLine: range ? range.start.y + 1 : 1, endLine: range ? range.end.y + 1 : 1 };
+    },
+    getSelectionText: () => {
+      const surface = surfaceRef.current;
+      return surface?.getSelection() || surface?.getScreenText() || '';
+    },
+    getScreenText: () => {
+      return surfaceRef.current?.getScreenText() || '';
     },
     pasteClipboard: () => pasteClipboard(t('terminalView.toast.pasteFailedTouch')),
+    selectAll: () => surfaceRef.current?.selectAll(),
+    setBypassMouseReporting: (bypass: boolean) => surfaceRef.current?.setBypassMouseReporting(bypass),
+    isBypassMouseReporting: () => surfaceRef.current?.isBypassMouseReporting() ?? false,
   }), [pasteClipboard, t]);
 
   return (
@@ -436,10 +474,13 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
     >
       <ContextMenuTrigger
         onContextMenu={(event) => {
+          // Only an event the surface released reaches the menu: the surface
+          // suppresses the native event itself while a terminal application
+          // owns the click (or a touch host owns the gesture), and the trigger
+          // must not open over that decision.
           if (event.nativeEvent !== allowedContextEventRef.current) event.preventBaseUIHandler();
           allowedContextEventRef.current = null;
         }}
-        onTouchStart={(event) => event.preventBaseUIHandler()}
         render={<div
           ref={containerRef}
           data-terminal-owner="main"
@@ -450,8 +491,8 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
         if (restoreMenuFocusRef.current && visibleRef.current) surfaceRef.current?.focus();
         return false;
       }}>
-        <ContextMenuItem disabled={!menuSelection} onClick={() => { void copySelection(); }}>
-          {t('terminalView.actions.copy')}
+        <ContextMenuItem onClick={() => { void copySelection(); }}>
+          {menuSelection ? t('terminalView.actions.copy') : 'Copy Text'}
         </ContextMenuItem>
         <ContextMenuItem onClick={() => { void pasteClipboard(t('terminalView.toast.pasteFailed')); }}>
           {t('terminalView.actions.paste')}
