@@ -15,6 +15,7 @@ import {
   OPENCHAMBER_SECRET_ACTIONS,
   OPENCHAMBER_SCHEDULE_ACTION_DEFINITIONS,
   OPENCHAMBER_USAGE_ACTION_DEFINITIONS,
+  OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS,
   OPENCHAMBER_TERMINAL_ACTION_DEFINITIONS,
   OPENCHAMBER_PROJECT_ACTIONS_ACTION_DEFINITIONS,
   OPENCHAMBER_PROJECT_ACTIONS_ACTIONS,
@@ -109,6 +110,7 @@ export interface PluginOptions {
   includeImage?: boolean;
   includeSecret?: boolean;
   includeUsage?: boolean;
+  includeSettings?: boolean;
   includeTerminal?: boolean;
   includeActions?: boolean;
   includeWorkflow?: boolean;
@@ -345,6 +347,14 @@ const USAGE_PARAMETER_PROPERTIES = {
   providerId: { type: 'string', description: 'One provider, such as claude or codex, from an earlier read; omit for every configured provider' },
 };
 
+const SETTINGS_PARAMETER_PROPERTIES = {
+  key: { type: 'string', description: 'settings.get/set/link: settings key name (for example themeId, defaultModel, showReasoningTraces)' },
+  value: { type: ['string', 'number', 'boolean', 'object', 'array', 'null'], description: 'settings.set: new value for key' },
+  changes: { type: 'object', description: 'settings.set: object of { [key]: value } pairs to update together' },
+  page: { type: 'string', description: 'settings.link: settings page slug (for example sessions, appearance, general, chat)' },
+  setting: { type: 'string', description: 'settings.link: exact setting item id (for example sessions.small-model, appearance.theme)' },
+};
+
 const TERMINAL_PARAMETER_PROPERTIES = {
   directory: { type: 'string', description: "terminal.list: an absolute folder to list instead of this session's" },
   sessionId: { type: 'string', description: 'terminal.read: a terminal id from terminal.list' },
@@ -382,6 +392,10 @@ const USAGE_TOOL_DESCRIPTION = "Provider usage limits as OpenChamber's Settings 
   + "ok false with configured true is a failed read, not zero usage; notConfigured lists providers without a credential. "
   + "Every call asks each provider again, sometimes with several requests, so read once per decision and never poll in a loop. fetchedAt is when the result was built; a provider that is rate limiting answers with its last sample.";
 
+const SETTINGS_TOOL_DESCRIPTION = "Read and update safe OpenChamber settings, or generate exact settings deep links (?settings=<page>&setting=<itemId>). "
+  + "Secrets, passwords, tokens and credentials are always redacted from reads and cannot be written. "
+  + "Use settings.link for browser-local preferences or to point the user directly to any settings page/control.";
+
 const TERMINAL_TOOL_DESCRIPTION = "Read OpenChamber's terminal panel: the terminals open in a folder and what they printed. "
   + "Read-only: nothing is typed, started or stopped, and the panel's own sessions are untouched. "
   + "terminal.list names them, then terminal.read returns the end of one's scrollback as plain text; truncated says older output is no longer held, and maxBytes asks for less. "
@@ -413,6 +427,7 @@ const SHARED_PARAMETER_NAMES = new Map([
   ['openchamber_knowledge', Object.keys(KNOWLEDGE_PARAMETER_PROPERTIES)],
   ['openchamber_secret', Object.keys(SECRET_PARAMETER_PROPERTIES)],
   ['openchamber_terminal', Object.keys(TERMINAL_PARAMETER_PROPERTIES)],
+  ['openchamber_settings', Object.keys(SETTINGS_PARAMETER_PROPERTIES)],
   ['openchamber_actions', Object.keys(ACTIONS_PARAMETER_PROPERTIES)],
   ['openchamber_workflow', Object.keys(WORKFLOW_PARAMETER_PROPERTIES)],
 ]);
@@ -627,13 +642,14 @@ export const CODE_MODE_CATALOG_LINES = {
   openchamber_knowledge: "The project's notes, todos and plans. Add a todo when asked or when you stop with work left. Asked to save a plan, use knowledge.save with kind plan, in Plan mode too: Plan mode's ~/.opencode/plan is for when the user asks for a file, and Project knowledge does not show it",
   openchamber_notify: 'Notify the user outside the chat: when long work finishes and they have likely stepped away, when you are blocked on them, or when they asked to be told',
   openchamber_usage: 'Provider usage limits and reset times. Read it when the user asks about limits or usage, or when picking a model for work depends on them; never poll',
+  openchamber_settings: 'Read and update safe OpenChamber settings (secrets redacted) or build deep links to settings pages/controls',
   openchamber_terminal: "OpenChamber's terminal panel, read-only: list a folder's terminals and read what one printed. Read it when the answer is in a terminal the user is looking at",
   openchamber_actions: "The project's actions, the commands the user saved to run the app: list them, run one, read its output, stop your own run",
 };
 
 export const OPENCODE_TOOLS_REPLACED_BY_CONTROL = ['opencode_worktree_create', 'opencode_models'];
 
-export const buildAgentToolEntries = ({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeActions, includeWorkflow }: Required<PluginOptions>) => ({
+export const buildAgentToolEntries = ({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare, includeImage, includeSecret, includeUsage, includeSettings, includeTerminal, includeActions, includeWorkflow }: Required<PluginOptions>) => ({
   control: includeControl ? createToolEntry({ name: 'openchamber', description: CONTROL_TOOL_DESCRIPTION, definitions: OPENCHAMBER_AGENT_TOOL_ACTION_DEFINITIONS, parameters: CONTROL_PARAMETER_PROPERTIES, codeMode: true })
     + createToolEntry({ name: REPORT_TOOL, description: REPORT_TOOL_DESCRIPTION, definitions: OPENCHAMBER_REPORT_ACTION_DEFINITIONS, parameters: REPORT_PARAMETER_PROPERTIES, codeMode: false }) : '',
   schedule: includeSchedule ? createToolEntry({ name: 'openchamber_schedule', description: SCHEDULE_TOOL_DESCRIPTION, definitions: OPENCHAMBER_SCHEDULE_ACTION_DEFINITIONS, parameters: SCHEDULE_PARAMETER_PROPERTIES, codeMode: true }) : '',
@@ -660,6 +676,7 @@ export const buildAgentToolEntries = ({ includeControl, includeSchedule, include
   }) : '',
   image: includeImage ? createToolEntry({ name: 'openchamber_image', description: IMAGE_TOOL_DESCRIPTION, definitions: OPENCHAMBER_IMAGE_ACTION_DEFINITIONS, parameters: IMAGE_PARAMETER_PROPERTIES, codeMode: false }) : '',
   usage: includeUsage ? createToolEntry({ name: 'openchamber_usage', description: USAGE_TOOL_DESCRIPTION, definitions: OPENCHAMBER_USAGE_ACTION_DEFINITIONS, parameters: USAGE_PARAMETER_PROPERTIES, codeMode: true }) : '',
+  settings: includeSettings ? createToolEntry({ name: 'openchamber_settings', description: SETTINGS_TOOL_DESCRIPTION, definitions: OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS, parameters: SETTINGS_PARAMETER_PROPERTIES, codeMode: true }) : '',
   terminal: includeTerminal ? createToolEntry({ name: 'openchamber_terminal', description: TERMINAL_TOOL_DESCRIPTION, definitions: OPENCHAMBER_TERMINAL_ACTION_DEFINITIONS, parameters: TERMINAL_PARAMETER_PROPERTIES, codeMode: true }) : '',
   actions: includeActions ? createToolEntry({ name: 'openchamber_actions', description: ACTIONS_TOOL_DESCRIPTION, definitions: OPENCHAMBER_PROJECT_ACTIONS_ACTION_DEFINITIONS, parameters: ACTIONS_PARAMETER_PROPERTIES, codeMode: true }) : '',
   workflow: includeWorkflow
@@ -669,9 +686,9 @@ export const buildAgentToolEntries = ({ includeControl, includeSchedule, include
 });
 
 const createPluginSource = (options: Required<PluginOptions>) => {
-  const { includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeSecret, includeUsage, includeTerminal, includeActions } = options;
+  const { includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeSecret, includeUsage, includeSettings, includeTerminal, includeActions } = options;
   const entries = [];
-  const included = { openchamber: includeControl, openchamber_schedule: includeSchedule, openchamber_web: includeWeb, openchamber_memory: includeMemory, openchamber_knowledge: includeKnowledge, openchamber_notify: includeNotify, openchamber_usage: includeUsage, openchamber_terminal: includeTerminal, openchamber_actions: includeActions };
+  const included = { openchamber: includeControl, openchamber_schedule: includeSchedule, openchamber_web: includeWeb, openchamber_memory: includeMemory, openchamber_knowledge: includeKnowledge, openchamber_notify: includeNotify, openchamber_usage: includeUsage, openchamber_settings: includeSettings, openchamber_terminal: includeTerminal, openchamber_actions: includeActions };
   for (const [name, description] of Object.entries(CODE_MODE_CATALOG_LINES)
     .filter((entry): entry is [keyof typeof included, string] => Object.hasOwn(included, entry[0]))) {
     if (included[name]) entries.push(`    tools.namespace(${JSON.stringify({ name, description })})
@@ -802,14 +819,14 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
 
   const { callbackHost, isSameMachineAddress } = createCallbackAddress(getActiveHost);
 
-  const materializePlugin = async ({ includeControl = true, includeSchedule = false, includeWeb = true, includeMemory = true, includeKnowledge = false, includeNotify = false, includeRender = false, includeShare = false, includeImage = false, includeSecret = false, includeUsage = false, includeTerminal = false, includeActions = false, includeWorkflow = false }: PluginOptions = {}, targetDir = instanceDir) => {
-    if (!includeControl && !includeSchedule && !includeWeb && !includeMemory && !includeKnowledge && !includeNotify && !includeRender && !includeImage && !includeSecret && !includeUsage && !includeTerminal && !includeActions && !includeWorkflow) {
+  const materializePlugin = async ({ includeControl = true, includeSchedule = false, includeWeb = true, includeMemory = true, includeKnowledge = false, includeNotify = false, includeRender = false, includeShare = false, includeImage = false, includeSecret = false, includeUsage = false, includeSettings = false, includeTerminal = false, includeActions = false, includeWorkflow = false }: PluginOptions = {}, targetDir = instanceDir) => {
+    if (!includeControl && !includeSchedule && !includeWeb && !includeMemory && !includeKnowledge && !includeNotify && !includeRender && !includeImage && !includeSecret && !includeUsage && !includeSettings && !includeTerminal && !includeActions && !includeWorkflow) {
       throw new Error('At least one OpenChamber managed tool must be enabled to inject the plugin');
     }
     const directory = path.join(targetDir, 'agent-tool', PLUGIN_ID);
     await fsPromises.mkdir(directory, { recursive: true });
     await fsPromises.writeFile(path.join(directory, 'package.json'), PLUGIN_PACKAGE_JSON, { mode: 0o600 });
-    await fsPromises.writeFile(path.join(directory, 'index.js'), createPluginSource({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare: includeRender && includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeActions, includeWorkflow }), { mode: 0o600 });
+    await fsPromises.writeFile(path.join(directory, 'index.js'), createPluginSource({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare: includeRender && includeShare, includeImage, includeSecret, includeUsage, includeSettings, includeTerminal, includeActions, includeWorkflow }), { mode: 0o600 });
     return directory;
   };
 

@@ -5,6 +5,7 @@ export interface AppRouteState {
   sessionId: string | null;
   isSettingsOpen: boolean;
   settingsPath: string;
+  settingId?: string | null;
 }
 
 function serializeRoute(state: AppRouteState): URLSearchParams {
@@ -17,6 +18,9 @@ function serializeRoute(state: AppRouteState): URLSearchParams {
   if (state.isSettingsOpen) {
     const settingsPath = state.settingsPath.trim().length > 0 ? state.settingsPath : 'home';
     params.set(ROUTE_PARAMS.SETTINGS, settingsPath);
+    if (state.settingId && state.settingId.trim().length > 0) {
+      params.set(ROUTE_PARAMS.SETTING, state.settingId.trim());
+    }
     return params;
   }
 

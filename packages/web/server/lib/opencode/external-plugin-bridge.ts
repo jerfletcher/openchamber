@@ -71,6 +71,7 @@ export interface ExternalBridgeToolFlags {
   image: boolean;
   secret: boolean;
   usage: boolean;
+  settings: boolean;
   terminal: boolean;
   actions: boolean;
   workflow: boolean;
@@ -135,6 +136,7 @@ const resolveToolFlags = (settings: ManagedConfigSettings | null): ExternalBridg
     image: settings?.agentImageToolEnabled === true,
     secret: settings?.agentSecretToolEnabled !== false,
     usage: settings?.agentUsageToolEnabled === true,
+    settings: settings?.agentControlToolEnabled !== false,
     terminal: settings?.agentTerminalToolEnabled === true,
     actions: settings?.agentActionsToolEnabled === true,
     workflow: settings?.agentWorkflowToolEnabled === true,

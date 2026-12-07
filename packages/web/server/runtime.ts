@@ -2150,6 +2150,8 @@ const openChamberControlService = createOpenChamberControlService({
   isWorktreePinned: isWorktreeDirectoryPinned,
   readPendingRequests: () => sessionRuntime.getPendingBlockingRequestsSnapshot(),
   readSettingsFromDiskMigrated,
+  persistSettings: (changes) => persistSettings(changes),
+  formatSettingsResponse: (settings) => formatSettingsResponse(settings),
   sanitizeProjects: sanitizeProjectList,
   buildOpenCodeUrl,
   getOpenCodeAuthHeaders,

@@ -35,6 +35,15 @@ describe('a namespace the tool name already implies', () => {
     expect(resolveAgentToolAction('read', 'openchamber_memory')).toEqual({ action: 'memory.read' });
   });
 
+  test('resolves settings verbs inside openchamber_settings', () => {
+    expect(resolveAgentToolAction('get', 'openchamber_settings')).toEqual({ action: 'settings.get' });
+    expect(resolveAgentToolAction('list', 'openchamber_settings')).toEqual({ action: 'settings.list' });
+    expect(resolveAgentToolAction('set', 'openchamber_settings')).toEqual({ action: 'settings.set' });
+    expect(resolveAgentToolAction('link', 'openchamber_settings')).toEqual({ action: 'settings.link' });
+    expect(resolveAgentToolAction('settings.get', 'openchamber_settings')).toEqual({ action: 'settings.get' });
+    expect(resolveAgentToolAction('delete', 'openchamber_settings').error).toContain('settings.get');
+  });
+
   test('keeps a fully qualified action as it is', () => {
     expect(resolveAgentToolAction('memory.read', 'openchamber_memory')).toEqual({ action: 'memory.read' });
   });

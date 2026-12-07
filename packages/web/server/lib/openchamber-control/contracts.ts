@@ -153,6 +153,10 @@ export interface ControlInput {
   maxBytes?: unknown;
   folder?: unknown;
   parentId?: unknown;
+  changes?: unknown;
+  page?: unknown;
+  setting?: unknown;
+  itemId?: unknown;
 }
 
 export interface ActionContext {

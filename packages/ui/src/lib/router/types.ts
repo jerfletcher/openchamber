@@ -5,6 +5,7 @@ export interface RouteState {
   messageId: string | null;
   tab: RouteTab | null;
   settingsPath: string | null;
+  settingId: string | null;
   diffFile: string | null;
   trackerItem: { url: string; directory: string | null; newTab: boolean } | null;
   workflowRunId: string | null;
@@ -31,6 +32,7 @@ export const ROUTE_PARAMS = {
   WORKFLOW_DIRECTORY: 'workflowDir',
   TAB: 'tab',
   SETTINGS: 'settings',
+  SETTING: 'setting',
   FILE: 'file',
   ITEM: 'item',
   ITEM_DIRECTORY: 'itemDir',
