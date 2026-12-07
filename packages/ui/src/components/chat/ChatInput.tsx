@@ -184,7 +184,7 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
     });
     const controls = useComposerControls({
         editorState, mobilePanels, draftText, i18n, preferences, expansion, permissionSettings,
-        sessionScope, mobileShell, runtime, draftHistory,
+        sessionScope, mobileShell, runtime, draftHistory, selection,
     });
     usePendingDraftDictation({
         draftId: sessionScope.newSessionDraftOpen ? sessionScope.newSessionDraft.draftId : null,

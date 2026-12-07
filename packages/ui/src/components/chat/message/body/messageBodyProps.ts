@@ -1,5 +1,6 @@
 import type React from 'react';
 import type { Part } from '@/lib/opencode/model';
+import type { AcpNotice } from '@/lib/acp/types';
 import type { PromptOrigin } from '@/lib/opencode/prompt-origin';
 import type { ReviewTransferDirection } from '@/lib/reviewFlow';
 import type { StreamPhase, ToolPopupContent, AgentMentionInfo } from '../types';
@@ -53,6 +54,8 @@ export interface MessageBodyProps {
     footerVariant?: string;
     extraActions?: MessageExtraAction[];
     promptOrigin?: PromptOrigin;
+    /** Notices attached to an ACP assistant message (e.g. capability downgrades to resource_link). */
+    acpNotices?: readonly AcpNotice[];
 }
 
 export type MessageExtraAction = {

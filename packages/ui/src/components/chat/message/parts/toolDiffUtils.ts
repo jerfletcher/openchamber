@@ -541,6 +541,24 @@ export const getDiffPatchEntries = (
         return fileEntries;
     }
 
+    const acpDiffs = Array.isArray(metadata?.diffs) ? metadata.diffs : [];
+    const acpEntries = acpDiffs.flatMap((item, index) => {
+        if (!isRecord(item)) return [];
+        const patch = getPatchText(item.unified) ?? getPatchText(item.diff) ?? getPatchText(item.patch);
+        if (!patch) return [];
+        const rawPath = typeof item.path === 'string' ? item.path : '';
+        return getPatchEntriesFromText(
+            patch,
+            rawPath || `File ${index + 1}`,
+            `acp-diff-${index}`,
+            resolveTitle,
+        ).map((entry) => ({ ...entry, filePath: rawPath || entry.filePath }));
+    });
+
+    if (acpEntries.length > 0) {
+        return acpEntries;
+    }
+
     const diff = typeof fallbackDiff === 'string' ? fallbackDiff : '';
     return getPatchEntriesFromText(diff, 'Diff', 'fallback', resolveTitle);
 };

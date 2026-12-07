@@ -36,6 +36,7 @@ import { formatModelSelection, parseModelSelection } from "../modelIdentifier"
 import { workflowAgentParentId } from "../sessionWorkflowMetadata"
 import { operatorChildParentId } from "../sessionOperatorChild"
 import { compactHistoryFile, decodeHistoryImage } from "./history-image"
+import { acpAssistantFields } from "@/lib/acp/projection-fields"
 
 export type AssistantContentItem = SessionMessageAssistant["content"][number]
 export type AssistantToolItem = Extract<AssistantContentItem, { type: "tool" }>
@@ -234,10 +235,7 @@ function projectAssistantMessage(info: SessionMessageAssistant, sessionID: strin
     sessionID,
     role: "assistant",
     time: compact({ ...info.time }),
-    agent: info.agent,
-    providerID: info.model.providerID,
-    modelID: info.model.id,
-    variant: info.model.variant,
+    ...acpAssistantFields(info),
     finish: info.finish,
     error: info.error,
     cost: info.cost,

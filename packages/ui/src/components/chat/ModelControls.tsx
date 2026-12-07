@@ -1,6 +1,7 @@
 import { OPENCODE_TOOLS } from '@/lib/opencode/tools';
 import { useOpenWhenReady } from '@/hooks/useOpenWhenReady';
 import React from 'react';
+import { useAcpModelControls } from '@/components/acp/useAcpModelControls';
 import { useChatColumnActions, useChatSessionSelection } from './chatColumnSession';
 import { MobileModelButton } from './MobileModelButton';
 import { useAgentMissingFromCatalog, useModelMissingFromCatalog } from './agentAvailability';
@@ -345,6 +346,10 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         : currentVariantSelection.override ?? effectiveCurrentVariant;
     if (selection) currentVariant = selection.variant ?? undefined;
     const currentAgentName = useConfigStore((state) => selection ? selection.agent : state.currentAgentName);
+    const {
+        isAntigravityAgent, currentSessionId, acpThoughtValues, effectiveProviders,
+        scopeModelList, syncVariantPick, syncModelPick, resolveAgentDefaultModel,
+    } = useAcpModelControls({ providers, currentAgentName, hasSelection: Boolean(selection), controlledSessionId });
     const settingsDefaultModel = useConfigStore((state) => state.settingsDefaultModel);
     const settingsDefaultVariant = useConfigStore((state) => state.settingsDefaultVariant);
     const getDefaultVariantForModel = useConfigStore((state) => state.getDefaultVariantForModel);
@@ -380,7 +385,6 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         });
     }, [agents.length, currentAgentName, currentModelId, currentProviderId, isReady, providers.length, selection]);
 
-    const currentSessionId = useSessionUIStore((s) => selection ? null : s.currentSessionId);
     const getDirectoryForSession = useSessionUIStore((s) => s.getDirectoryForSession);
     const sync = useSync();
 
@@ -447,6 +451,11 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
 
     const [isAgentSelectorOpen, setIsAgentSelectorOpen] = React.useState(false);
     const { favoriteModelsList, recentModelsList } = useModelLists(catalogDirectory);
+    const effectiveFavoriteModels = React.useMemo(() => scopeModelList(favoriteModelsList), [scopeModelList, favoriteModelsList]);
+    const effectiveRecentModels = React.useMemo(() => scopeModelList(recentModelsList), [scopeModelList, recentModelsList]);
+    // Auto routing: the server resolves `openchamber/auto` into a real model per
+    // send. Offered only while the server says it can honour it, in the main
+    // composer and in controlled selections (BTW) alike.
     const autoReady = useRoutingStore(selectAutoReady);
     const autoEntry = React.useMemo<ModelPickerEntry | null>(() => (autoReady
         ? { providerID: AUTO_PROVIDER_ID, modelID: AUTO_MODEL_ID, model: { id: AUTO_MODEL_ID, name: t('chat.modelControls.autoModel') } }
@@ -599,9 +608,18 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         [currentMetadata, localizeMetaLabel],
     );
 
-    const rawAvailableVariants = selection
-        ? listModelVariantIds(currentProvider?.models.find((model) => model.id === currentModelId)?.variants)
-        : getCurrentModelVariants();
+    // Compute from current model each render to avoid stale variants
+    // in draft/session transitions.
+    // `getCurrentModelVariants()` builds a new array each call. The effort
+    // effect below depends on this list, and a fresh identity on every store
+    // tick (a form event, a status ping) re-ran it and briefly re-applied the
+    // inherited effort over the user's pick — the picker flickered. Keyed on
+    // the content so identity only changes when the variants do.
+    const rawAvailableVariants = (isAntigravityAgent && acpThoughtValues.length > 0)
+        ? acpThoughtValues
+        : selection
+            ? listModelVariantIds(currentProvider?.models.find((model) => model.id === currentModelId)?.variants)
+            : getCurrentModelVariants();
     const availableVariantsKey = rawAvailableVariants.join('\u0000');
     const availableVariants = React.useMemo(
         () => (availableVariantsKey ? availableVariantsKey.split('\u0000') : []),
@@ -1282,10 +1300,11 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         if (currentProviderId && currentModelId) {
             commitVariantSelectionForModel(currentProviderId, currentModelId, variant ?? null);
             rememberVariantForModel(currentProviderId, currentModelId, variant ?? null);
+            syncVariantPick(variant);
             const pickedSessionId = selection ? controlledSessionId : currentSessionId;
             if (pickedSessionId) useSelectionStore.getState().pickSessionModel(pickedSessionId, currentProviderId, currentModelId);
         }
-    }, [commitVariantSelectionForModel, controlledSessionId, currentModelId, currentProviderId, currentSessionId, rememberVariantForModel, selection]);
+    }, [commitVariantSelectionForModel, controlledSessionId, currentModelId, currentProviderId, currentSessionId, rememberVariantForModel, selection, syncVariantPick]);
 
     const handleAgentChange = React.useCallback((agentName: string, options?: { closeModelSelector?: boolean }) => {
         if (selection) {
@@ -1309,6 +1328,14 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
             }
             setAgent(agentName, { pick: true });
             addRecentAgent(agentName);
+            const acpTarget = resolveAgentDefaultModel(agentName, currentProviderId, agents);
+            if (acpTarget) {
+                tryApplyModelSelection(acpTarget.providerId, acpTarget.modelId, agentName);
+                const pickedSessionId = selection ? controlledSessionId : currentSessionId;
+                if (pickedSessionId) {
+                    useSelectionStore.getState().pickSessionModel(pickedSessionId, acpTarget.providerId, acpTarget.modelId);
+                }
+            }
             if (options?.closeModelSelector ?? true) {
                 setAgentMenuOpen(false);
             }
@@ -1320,7 +1347,10 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
         }
     }, [
         addRecentAgent,
+        agents,
         closeMobilePanel,
+        resolveAgentDefaultModel,
+        tryApplyModelSelection,
         controlledSessionId,
         currentModelId,
         currentProviderId,
@@ -1383,6 +1413,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
             }
             const pickedSessionId = selection ? controlledSessionId : currentSessionId;
             if (pickedSessionId) useSelectionStore.getState().pickSessionModel(pickedSessionId, providerId, modelId);
+            syncModelPick(pickedSessionId, providerId, modelId);
             if (!selection && !options?.applyVariant && !isAutoModel(providerId, modelId)) {
                 addRecentModel(providerId, modelId);
             }
@@ -1725,10 +1756,10 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
                 scrollContent={false}
             >
                 <ModelPickerList
-                    providers={providers}
+                    providers={effectiveProviders}
                     providerOrder={providerOrder}
-                    favoriteModels={favoriteModelsList}
-                    recentModels={recentModelsList}
+                    favoriteModels={effectiveFavoriteModels}
+                    recentModels={effectiveRecentModels}
                     hiddenModels={hiddenModels}
                     space={space}
                     searchQuery={mobileModelQuery}
@@ -1736,7 +1767,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
                     onSelect={(entry) => handleMobileModelApply(entry.providerID, entry.modelID)}
                     labels={modelPickerLabels}
                     selectedModel={currentProviderId && currentModelId ? { providerID: currentProviderId, modelID: currentModelId } : null}
-                    leadingEntry={autoEntry}
+                    leadingEntry={isAntigravityAgent ? null : autoEntry}
                     searchAction={selection ? null : { label: t('chat.modelControls.addNewProvider'), icon: 'add', onSelect: openAddProviderSettings, iconOnly: true }}
                     isFavorite={(entry) => isFavoriteModel(entry.providerID, entry.modelID)}
                     onToggleFavorite={(entry) => toggleFavoriteModel(entry.providerID, entry.modelID)}
@@ -2203,19 +2234,19 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
                             onKeyDownCapture={handleModelShortcutKeyDownCapture}
                         >
                             <ModelPickerList
-                                providers={providers}
-                                favoriteModels={favoriteModelsList}
-                                recentModels={recentModelsList}
+                                providers={effectiveProviders}
+                                favoriteModels={effectiveFavoriteModels}
+                                recentModels={effectiveRecentModels}
                                 space={space}
                                 searchQuery={desktopModelQuery}
                                 onSearchQueryChange={setDesktopModelQuery}
                                 onSelect={handleSharedModelSelect}
                                 labels={modelPickerLabels}
                                 selectedModel={currentProviderId && currentModelId ? { providerID: currentProviderId, modelID: currentModelId } : null}
-                                leadingEntry={autoEntry}
+                                leadingEntry={isAntigravityAgent ? null : autoEntry}
                                 sectionRail
                                 stickyHeaders={false}
-                                searchAction={selection ? null : { label: t('chat.modelControls.addNewProvider'), icon: 'add', onSelect: openAddProviderSettings }}
+                                searchAction={isAntigravityAgent || selection ? null : { label: t('chat.modelControls.addNewProvider'), icon: 'add', onSelect: openAddProviderSettings }}
                                 leadingAction={onRunInParallel ? {
                                     label: t('chat.modelControls.runInParallel'),
                                     icon: <ArrowsMerge className="h-3.5 w-3.5 flex-shrink-0" />,

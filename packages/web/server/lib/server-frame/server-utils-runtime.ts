@@ -2,6 +2,7 @@ import { registerOpenCodeProxy } from '../opencode/proxy.js';
 import type { OpenCodeProxyDependencies } from '../opencode/proxy.js';
 import { holdSessionLocationDuringMove } from '../openchamber-sessions/session-location-gate.js';
 import { pathLooksUserConfigured, mergePathValues } from '../opencode/path-utils.js';
+import { getAcpSessionBridge } from '../acp/acp-session-bridge.js';
 import type { Application } from '../shared/http-contracts.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import { isString } from '../shared/object-guards.js';
@@ -27,6 +28,7 @@ interface ServerUtilsDependencies extends Pick<OpenCodeProxyDependencies,
   getLoginShellPath: () => string | null;
   getMergeSpaceSessionList?: (() => NonNullable<OpenCodeProxyDependencies['mergeSpaceSessionList']> | null) | null;
   getSpaceEventHub?: (() => NonNullable<OpenCodeProxyDependencies['spaceEventHub']> | null) | null;
+  getGlobalEventHub?: (() => NonNullable<OpenCodeProxyDependencies['globalEventHub']> | null) | null;
   readWorktreeBootstrapStatus: NonNullable<OpenCodeProxyDependencies['readWorktreeBootstrapStatus']>;
 }
 
@@ -64,6 +66,7 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
     getUnreadBaseline = null,
     getMergeSpaceSessionList = null,
     getSpaceEventHub = null,
+    getGlobalEventHub = null,
     hiddenSessions = null,
     getStoredSessionState = null,
     openCodeTrust = null,
@@ -242,9 +245,12 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
       getUiNotificationClients,
       getArchivedSessions,
       getUnreadBaseline,
+      // Read when the proxy is set up, after `main` decided whether the spaces host exists.
       getStoredSessionState,
       mergeSpaceSessionList: isCallback(getMergeSpaceSessionList) ? getMergeSpaceSessionList() : null,
       spaceEventHub: isCallback(getSpaceEventHub) ? getSpaceEventHub() : null,
+      globalEventHub: isCallback(getGlobalEventHub) ? getGlobalEventHub() : null,
+      acpSessionBridge: getAcpSessionBridge(),
       hiddenSessions,
       openCodeTrust,
       mcpOAuthSignIn,

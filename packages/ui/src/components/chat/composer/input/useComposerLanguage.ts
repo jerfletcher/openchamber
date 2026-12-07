@@ -27,7 +27,8 @@ import { readLinkedReferences, useDraftLinkedReferences, useLinkedReferenceDraft
 import { useGuestCommands } from '@/hooks/useGuestSurfaces';
 import { reservedComposerCommandNames } from '../../composer/submit/guestCommands';
 import { selectAvailableSkillsForDirectory, useSkillsStore } from '@/stores/useSkillsStore';
-import { selectCommandsForComposer, useCommandsStore } from '@/stores/useCommandsStore';
+import { mergeAcpCommands, selectCommandsForComposer, useCommandsStore } from '@/stores/useCommandsStore';
+import { useAcpCommands } from '@/sync/acp-config';
 import { useComposerConfigDirectory } from '@/hooks/useComposerConfigDirectory';
 import { readDraftAttachmentNames, rememberDraftAttachmentNames } from '@/lib/draftAttachmentNames';
 import { dismissMention } from '../../composer/language/mentions';
@@ -76,7 +77,12 @@ export function useComposerLanguage({
 
     const commandsTarget = useComposerConfigDirectory(currentDirectory);
 
-    const availableCommands = useCommandsStore((s) => selectCommandsForComposer(s, commandsTarget));
+    const baseAvailableCommands = useCommandsStore((s) => selectCommandsForComposer(s, commandsTarget));
+    const acpAvailableCommands = useAcpCommands(currentSessionId);
+    const availableCommands = React.useMemo(
+        () => mergeAcpCommands(baseAvailableCommands, acpAvailableCommands),
+        [acpAvailableCommands, baseAvailableCommands],
+    );
 
     const commandsDirectory = commandsTarget.status === 'resolved' ? commandsTarget.directory : null;
 

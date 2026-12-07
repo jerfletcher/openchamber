@@ -4,6 +4,7 @@ import { useTabletLayout } from '@/lib/device';
 import { useHardwareKeyboard } from '@/lib/hardwareKeyboard';
 import { useThemeSystem } from '@/contexts/useThemeSystem';
 import { getEffectiveShortcutCombo } from '@/lib/shortcuts';
+import { resolveComposerRadius } from '../../composer/state/composerRadius';
 
 
 
@@ -31,7 +32,9 @@ export function useComposerPreferences() {
     ), [cycleAgentShortcutOverride]);
 
     const { currentTheme } = useThemeSystem();
-    const chatInputRadius = isMobile ? 'calc(1.25rem * var(--oc-corners, 1))' : 'var(--radius-xl)';
+    // Applied as an inline style, so it must resolve through the theme token
+    // (see resolveComposerRadius) — a literal would beat the theme sheet.
+    const chatInputRadius = resolveComposerRadius(isMobile);
 
     return {
     isMobile, hasHardwareKeyboard, enterToSend, enterToSendConfigured, mobileReturnKeySends,

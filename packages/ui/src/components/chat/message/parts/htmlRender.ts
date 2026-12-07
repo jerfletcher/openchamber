@@ -110,7 +110,8 @@ export function htmlRenderTheme(theme: Theme, metrics: HtmlRenderMetrics): HtmlR
             '--oc-active': interactive.active,
             '--oc-rem': `${metrics.rem}px`,
             '--oc-text': `${metrics.text}px`,
-            '--radius': `${metrics.rem * 0.5625}px`,
+            // The app's --radius (0.5625rem), at the app's scale.
+            '--radius': theme.metadata.id === 'terminal-tui-dark' ? '0px' : `${metrics.rem * 0.5625}px`,
             '--font-sans': metrics.sans,
             '--font-mono': metrics.mono,
             '--oc-quote-mark': interactive.selection,

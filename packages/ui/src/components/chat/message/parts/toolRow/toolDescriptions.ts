@@ -1,4 +1,4 @@
-import { getToolMetadata } from '@/lib/toolHelpers';
+import { getToolMetadata, type AcpToolMetadataContext } from '@/lib/toolHelpers';
 import type { ToolInput, ToolPart as ToolPartType, ToolState as ToolStateUnion } from '@/lib/opencode/model';
 import { useI18n } from '@/lib/i18n';
 import { isShellTool, isTodoWriteTool, isOpenChamberTool, normalizeToolName, openChamberCallSummary, toolDescription, type ToolDescription } from '@/lib/opencode/tools';
@@ -52,8 +52,8 @@ const describeTool = (described: ToolDescription | null, currentDirectory: strin
     }
 };
 
-export const toolDisplayName = (toolName: string, t: DescriptionTranslate): string => (
-    isTodoWriteTool(toolName) ? t('chat.workStatus.section.tasks') : getToolMetadata(toolName).displayName
+export const toolDisplayName = (toolName: string, t: DescriptionTranslate, acpContext?: AcpToolMetadataContext | null): string => (
+    isTodoWriteTool(toolName) ? t('chat.workStatus.section.tasks') : getToolMetadata(toolName, acpContext).displayName
 );
 
 export const getToolDescription = (part: ToolPartType, state: ToolStateUnion, currentDirectory: string, t: DescriptionTranslate, namespace?: string): string => {

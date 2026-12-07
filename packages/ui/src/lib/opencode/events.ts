@@ -1,6 +1,15 @@
 
 import type { OpenchamberNotification } from "@/lib/notifications/notificationShapes"
 import type { OpenCodeEvent } from "@opencode/client"
+import type {
+  AcpCommandInfo,
+  AcpConfigOption,
+  AcpModeInfo,
+  AcpModelInfo,
+  AcpPermissionOption,
+  AcpPlanEntry,
+  AcpToolCall,
+} from "@/lib/acp/types"
 import type { WorkflowRun } from "@/lib/workflows/model"
 import {
   compact,
@@ -78,6 +87,26 @@ export const hostTurnStart = (startedAt: number, hostNow: number): SessionTurnSt
   source: "host",
 })
 
+/** An ACP permission prompt, as the server forwards it to the UI. */
+export type AcpPermissionAskedProperties = {
+  sessionID: string;
+  requestId: string;
+  directory: string | null;
+  title: string;
+  agent: string;
+  toolCall: AcpToolCall;
+  options: AcpPermissionOption[];
+};
+
+/** How that prompt ended: a chosen option, or `cancelled` (dismissed or turn stopped). */
+export type AcpPermissionSettledProperties = {
+  sessionID: string;
+  requestId: string;
+  acpSessionId: string;
+  outcome: "selected" | "cancelled";
+  optionId?: string;
+};
+
 export type SyncEvent =
   | { type: "server.connected"; properties: Record<never, never> }
   | { type: "installation.update-available"; properties: { version: string } }
@@ -121,6 +150,28 @@ export type SyncEvent =
   | { type: "openchamber.notification"; properties: OpenchamberNotification }
   | { type: "openchamber.page-waiting"; properties: { sessionID: string; directory: string | null; page: { id: string; title: string } } }
   | { type: "openchamber.page-settled"; properties: { sessionID: string; pageID: string } }
+  /**
+   * An ACP agent raised `session/request_permission`: it is blocked until the
+   * user answers. Issued by OpenChamber (no OpenCode event exists for it).
+   */
+  | { type: "openchamber.acp-permission-asked"; properties: AcpPermissionAskedProperties }
+  /** That prompt was answered, dismissed, or cancelled with its turn. */
+  | { type: "openchamber.acp-permission-settled"; properties: AcpPermissionSettledProperties }
+  | { type: "openchamber.acp-plan"; properties: { sessionID: string; entries: AcpPlanEntry[] } }
+  | { type: "openchamber.acp-mode"; properties: { sessionID: string; modeId: string } }
+  | {
+      type: "openchamber.acp-config-options";
+      properties: {
+        sessionID: string;
+        configOptions: AcpConfigOption[];
+        currentModeId?: string | null;
+        currentModelId?: string | null;
+        availableModels?: AcpModelInfo[];
+        availableModes?: AcpModeInfo[];
+      };
+    }
+  | { type: "openchamber.acp-commands"; properties: { sessionID: string; availableCommands: AcpCommandInfo[] } }
+  /** The server started or stopped waiting to write a session's recap and suggestion. */
   | { type: "openchamber.session-assist"; properties: { sessionID: string; directory: string | null; pending: boolean } }
   | { type: "openchamber.workflow-run"; properties: { run: WorkflowRun } }
   | { type: "openchamber.workflow-run-removed"; properties: { runId: string; parentSessionId: string | null } }

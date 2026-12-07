@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { PendingWorkflowApprovals } from '../workflows/PendingWorkflowApprovals';
+import { SessionPlanTimelineBlock } from '../message/PlanTimelineBlock';
 import { EMPTY_ROW_MESSAGE_IDS } from './emptyCollections';
 import type { ChatMessageEntry } from '../lib/turns/types';
 import type { RenderEntry } from './types';
@@ -20,6 +21,7 @@ export const useApprovalFooter = (
     }, [trailingStreamingEntry]);
     const footerWithApprovals = React.useMemo(() => (
         <>
+            <SessionPlanTimelineBlock sessionId={sessionKey} />
             <PendingWorkflowApprovals sessionId={sessionKey} messages={baseDisplayMessages}
                 liveMessageIds={approvalLiveMessageIds} directory={directory} />
             {listFooter}

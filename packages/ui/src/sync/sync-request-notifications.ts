@@ -91,6 +91,27 @@ export const notifyPermissionAsked = (permission: PermissionRequest, directory: 
   })
 }
 
+
+/**
+ * The in-app toast an ACP permission prompt gets while the user is looking at
+ * another session. The prompt itself is the composer dock; this is what makes an
+ * agent that is blocked on a session nobody is reading reachable, which is the
+ * whole point of answering it.
+ */
+export const notifyAcpPermission = (event: Extract<SyncEvent, { type: "openchamber.acp-permission-asked" }>): void => {
+  const { sessionID, requestId, toolCall } = event.properties
+  const directory = event.properties.directory ?? resolveCachedSessionDirectory(sessionID)
+  if (!directory || isViewedInCurrentSession(directory, sessionID)) return
+  toast.info(toolCall?.title || toolCall?.name || FORM_TOAST_DESCRIPTION, {
+    id: `acp-permission-${sessionID}:${requestId}`,
+    description: FORM_TOAST_DESCRIPTION,
+    action: {
+      label: "Open session",
+      onClick: () => openSessionFromToast(sessionID, directory),
+    },
+  })
+}
+
 export const notifyFormCreated = (form: FormRequest, directory: string): void => {
   const sessionID = form.sessionID
   const toastKey = getFormToastKey(sessionID, form.id)

@@ -6,6 +6,13 @@ import type { Application, Response } from '../shared/http-contracts.js';
 import { hasMessage, hasTag } from './contracts.js';
 import type { createArchiveStore } from './archive-store.js';
 import type { SessionClient } from './opencode-client-contract.js';
+import { getAcpSessionBridge } from '../acp/acp-session-bridge.js';
+
+export interface AcpArchiveBridge {
+  isAcpSession?: (sessionID: string) => boolean;
+  getSession: (sessionID: string) => { archived?: boolean; time?: { archived?: number | null; updated?: number } } | null;
+  updateSession: (sessionID: string, updates: { archived?: boolean }) => unknown;
+}
 
 const CONCURRENCY = 6;
 
@@ -49,13 +56,25 @@ export interface ArchiveReadOptions {
 }
 
 export interface OpenCodeSessionArchive {
-  setArchived: (sessionID: string, archived: boolean) => Promise<void>;
+  setArchived: (sessionID: string, archived: boolean) => Promise<unknown>;
   readArchivedAt: (sessionID: string, options?: ArchiveReadOptions) => Promise<number | null | undefined>;
   remove: (sessionID: string, directory: string | undefined) => Promise<'removed' | 'missing'>;
 }
 
-export const createOpenCodeSessionArchive = ({ clientFor }: { clientFor: (directory?: string) => SessionClient }): OpenCodeSessionArchive => ({
-  setArchived: (sessionID, archived) => clientFor().session.update({ sessionID, archived }),
+export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientFor: (directory?: string) => SessionClient; acpBridge?: AcpArchiveBridge }): OpenCodeSessionArchive => ({
+  setArchived: async (sessionID, archived) => {
+    const bridge = acpBridge ?? getAcpSessionBridge();
+    if (bridge?.isAcpSession?.(sessionID)) {
+      const updated = bridge.updateSession(sessionID, { archived });
+      if (!updated) {
+        const err = new Error(`ACP session not found: ${sessionID}`) as Error & { _tag?: string };
+        err._tag = 'SessionNotFoundError';
+        throw err;
+      }
+      return 'acp';
+    }
+    return clientFor().session.update({ sessionID, archived });
+  },
   remove: async (sessionID, directory) => {
     try {
       await clientFor(directory).session.remove({ sessionID });
@@ -66,6 +85,12 @@ export const createOpenCodeSessionArchive = ({ clientFor }: { clientFor: (direct
     }
   },
   readArchivedAt: async (sessionID, { signal } = {}) => {
+    const bridge = acpBridge ?? getAcpSessionBridge();
+    if (bridge?.isAcpSession?.(sessionID)) {
+      const session = bridge.getSession(sessionID);
+      if (!session) return undefined;
+      return session.time?.archived ?? (session.archived ? (session.time?.updated ?? 1) : null);
+    }
     try {
       const session = await clientFor().session.get({ sessionID }, { signal });
       return session.time?.archived ?? null;
@@ -97,8 +122,8 @@ export const createSessionArchive = ({ store, openCode, announce = () => {} }: S
 
   const pushToOpenCode = async (id: string, archived: boolean) => {
     try {
-      await openCode.setArchived(id, archived);
-      return 'opencode';
+      const result = await openCode.setArchived(id, archived);
+      return result === 'acp' ? 'acp' : 'opencode';
     } catch (error) {
       if (hasTag(error) && error._tag === 'SessionNotFoundError') return 'unknown-session';
       console.warn(`[openchamber-sessions] could not ${archived ? 'archive' : 'unarchive'} ${id}:`, (hasMessage(error) ? error.message : undefined) ?? error);
@@ -106,14 +131,15 @@ export const createSessionArchive = ({ store, openCode, announce = () => {} }: S
     }
   };
 
-  const apply = async (id: string, archivedAt: number | null) => {
-    if (await pushToOpenCode(id, archivedAt !== null) !== 'opencode') return false;
+  const apply = (id: string, archivedAt: number | null) => runForSession(id, async () => {
+    const pushed = await pushToOpenCode(id, archivedAt !== null);
+    if (pushed !== 'opencode' && pushed !== 'acp') return false;
     const hadEntry = (await store.entry(id)) !== undefined;
     const { failedIds } = await store.forget([id]);
     if (failedIds.length > 0) return false;
-    if (hadEntry) announce(id, archivedAt);
+    if (hadEntry || pushed === 'acp') announce(id, archivedAt);
     return true;
-  };
+  });
 
   const applyBatch = async (ids: string[], archivedAt: number | null) => {
     const limit = createLimiter(CONCURRENCY);

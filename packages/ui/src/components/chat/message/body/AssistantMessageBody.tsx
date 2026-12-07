@@ -114,6 +114,7 @@ export const AssistantMessageBody = React.memo(({
     footerVariant,
     extraActions,
     onSelectMessages,
+    acpNotices,
 }: Omit<MessageBodyProps, 'isUser'>) => {
     const { locale } = useI18n();
     const answerSelectionKey = turnGroupingContext?.turnId ? messageSelectionKey('answer', turnGroupingContext.turnId) : null;
@@ -390,6 +391,19 @@ export const AssistantMessageBody = React.memo(({
                  <div
                      className="message-content-text leading-relaxed overflow-hidden text-foreground/90 [&_p:last-child]:mb-0 [&_ul:last-child]:mb-0 [&_ol:last-child]:mb-0"
                  >
+                    {!slice?.from && acpNotices && acpNotices.length > 0 ? (
+                        <div data-testid="acp-notices" className="mb-2 space-y-1">
+                            {acpNotices.map((notice, idx) => (
+                                <div
+                                    key={`${idx}-${notice.name ?? notice.kind ?? 'notice'}`}
+                                    className="flex items-start gap-2 rounded-lg border border-border/50 bg-[var(--status-info-background)] px-3 py-1.5 typography-meta text-foreground/85"
+                                >
+                                    <Icon name="information" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-info)]" />
+                                    <span className="min-w-0 flex-1 break-words">{notice.message}</span>
+                                </div>
+                            ))}
+                        </div>
+                    ) : null}
                     {renderedParts}
                     {showErrorMessage && (
                         <AssistantErrorContent text={errorMessage ?? ''} responseBody={errorResponseBody} onShowPopup={onShowPopup} />
