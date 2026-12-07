@@ -185,6 +185,8 @@ export const Header: React.FC = () => {
   const workStatusPanelFits = useUIStore((state) => state.workStatusPanelFits);
   const workStatusOverlayOpen = useUIStore((state) => state.workStatusOverlayOpen);
   const setWorkStatusOverlayOpen = useUIStore((state) => state.setWorkStatusOverlayOpen);
+  const tiledSwarmViewEnabled = useUIStore((state) => state.tiledSwarmViewEnabled);
+  const toggleTiledSwarmView = useUIStore((state) => state.toggleTiledSwarmView);
 
   const workStatusPanelShownInline = workStatusPanelEnabled && workStatusPanelFits;
   const workStatusToggleActive = workStatusPanelShownInline || workStatusOverlayOpen;
@@ -1042,6 +1044,42 @@ export const Header: React.FC = () => {
                     ? t('header.workStatusPanel.hide')
                     : t('header.workStatusPanel.show')}
               </TooltipContent>
+            </Tooltip>
+          ) : null}
+          {!isVSCode ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-tiled-swarm-toggle="true"
+                  aria-pressed={tiledSwarmViewEnabled}
+                  aria-label="Toggle 4-Way Tiled Swarm View"
+                  onClick={toggleTiledSwarmView}
+                  className={cn(
+                    DESKTOP_HEADER_ICON_BUTTON_CLASS,
+                    tiledSwarmViewEnabled && 'text-foreground bg-accent/60',
+                  )}
+                >
+                  <Icon name="layout" className="h-4 w-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {tiledSwarmViewEnabled ? 'Exit Tiled Swarm View' : 'Toggle 4-Way Tiled Swarm View'}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+          {!isVSCode ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  data-fork-badge="jerfletcher"
+                  className="app-region-no-drag inline-flex h-5 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 font-mono text-[0.65rem] font-medium leading-none tracking-tight text-primary select-none"
+                >
+                  <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+                  jerfletcher
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">jerfletcher/openchamber fork</TooltipContent>
             </Tooltip>
           ) : null}
 

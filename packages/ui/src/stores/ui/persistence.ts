@@ -14,6 +14,7 @@ import {
   DEFAULT_CONTEXT_EDITOR_TREE_WIDTH,
 } from './preferences';
 import { withoutForeignComparisons, sanitizeContextPanelByDirectory } from './contextPanelState';
+import { getActiveTiledSessionId } from './preferenceActions';
 import type { LegacyZoneSizes, UIStore } from './types';
 
 const uiStorePersistOptions = {
@@ -331,6 +332,15 @@ const uiStorePersistOptions = {
     sessionGoalDefaultBudget: state.sessionGoalDefaultBudget,
     collapsibleThinkingBlocks: state.collapsibleThinkingBlocks,
     expandReasoningWhileStreaming: state.expandReasoningWhileStreaming,
+    activityRenderMode: state.activityRenderMode,
+    tiledSwarmViewEnabled: state.tiledSwarmViewEnabled,
+    tiledSwarmLayout: state.tiledSwarmLayout,
+    tiledSessionIds: state.tiledSessionIds,
+    tiledStateBySession: state.tiledStateBySession,
+    expandCommandsByDefault: state.expandCommandsByDefault,
+    expandSubagentsByDefault: state.expandSubagentsByDefault,
+    expandSearchesByDefault: state.expandSearchesByDefault,
+    expandEditsByDefault: state.expandEditsByDefault,
     showDeletionDialog: state.showDeletionDialog,
     autoDeleteEnabled: state.autoDeleteEnabled,
     autoSaveEnabled: state.autoSaveEnabled,
@@ -464,7 +474,11 @@ const uiStorePersistOptions = {
     shortcutOverrides: state.shortcutOverrides,
     fileEditorKeymap: state.fileEditorKeymap,
     fileEditorVimMappings: state.fileEditorVimMappings,
-  })
+  }),
+  onRehydrateStorage: () => (state) => {
+    const activeId = getActiveTiledSessionId();
+    if (state && activeId) state.syncTiledStateForSession(activeId);
+  },
 } satisfies PersistOptions<UIStore, unknown>;
 
 export const contextWindowPersistOptions = (): PersistOptions<UIStore, unknown> => {

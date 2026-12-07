@@ -13,7 +13,7 @@ import { createModelActions } from './ui/modelActions';
 import { createNotificationActions } from './ui/notificationActions';
 import { createAgentActions } from './ui/agentActions';
 
-export type { PendingDiffScope } from './ui/types';
+export type { PendingDiffScope, SessionTiledState } from './ui/types';
 export { clampContextEditorTreeWidth } from './ui/preferences';
 export type { SessionRetentionAction } from './ui/types';
 export type { TimeFormatPreference } from './ui/types';
