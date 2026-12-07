@@ -26,6 +26,9 @@
       "@openchamber/sdk/schemas": [
         "../sdk/src/schemas.ts"
       ],
+      "@openchamber/sdk/ui-blocks": [
+        "../sdk/src/ui-blocks/index.ts"
+      ],
       "@/*": [
         "./src/*"
       ],

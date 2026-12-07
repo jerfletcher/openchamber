@@ -22,6 +22,7 @@ const reactBabel = { plugins: ['babel-plugin-react-compiler'] };
 
 const aliases = [
   { find: '@openchamber/sdk/schemas', replacement: path.resolve(__dirname, '../sdk/src/schemas.ts') },
+  { find: '@openchamber/sdk/ui-blocks', replacement: path.resolve(__dirname, '../sdk/src/ui-blocks/index.ts') },
   { find: '@openchamber/sdk', replacement: path.resolve(__dirname, '../sdk/src/index.ts') },
   { find: '@openchamber/ui', replacement: path.resolve(__dirname, '../ui/src') },
   { find: '@web', replacement: path.resolve(__dirname, './src') },
