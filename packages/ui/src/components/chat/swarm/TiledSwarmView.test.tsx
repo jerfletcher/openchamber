@@ -108,6 +108,7 @@ await mockPartial('@/lib/workflows/store', () => import('@/lib/workflows/store')
 mock.module('@/hooks/useContextWindowLimits', () => ({ useContextWindowLimits: () => ({ context: 0 }) }));
 mock.module('@/components/chat/work-status/useSubagentCostRollup', () => ({
   useSubagentCostRollup: () => ({ totalCost: 0, ownCost: 0, subagentCost: 0 }),
+  useSessionsWithListedChildren: () => liveSessions,
 }));
 await mockPartial('@/stores/useGitStore', () => import('@/stores/useGitStore'), {
   useGitStore: (selector: (state: { directories: Map<string, unknown> }) => unknown) => selector({ directories: new Map() }),

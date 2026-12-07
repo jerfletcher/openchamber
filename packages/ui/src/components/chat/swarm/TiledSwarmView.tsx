@@ -7,7 +7,7 @@ import { useGlobalSessionStatusStore } from '@/sync/global-session-status';
 import { useSessionWorkflowRuns } from '@/lib/workflows/store';
 import { useContextWindowLimits } from '@/hooks/useContextWindowLimits';
 import { computeContextUsage } from '@/components/chat/work-status/contextUsage';
-import { useSubagentCostRollup } from '@/components/chat/work-status/useSubagentCostRollup';
+import { useSessionsWithListedChildren, useSubagentCostRollup } from '@/components/chat/work-status/useSubagentCostRollup';
 import { formatCost } from '@/components/chat/work-status/subagentCost';
 import { useGitStore } from '@/stores/useGitStore';
 import type { State } from '@/sync/types';
@@ -352,7 +352,10 @@ export const TiledSwarmView: React.FC<{ active?: boolean }> = ({ active = true }
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
   const setCurrentSession = useSessionUIStore((state) => state.setCurrentSession);
   const effectiveDirectory = useEffectiveDirectory();
-  const liveSessions = useAllLiveSessions();
+  // Live sessions plus the children the global list knows about: with windowed
+  // child sessions a subagent is not in any directory store until it is loaded,
+  // so the live aggregate alone never sees it start (the swarm never re-pops).
+  const liveSessions = useSessionsWithListedChildren(currentSessionId);
   const statuses = useAllSessionStatuses();
 
   const tiledLayout = useUIStore((state) => state.tiledSwarmLayout);
