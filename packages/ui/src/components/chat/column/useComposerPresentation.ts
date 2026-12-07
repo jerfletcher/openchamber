@@ -17,6 +17,7 @@ export const useComposerPresentation = ({
     draftOpen,
     isDesktopExpandedInput,
     useCompactDraftLayout,
+    compactTail = false,
     clearMaterializedDraftSession,
 }: {
     currentSessionId: string | null;
@@ -24,6 +25,7 @@ export const useComposerPresentation = ({
     draftOpen: boolean;
     isDesktopExpandedInput: boolean;
     useCompactDraftLayout: boolean;
+    compactTail?: boolean;
     clearMaterializedDraftSession: (sessionId: string) => void;
 }) => {
     const composerSlotRef = React.useRef<HTMLDivElement | null>(null);
@@ -50,6 +52,13 @@ export const useComposerPresentation = ({
         const update = () => {
             const height = Math.round(slot.getBoundingClientRect().height);
             const transient = slot.style.height !== '' || slot.querySelector('[data-composer-transient]') !== null;
+            if (compactTail) {
+                publishComposerInsets(column, height > 0
+                    ? { inset: height, tailInset: height + 12 }
+                    : { inset: 0, tailInset: 8 });
+                column.removeAttribute('data-composer-grown');
+                return;
+            }
             const { tailInset, grown } = recordComposerSlotHeight(column, height, !transient);
             publishComposerInsets(column, { inset: height, tailInset });
             column.toggleAttribute('data-composer-grown', grown);
@@ -63,7 +72,7 @@ export const useComposerPresentation = ({
             withdrawComposerInsets(column);
             column.removeAttribute('data-composer-grown');
         };
-    }, [composerSlotNode, floatingComposer]);
+    }, [composerSlotNode, floatingComposer, compactTail]);
 
     React.useLayoutEffect(() => {
         if (draftOpen) {

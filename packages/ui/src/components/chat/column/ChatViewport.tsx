@@ -43,6 +43,7 @@ type ChatViewportProps = {
     tableExpansion: boolean;
     floatingComposer: boolean;
     statusRowClearance: number;
+    compactTail?: boolean;
     directory?: string;
     scrollRef: React.RefObject<HTMLDivElement | null>;
     messageListRef: React.RefObject<MessageListHandle | null>;
@@ -86,6 +87,7 @@ export const ChatViewport = React.memo(({
     tableExpansion,
     floatingComposer,
     statusRowClearance,
+    compactTail = false,
     directory,
     scrollRef,
     messageListRef,
@@ -158,13 +160,15 @@ export const ChatViewport = React.memo(({
         </div>
     ), [isLoadingOlder, onLoadOlder, showLoadOlderButton, t]);
 
+    const tailDefaultPx = compactTail ? 8 : FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX;
+    const tailGapPx = compactTail ? 12 : FLOATING_COMPOSER_GAP_PX;
     const listFooter = React.useMemo(() => (
         <>
             <SessionErrorNotice sessionId={currentSessionId} directory={directory} />
             {formsInChat && currentSessionId ? <TranscriptForms sessionId={currentSessionId} directory={directory} /> : null}
 
             <div className="relative flex-shrink-0" data-tail-reserve="" style={TAIL_RESERVE_HEIGHT}>
-                {floatingComposer && currentSessionId ? (
+                {floatingComposer && currentSessionId && !compactTail ? (
                     <div className="oc-recap-hint pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-300 ease-out">
                         <div className="chat-message-column">
                             <SessionRecapNote sessionId={currentSessionId} directory={directory} isMobile={isMobile} />
@@ -173,7 +177,7 @@ export const ChatViewport = React.memo(({
                 ) : null}
             </div>
         </>
-    ), [currentSessionId, directory, floatingComposer, formsInChat, isMobile]);
+    ), [compactTail, currentSessionId, directory, floatingComposer, formsInChat, isMobile]);
 
     const endFadeStyle: React.CSSProperties & Record<'--chat-status-row-clearance', string> = {
         '--chat-status-row-clearance': `${statusRowClearance}px`,
@@ -191,11 +195,11 @@ export const ChatViewport = React.memo(({
     const timelineRootStyle = React.useMemo((): React.CSSProperties & Record<'--chat-tail-reserve', string> => ({
         '--chat-tail-reserve': floatingComposer
             ? `calc(${sessionIsWorking
-                ? `max(var(--chat-composer-tail-inset, ${FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX}px), var(--chat-composer-inset, 0px) + ${FLOATING_COMPOSER_GAP_PX}px)`
-                : `var(--chat-composer-tail-inset, ${FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX}px)`} + var(--chat-floating-panel-reserve, 0px))`
+                ? `max(var(--chat-composer-tail-inset, ${tailDefaultPx}px), var(--chat-composer-inset, 0px) + ${tailGapPx}px)`
+                : `var(--chat-composer-tail-inset, ${tailDefaultPx}px)`} + var(--chat-floating-panel-reserve, 0px))`
             : (isMobile ? '40px' : '10vh'),
         display: showingTranscript ? undefined : 'none',
-    }), [floatingComposer, isMobile, sessionIsWorking, showingTranscript]);
+    }), [compactTail, floatingComposer, isMobile, sessionIsWorking, showingTranscript, tailDefaultPx, tailGapPx]);
     useTimelineReveal({ timelineRootRef, scrollRef, revealGate, showingTranscript: transcriptVisible, endPinningReleased });
 
     const scrollContainerProps = React.useMemo(() => ({
@@ -299,6 +303,7 @@ export const ChatViewport = React.memo(({
         && prev.tableExpansion === next.tableExpansion
         && prev.floatingComposer === next.floatingComposer
         && prev.statusRowClearance === next.statusRowClearance
+        && prev.compactTail === next.compactTail
         && prev.directory === next.directory
         && prev.scrollRef === next.scrollRef
         && prev.messageListRef === next.messageListRef
