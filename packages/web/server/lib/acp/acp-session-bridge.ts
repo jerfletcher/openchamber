@@ -212,14 +212,21 @@ function extractSubagentConversationId(update: DynamicRecord, outputText: string
   if (typeof direct === 'string' && direct.trim()) {
     return direct.trim();
   }
-  if (outputText && outputText.trim().startsWith('{')) {
-    try {
-      const parsed = JSON.parse(outputText) as DynamicRecord;
-      if (typeof parsed?.conversationId === 'string' && parsed.conversationId.trim()) {
-        return parsed.conversationId.trim();
+  if (outputText) {
+    const idx = outputText.indexOf('{');
+    if (idx !== -1) {
+      try {
+        const parsed = JSON.parse(outputText.slice(idx)) as DynamicRecord;
+        if (typeof parsed?.conversationId === 'string' && parsed.conversationId.trim()) {
+          return parsed.conversationId.trim();
+        }
+      } catch {
+        // Ignore non-JSON outputText
       }
-    } catch {
-      // Ignore non-JSON outputText
+    }
+    const match = outputText.match(/"conversationId"\s*:\s*"([^"]+)"/);
+    if (match && match[1] && match[1].trim()) {
+      return match[1].trim();
     }
   }
   return undefined;
@@ -769,18 +776,22 @@ export class AcpSessionBridge extends EventEmitter {
             for (let i = 0; i < item.tool_calls.length; i++) {
               const tc = item.tool_calls[i] as DynamicRecord;
               const callID = `call_${item.step_index}_${i}`;
+              const isSubagent = tc.name === 'invoke_subagent' || tc.name === 'subagent';
+              const toolName = isSubagent ? 'subagent' : (tc.name || 'tool');
+              const rawArgs = (tc.args && typeof tc.args === 'object' ? tc.args : {}) as DynamicRecord;
+              const toolInput = isSubagent ? normalizeSubagentInput(rawArgs) : rawArgs;
               const toolPart: DynamicRecord = {
                 type: 'tool',
                 id: callID,
                 callID,
-                name: tc.name || 'tool',
-                tool: tc.name || 'tool',
-                args: tc.args || {},
+                name: toolName,
+                tool: toolName,
+                args: toolInput,
                 executed: true,
                 time: { created: ts, ran: ts, completed: ts },
                 state: {
                   status: 'completed',
-                  input: tc.args || {},
+                  input: toolInput,
                   output: '',
                   content: [{ type: 'text', text: '' }]
                 }
@@ -795,6 +806,15 @@ export class AcpSessionBridge extends EventEmitter {
                 toolPart.state.output = item.content;
                 toolPart.state.content = [{ type: 'text', text: item.content }];
                 toolPart.time.completed = ts;
+                if (toolPart.name === 'subagent') {
+                  const conversationId = extractSubagentConversationId({}, item.content);
+                  if (conversationId) {
+                    toolPart.state.metadata = {
+                      ...(toolPart.state.metadata || {}),
+                      sessionID: conversationId.startsWith('ses_agy_') ? conversationId : `ses_agy_${conversationId}`,
+                    };
+                  }
+                }
               }
             } else if (!item.content.startsWith('Created At:') && !item.content.includes('Tool is running as a background task')) {
               currentAssistantMsg.content.push({ type: 'text', text: item.content });
@@ -952,6 +972,12 @@ export class AcpSessionBridge extends EventEmitter {
           for (const s of data) {
             if (s && typeof s === 'object' && typeof (s as DynamicRecord).id === 'string') {
               const record = s as DynamicRecord;
+              if (record.time && typeof record.time === 'object') {
+                const time = record.time as DynamicRecord;
+                if (time.idle !== undefined && time.viewed === undefined) {
+                  time.viewed = time.idle;
+                }
+              }
               this._sanitizeSession(record);
               this.sessions.set(record.id, record);
             }
@@ -1064,7 +1090,7 @@ export class AcpSessionBridge extends EventEmitter {
       model: { id: resolvedModel, providerID },
       cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-      time: { created: now, updated: now, idle: now },
+      time: { created: now, updated: now, idle: now, viewed: now },
       messages: [],
     };
     this.sessions.set(sessionId, session);
@@ -1421,6 +1447,12 @@ export class AcpSessionBridge extends EventEmitter {
     if (updates.permissions !== undefined) session.permissions = updates.permissions;
     if (updates.archived !== undefined) session.archived = updates.archived;
     session.time = session.time || {};
+    if (updates.time && typeof updates.time === 'object') {
+      const timeUpdates = updates.time as DynamicRecord;
+      if (typeof timeUpdates.viewed === 'number' && Number.isFinite(timeUpdates.viewed)) {
+        session.time.viewed = timeUpdates.viewed;
+      }
+    }
     session.time.updated = Date.now();
     this.saveToDisk();
     return true;

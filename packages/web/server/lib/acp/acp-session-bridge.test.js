@@ -1236,4 +1236,163 @@ describe('AcpSessionBridge invoke_subagent and rawOutput fallback', () => {
     );
     expect(toolSuccess.data.metadata.sessionID).toBe('ses_agy_child-conv-123');
   });
+
+  it('extracts conversationId from "Created the following subagent:" text output in tool_update', async () => {
+    const runtime = new MockRuntime();
+    runtime.prompt = async (_acpSessionId, _blocks, onChunk) => {
+      onChunk({
+        type: 'tool',
+        tool: {
+          toolCallId: 'call_sub_text_1',
+          name: 'invoke_subagent',
+          rawInput: {
+            Prompt: 'Check logs',
+            Role: 'Log Inspector',
+            TypeName: 'explore',
+          },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_sub_text_1',
+          status: 'completed',
+          content: [
+            {
+              type: 'content',
+              content: {
+                type: 'text',
+                text: 'Created the following subagent:\n{\n  "conversationId": "conv-from-text-456"\n}',
+              },
+            },
+          ],
+        },
+      });
+      return { stopReason: 'end_turn' };
+    };
+
+    const bridge = new AcpSessionBridge({ runtime, dataDir: `/tmp/acp-test-subtext-${Date.now()}` });
+    const ses = bridge.createSession({ id: 'ses_agy_parent_text', directory: '/repo/sub', agent: 'antigravity' });
+    await bridge.startTurn(ses.id, { text: 'spawn subagent', directory: '/repo/sub' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    const assistant = messages.find((m) => m.role === 'assistant');
+    const subPart = assistant.content.find((p) => p.callID === 'call_sub_text_1');
+
+    expect(subPart.name).toBe('subagent');
+    expect(subPart.state.metadata.sessionID).toBe('ses_agy_conv-from-text-456');
+  });
+
+  it('normalizes invoke_subagent and sets metadata.sessionID when loading historical Gemini transcript', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-hist-home-'));
+    const convId = 'hist-sub-conv-789';
+    const logsDir = path.join(tmpHome, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const transcriptLines = [
+      JSON.stringify({
+        step_index: 0,
+        type: 'USER_INPUT',
+        created_at: '2026-12-08T00:00:00Z',
+        content: '<USER_REQUEST>Run a subagent</USER_REQUEST>',
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        created_at: '2026-12-08T00:00:01Z',
+        tool_calls: [
+          {
+            name: 'invoke_subagent',
+            args: {
+              Prompt: 'Analyze module',
+              Role: 'Module Analyzer',
+              TypeName: 'explore',
+            },
+          },
+        ],
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'GENERIC',
+        created_at: '2026-12-08T00:00:02Z',
+        content: 'Created the following subagent:\n{\n  "conversationId": "child-hist-999"\n}',
+      }),
+    ];
+    fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), transcriptLines.join('\n'), 'utf8');
+
+    const prevHome = process.env.HOME;
+    process.env.HOME = tmpHome;
+    try {
+      const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir: path.join(tmpHome, 'data') });
+      const msgs = bridge.loadTranscriptMessages(convId, `ses_agy_${convId}`);
+      const asst = msgs.find((m) => m.role === 'assistant');
+      expect(asst).toBeDefined();
+      const toolPart = asst.content.find((p) => p.type === 'tool');
+      expect(toolPart).toBeDefined();
+      expect(toolPart.name).toBe('subagent');
+      expect(toolPart.tool).toBe('subagent');
+      expect(toolPart.state.input).toEqual({
+        Prompt: 'Analyze module',
+        Role: 'Module Analyzer',
+        TypeName: 'explore',
+        prompt: 'Analyze module',
+        description: 'Module Analyzer',
+        subagent_type: 'explore',
+        agent: 'explore',
+      });
+      expect(toolPart.state.metadata?.sessionID).toBe('ses_agy_child-hist-999');
+    } finally {
+      process.env.HOME = prevHome;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('AcpSessionBridge time.viewed persistence', () => {
+  it('initializes time.viewed in createSession, persists updates in updateSession, and backfills legacy sessions on loadFromDisk', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-viewed-'));
+    try {
+      const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      const created = bridge.createSession({ id: 'ses_agy_viewed_1', directory: '/repo/v', agent: 'antigravity' });
+      expect(typeof created.time.viewed).toBe('number');
+      expect(created.time.viewed).toBe(created.time.created);
+
+      const newViewed = created.time.created + 50000;
+      const ok = bridge.updateSession(created.id, { time: { viewed: newViewed } });
+      expect(ok).toBe(true);
+      expect(bridge.sessions.get(created.id).time.viewed).toBe(newViewed);
+
+      // Reload from disk and verify viewed persisted
+      const bridgeReloaded = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      expect(bridgeReloaded.sessions.get(created.id).time.viewed).toBe(newViewed);
+
+      // Write a legacy session without time.viewed and verify loadFromDisk backfills viewed = idle
+      const sessionsFile = path.join(dataDir, 'acp-sessions.json');
+      const existing = JSON.parse(fs.readFileSync(sessionsFile, 'utf8'));
+      existing.push({
+        id: 'ses_agy_legacy_1',
+        title: 'Legacy Session',
+        directory: '/repo/legacy',
+        location: { directory: '/repo/legacy' },
+        agent: 'antigravity',
+        time: { created: 1000, updated: 2000, idle: 3000 },
+        messages: [],
+      });
+      fs.writeFileSync(sessionsFile, JSON.stringify(existing), 'utf8');
+
+      const bridgeLegacy = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      expect(bridgeLegacy.sessions.get('ses_agy_legacy_1').time.viewed).toBe(3000);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
