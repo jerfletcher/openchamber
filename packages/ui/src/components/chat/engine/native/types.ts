@@ -27,6 +27,10 @@ export type NativeContext = {
         readonly userMessageRenderingMode?: 'plain' | 'markdown';
         readonly timeFormatPreference?: UIStore['timeFormatPreference'];
         readonly stickyUserHeader?: boolean;
+        readonly expandCommandsByDefault?: boolean;
+        readonly expandEditsByDefault?: boolean;
+        readonly expandSubagentsByDefault?: boolean;
+        readonly expandSearchesByDefault?: boolean;
     };
     readonly user?: NativeUserEnvironment;
     readonly assistant?: NativeAssistantEnvironment;

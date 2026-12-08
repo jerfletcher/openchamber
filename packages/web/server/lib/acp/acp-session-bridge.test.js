@@ -230,6 +230,20 @@ describe('AcpSessionBridge', () => {
     expect(first.model.providerID).toBe('antigravity');
 
     expect(bridge.isAcpSession(first.id)).toBe(true);
+
+    // Ensure subagent conversations (parent_conversation_id != '' or nesting_depth > 0) are excluded
+    const db = bridge._getGeminiDb();
+    if (db) {
+      const subRows = db.prepare(`
+        SELECT conversation_id FROM conversation_summaries
+        WHERE step_count > 0 AND (parent_conversation_id != '' OR nesting_depth > 0)
+        LIMIT 20
+      `).all();
+      const listedIds = new Set(historical.map((s) => s.id));
+      for (const row of subRows) {
+        expect(listedIds.has(`ses_agy_${row.conversation_id}`)).toBe(false);
+      }
+    }
   });
 
   it('lazy-loads transcript messages for historical Gemini session', () => {

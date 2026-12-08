@@ -578,6 +578,8 @@ export class AcpSessionBridge extends EventEmitter {
         SELECT conversation_id, title, preview, last_modified_time, workspace_uris, step_count
         FROM conversation_summaries
         WHERE step_count > 0
+          AND (parent_conversation_id IS NULL OR parent_conversation_id = '')
+          AND (nesting_depth IS NULL OR nesting_depth = 0)
         ORDER BY last_modified_time DESC
       `).all() as Array<{
         conversation_id?: string | null;

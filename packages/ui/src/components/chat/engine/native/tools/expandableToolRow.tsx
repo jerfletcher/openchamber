@@ -13,7 +13,8 @@ import {
 } from '@/lib/opencode/tools';
 import { cn } from '@/lib/utils';
 import { dispatchRowExpand } from '../../../lib/scroll/timelineScrollIntent';
-import { isToolExpandedInCache, readExpandedToolsCache, writeExpandedToolsCache } from '../../../message/expandedToolsCache';
+import { isToolExpandedInCache, readExpandedToolsCache, readToolExpansionOverride, writeExpandedToolsCache, writeToolExpansionOverride } from '../../../message/expandedToolsCache';
+import { defaultToolExpanded } from '../../../message/parts/toolRenderUtils';
 import { scheduleDeferredToolBodyMount } from '../../../message/parts/toolRow/deferredExpandedContent';
 import { formatDuration } from '../../../message/parts/toolRow/formatDuration';
 import { subtaskAgentLabel } from '../../../message/parts/toolRow/useOpenSubtask';
@@ -37,6 +38,18 @@ import { ExpandedToolIsland, GuestHeaderContentCompletion, ToolBoundary, ToolCon
 export type ExpandableToolRowInput = Pick<ToolPartProps, 'part' | 'animateTailText' | 'onShowPopup' | 'failureReason'>;
 
 const descriptionString = z.string().optional();
+
+const resolveToolExpanded = (
+    part: ToolPart,
+    settings: NativeContext['settings'],
+): { expanded: boolean; hasOverride: boolean } => {
+    const override = readToolExpansionOverride(part.messageID, part.id);
+    if (override !== undefined) return { expanded: override, hasOverride: true };
+    if (isToolExpandedInCache(part.messageID, part.id)) return { expanded: true, hasOverride: true };
+    const rawKind = (part as ToolPart & { kind?: unknown }).kind;
+    const acpKind = typeof rawKind === 'string' ? rawKind : undefined;
+    return { expanded: defaultToolExpanded(part.tool, settings, acpKind), hasOverride: false };
+};
 
 function toolRowParts(part: ToolPart, resolve: (name: string) => GuestToolRule | null) {
     if (!isExecuteTool(part.tool) || !isFinalToolStatus(part.state.status)) return { header: part };
@@ -175,7 +188,7 @@ export function createExpandableToolRow(input: ExpandableToolRowInput, context: 
 
     let current = input;
     let nextContext = context;
-    let expanded = isToolExpandedInCache(input.part.messageID, input.part.id);
+    let expanded = resolveToolExpanded(input.part, context.settings).expanded;
     let bodyReady = expanded;
     let cancelMount: (() => void) | undefined;
     let bodyIsland: IslandHandle | undefined;
@@ -215,6 +228,7 @@ export function createExpandableToolRow(input: ExpandableToolRowInput, context: 
         if (!expanded) dispatchRowExpand(element);
         expanded = !expanded;
         const { messageID, id } = current.part;
+        writeToolExpansionOverride(messageID, id, expanded);
         const stored = readExpandedToolsCache(messageID);
         if (expanded) stored.add(id);
         else stored.delete(id);
@@ -465,10 +479,15 @@ export function createExpandableToolRow(input: ExpandableToolRowInput, context: 
     return {
         element,
         update(next, nextCtx) {
-            if (current.part.id !== next.part.id || current.part.messageID !== next.part.messageID) {
+            const nextState = resolveToolExpanded(next.part, nextCtx.settings);
+            if (
+                current.part.id !== next.part.id ||
+                current.part.messageID !== next.part.messageID ||
+                (!nextState.hasOverride && nextState.expanded !== expanded)
+            ) {
                 cancelMount?.();
                 cancelMount = undefined;
-                expanded = isToolExpandedInCache(next.part.messageID, next.part.id);
+                expanded = nextState.expanded;
                 bodyReady = expanded;
                 rowProps = undefined;
             }
