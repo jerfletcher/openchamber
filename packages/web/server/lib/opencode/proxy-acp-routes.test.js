@@ -69,6 +69,7 @@ const createMockBridge = () => {
       return session;
     }),
     switchModel: vi.fn(() => true),
+    updateSession: vi.fn(() => true),
     startTurn: vi.fn(async (sessionID, promptData) => ({
       id: promptData.id || 'msg_turn_1',
       time: { created: 1000 },
@@ -338,5 +339,23 @@ describe('proxy ACP routes', () => {
     const cancelRes = await request(app).delete('/api/session/ses_agy_existing/form/frm_qst_1');
     expect(cancelRes.status).toBe(204);
     expect(bridge.respondToQuestion).toHaveBeenCalledWith('ses_agy_existing', 'frm_qst_1', null);
+  });
+
+  it('persists time.viewed on POST /api/session/:sessionID/view for ACP sessions', async () => {
+    const bridge = createMockBridge();
+    const app = express();
+    registerOpenCodeProxy(app, {
+      ...createStubProxyDeps('http://127.0.0.1:4096'),
+      acpSessionBridge: bridge,
+    });
+
+    const res = await request(app)
+      .post('/api/session/ses_agy_existing/view')
+      .send({ idle: 123456 });
+
+    expect(res.status).toBe(204);
+    expect(bridge.updateSession).toHaveBeenCalledWith('ses_agy_existing', {
+      time: { viewed: 123456 },
+    });
   });
 });
