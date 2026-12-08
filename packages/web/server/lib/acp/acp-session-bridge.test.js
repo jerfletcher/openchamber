@@ -155,6 +155,44 @@ describe('AcpSessionBridge', () => {
     expect(session.acpSessionId).toBe(acpId1);
   });
 
+  it('queues a message sent mid-response and delivers it after the active turn completes', async () => {
+    let promptCount = 0;
+    const delayedRuntime = new MockRuntime();
+    delayedRuntime.prompt = async (_acpSid, _blocks, onChunk) => {
+      promptCount += 1;
+      const idx = promptCount;
+      await new Promise((r) => setTimeout(r, idx === 1 ? 60 : 10));
+      onChunk({ type: 'text', delta: `reply-${idx}` });
+      return { status: 'ok', usage: { inputTokens: 10, outputTokens: 2, thoughtTokens: 0, cachedReadTokens: 0, cachedWriteTokens: 0 } };
+    };
+
+    const qBridge = new AcpSessionBridge({ runtime: delayedRuntime, dataDir: `/tmp/acp-test-queue-${Date.now()}` });
+    const events = [];
+    qBridge.subscribeEvent((evt) => events.push(evt));
+
+    const session = qBridge.createSession({ title: 'Queue Test' });
+    const first = await qBridge.startTurn(session.id, { text: 'First prompt' });
+    expect(first).toBeDefined();
+
+    // Send second message while first turn is still running
+    const queued = await qBridge.startTurn(session.id, { text: 'Queued prompt' });
+    expect(queued).toBeDefined();
+    expect(queued.text).toBe('Queued prompt');
+    expect(events.some((e) => e.type === 'session.inbox.enqueued' && e.data?.inboxID === queued.id)).toBe(true);
+
+    // Wait for both turns to finish
+    await new Promise((r) => setTimeout(r, 180));
+    expect(promptCount).toBe(2);
+    expect(session.messages.filter((m) => m.type === 'user').map((m) => m.text)).toEqual([
+      'First prompt',
+      'Queued prompt',
+    ]);
+    const assistantTexts = session.messages
+      .filter((m) => m.type === 'assistant')
+      .map((m) => m.content.find((p) => p.type === 'text')?.text);
+    expect(assistantTexts).toEqual(['reply-1', 'reply-2']);
+  });
+
   it('properly formats tool parts with name, time, and completed status', async () => {
     const session = bridge.createSession({ title: 'Tool Test' });
     await bridge.startTurn(session.id, { text: 'Please use tool now' });
@@ -231,17 +269,21 @@ describe('AcpSessionBridge', () => {
 
     expect(bridge.isAcpSession(first.id)).toBe(true);
 
-    // Ensure subagent conversations (parent_conversation_id != '' or nesting_depth > 0) are excluded
+    // Ensure subagent conversations either carry parentID (pointing to a listed/active parent) or are excluded if orphaned
     const db = bridge._getGeminiDb();
     if (db) {
       const subRows = db.prepare(`
-        SELECT conversation_id FROM conversation_summaries
+        SELECT conversation_id, parent_conversation_id, nesting_depth FROM conversation_summaries
         WHERE step_count > 0 AND (parent_conversation_id != '' OR nesting_depth > 0)
         LIMIT 20
       `).all();
-      const listedIds = new Set(historical.map((s) => s.id));
+      const byId = new Map(historical.map((s) => [s.id, s]));
       for (const row of subRows) {
-        expect(listedIds.has(`ses_agy_${row.conversation_id}`)).toBe(false);
+        const entry = byId.get(`ses_agy_${row.conversation_id}`);
+        if (entry) {
+          expect(entry.parentID).toBe(`ses_agy_${row.parent_conversation_id}`);
+          expect(byId.has(entry.parentID)).toBe(true);
+        }
       }
     }
   });

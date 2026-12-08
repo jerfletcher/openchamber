@@ -192,6 +192,7 @@ export class AcpSessionBridge extends EventEmitter {
   deletedHistoricalIds: Set<string>;
   sessions: Map<string, DynamicRecord>;
   activeTurns: Map<string, TurnAbortController>;
+  pendingTurns: Map<string, Array<{ promptData: DynamicRecord; userMsg: DynamicRecord; directory: string }>>;
   pendingPermissions: Map<string, { sessionID: string; acpSessionId: string; request: AcpPendingPermissionRecord }>;
   pendingQuestions: Map<string, { sessionID: string; acpSessionId: string; formId: string; form: DynamicRecord; request: AcpPendingQuestionRecord }>;
   eventHub: AcpBridgeEventHub | null;
@@ -208,6 +209,7 @@ export class AcpSessionBridge extends EventEmitter {
     this.deletedHistoricalIds = new Set();
     this.sessions = new Map();
     this.activeTurns = new Map();
+    this.pendingTurns = new Map();
     this.pendingPermissions = new Map();
     this.pendingQuestions = new Map();
     this.eventHub = options.eventHub || null;
@@ -575,11 +577,9 @@ export class AcpSessionBridge extends EventEmitter {
     if (!db) return [];
     try {
       const rows = db.prepare(`
-        SELECT conversation_id, title, preview, last_modified_time, workspace_uris, step_count
+        SELECT conversation_id, title, preview, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth
         FROM conversation_summaries
         WHERE step_count > 0
-          AND (parent_conversation_id IS NULL OR parent_conversation_id = '')
-          AND (nesting_depth IS NULL OR nesting_depth = 0)
         ORDER BY last_modified_time DESC
       `).all() as Array<{
         conversation_id?: string | null;
@@ -588,9 +588,11 @@ export class AcpSessionBridge extends EventEmitter {
         last_modified_time?: string | number | null;
         workspace_uris?: string | null;
         step_count?: number | null;
+        parent_conversation_id?: string | null;
+        nesting_depth?: number | null;
       }>;
 
-      const results: DynamicRecord[] = [];
+      const availableConvIds = new Set<string>();
       for (const row of rows) {
         const convId = String(row.conversation_id || '');
         if (!convId) continue;
@@ -598,8 +600,27 @@ export class AcpSessionBridge extends EventEmitter {
         if (this.deletedHistoricalIds.has(sessionId) || this.deletedHistoricalIds.has(convId)) {
           continue;
         }
+        availableConvIds.add(convId);
+      }
+
+      const results: DynamicRecord[] = [];
+      for (const row of rows) {
+        const convId = String(row.conversation_id || '');
+        if (!convId || !availableConvIds.has(convId)) continue;
+        const sessionId = `ses_agy_${convId}`;
         if (this.sessions.has(sessionId)) {
           continue;
+        }
+
+        const parentConvId = typeof row.parent_conversation_id === 'string' ? row.parent_conversation_id.trim() : '';
+        const nestingDepth = Number(row.nesting_depth ?? 0);
+        const isSubagent = Boolean(parentConvId) || nestingDepth > 0;
+        if (isSubagent) {
+          const parentSessionId = parentConvId ? `ses_agy_${parentConvId}` : '';
+          const hasParent = Boolean(parentConvId) && (availableConvIds.has(parentConvId) || this.sessions.has(parentSessionId));
+          if (!hasParent) {
+            continue;
+          }
         }
 
         let directory: string | null = null;
@@ -615,6 +636,7 @@ export class AcpSessionBridge extends EventEmitter {
 
         results.push({
           id: sessionId,
+          ...(parentConvId ? { parentID: `ses_agy_${parentConvId}` } : {}),
           title,
           location: { directory: directory || (process.env.HOME || '/home/jeremy') },
           agent: 'antigravity',
@@ -1306,6 +1328,18 @@ export class AcpSessionBridge extends EventEmitter {
       const abortTime = Date.now();
       abortCtrl.abort();
       this.activeTurns.delete(sessionId);
+      const queued = this.pendingTurns.get(sessionId);
+      if (queued && queued.length > 0) {
+        this.pendingTurns.delete(sessionId);
+        const queueDirectory = this.sessions.get(sessionId)?.location?.directory || 'global';
+        for (const item of queued) {
+          this.emitEvent({
+            type: 'session.inbox.cancelled',
+            data: { sessionID: sessionId, inboxID: item.userMsg.id },
+            created: abortTime,
+          }, item.directory || queueDirectory);
+        }
+      }
       if (typeof abortCtrl.finalizeOpenParts === 'function') {
         abortCtrl.finalizeOpenParts(abortTime);
       }
@@ -1348,10 +1382,6 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   async startTurn(sessionId: string, promptData: DynamicRecord): Promise<DynamicRecord | null> {
-    if (this.activeTurns.has(sessionId)) {
-      throw new Error('Session is currently busy processing a turn.');
-    }
-
     let session: DynamicRecord | null | undefined = this.sessions.get(sessionId);
     const directory = typeof promptData.directory === 'string' && promptData.directory
       ? promptData.directory
@@ -1376,22 +1406,7 @@ export class AcpSessionBridge extends EventEmitter {
     const text = String(promptData.text || promptData.prompt || promptData.content || '');
     if (!text.trim()) return null;
 
-    if (session.messages.length === 0 || /^New .* Session$/.test(session.title || '')) {
-      session.title = text.trim().slice(0, 36);
-      this.emitEvent({
-        type: 'session.renamed',
-        data: { sessionID: sessionId, title: session.title },
-        properties: { sessionID: sessionId, title: session.title },
-      }, directory);
-    }
-
     const now = Date.now();
-    delete session.outcome;
-    delete session.error;
-    session.time.busy = now;
-    session.time.updated = now;
-
-    // 1. User Message
     const userMsgId = promptData.id || `msg_${now.toString(36)}_u`;
     const userMsg: DynamicRecord = {
       id: userMsgId,
@@ -1402,6 +1417,58 @@ export class AcpSessionBridge extends EventEmitter {
       text,
       content: [{ id: `${userMsgId}:text:0`, sessionID: sessionId, messageID: userMsgId, type: 'text', text }],
     };
+
+    this.emitEvent({
+      type: 'session.inbox.enqueued',
+      data: {
+        sessionID: sessionId,
+        inboxID: userMsgId,
+        item: {
+          type: 'user',
+          payload: { text },
+        },
+      },
+      created: now,
+    }, directory);
+
+    if (this.activeTurns.has(sessionId)) {
+      const queue = this.pendingTurns.get(sessionId) ?? [];
+      queue.push({ promptData, userMsg, directory });
+      this.pendingTurns.set(sessionId, queue);
+      return userMsg;
+    }
+
+    this._deliverAndExecuteTurn(sessionId, session, userMsg, promptData, directory);
+    return userMsg;
+  }
+
+  _deliverAndExecuteTurn(
+    sessionId: string,
+    session: DynamicRecord,
+    userMsg: DynamicRecord,
+    promptData: DynamicRecord,
+    directory: string,
+  ): void {
+    const text = String(userMsg.text || promptData.text || promptData.prompt || promptData.content || '');
+    const userMsgId = String(userMsg.id);
+    const now = Date.now();
+
+    if (session.messages.length === 0 || /^New .* Session$/.test(session.title || '')) {
+      session.title = text.trim().slice(0, 36);
+      this.emitEvent({
+        type: 'session.renamed',
+        data: { sessionID: sessionId, title: session.title },
+        properties: { sessionID: sessionId, title: session.title },
+      }, directory);
+    }
+
+    delete session.outcome;
+    delete session.error;
+    session.time.busy = now;
+    session.time.updated = now;
+    userMsg.time = { ...(userMsg.time || {}), created: now };
+
+    // 1. User Message
     session.messages.push(userMsg);
 
     // 2. Assistant Message
@@ -1426,20 +1493,6 @@ export class AcpSessionBridge extends EventEmitter {
       content: parts,
     };
     session.messages.push(assistantMsg);
-
-    // Emit v2 wire events for user message and UI step start
-    this.emitEvent({
-      type: 'session.inbox.enqueued',
-      data: {
-        sessionID: sessionId,
-        inboxID: userMsgId,
-        item: {
-          type: 'user',
-          payload: { text },
-        },
-      },
-      created: now,
-    }, directory);
 
     this.emitEvent({
       type: 'session.inbox.delivered',
@@ -1482,8 +1535,6 @@ export class AcpSessionBridge extends EventEmitter {
 
     // Launch background turn execution
     void this.executeTurn(sessionId, session, assistantMsg, text, abortCtrl, directory, Array.isArray(promptData.files) ? promptData.files : []);
-
-    return userMsg;
   }
 
   async executeTurn(
@@ -2011,6 +2062,16 @@ export class AcpSessionBridge extends EventEmitter {
       this.cancelPermissions(sessionId);
       this.cancelQuestions(sessionId);
       // Do NOT close acpSession! Keep ACP session alive across turns for conversation memory!
+      if (!abortCtrl.signal.aborted) {
+        const queue = this.pendingTurns.get(sessionId);
+        if (queue && queue.length > 0) {
+          const nextTurn = queue.shift();
+          if (queue.length === 0) this.pendingTurns.delete(sessionId);
+          if (nextTurn) {
+            this._deliverAndExecuteTurn(sessionId, session, nextTurn.userMsg, nextTurn.promptData, nextTurn.directory);
+          }
+        }
+      }
     }
   }
 
