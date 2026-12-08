@@ -27,6 +27,10 @@ export const useNativeContext = (hub: IslandHub, sessionId: string, directory: s
         userMessageRenderingMode: state.userMessageRenderingMode,
         timeFormatPreference: state.timeFormatPreference,
         stickyUserHeader: state.stickyUserHeader,
+        expandCommandsByDefault: state.expandCommandsByDefault,
+        expandEditsByDefault: state.expandEditsByDefault,
+        expandSubagentsByDefault: state.expandSubagentsByDefault,
+        expandSearchesByDefault: state.expandSearchesByDefault,
     })));
     return React.useMemo<NativeContext>(() => ({
         islands: hub,

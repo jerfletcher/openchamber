@@ -11,6 +11,7 @@ import {
   markSessionsUnreadSeen,
   markSessionUnread,
   markSessionUnreadSeen,
+  readVisitBaseline,
   releaseKeptUnreadMarks,
 } from "./session-unread"
 
@@ -41,6 +42,27 @@ describe("isSessionUnread", () => {
     expect(isSessionUnreadWithError(session("a", { idle: 10 }, { outcome: "failed" }))).toBe(true)
     expect(isSessionUnreadWithError(session("a", { idle: 10 }, { outcome: "succeeded" }))).toBe(false)
     expect(isSessionUnreadWithError(session("a", { idle: 10, viewed: 10 }, { outcome: "failed" }))).toBe(false)
+  })
+})
+
+describe("readVisitBaseline", () => {
+  afterEach(() => {
+    useGlobalSessionsStore.getState().resetForRuntimeSwitch()
+  })
+
+  test("returns undefined when viewed and idle are both undefined", () => {
+    useGlobalSessionsStore.getState().applySnapshot([session("a")], [], "ready")
+    expect(readVisitBaseline("a")).toBeUndefined()
+  })
+
+  test("returns 0 when viewed is undefined and idle is defined", () => {
+    useGlobalSessionsStore.getState().applySnapshot([session("a", { idle: 10 })], [], "ready")
+    expect(readVisitBaseline("a")).toBe(0)
+  })
+
+  test("returns viewed when viewed is defined", () => {
+    useGlobalSessionsStore.getState().applySnapshot([session("a", { idle: 10, viewed: 5 })], [], "ready")
+    expect(readVisitBaseline("a")).toBe(5)
   })
 })
 

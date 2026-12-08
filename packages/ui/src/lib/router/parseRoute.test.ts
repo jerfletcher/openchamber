@@ -56,3 +56,16 @@ describe('parseRoute tracker item', () => {
     expect(parseRoute(new URLSearchParams('itemDir=%2Fwork%2Fapp')).trackerItem).toBeNull();
   });
 });
+
+describe('parseRoute settings', () => {
+  test('reads settings page and optional setting item id', () => {
+    const route = parseRoute(new URLSearchParams('settings=sessions&setting=sessions.small-model'));
+    expect(route.settingsPath).toBe('sessions');
+    expect(route.settingId).toBe('sessions.small-model');
+  });
+
+  test('ignores setting when settings param is absent or blank', () => {
+    expect(parseRoute(new URLSearchParams('setting=sessions.small-model')).settingId).toBeNull();
+    expect(parseRoute(new URLSearchParams('settings=sessions&setting=   ')).settingId).toBeNull();
+  });
+});

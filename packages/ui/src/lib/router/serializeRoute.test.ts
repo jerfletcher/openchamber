@@ -76,4 +76,30 @@ describe('updateBrowserURL', () => {
     const writtenURL = historyOf().lastURL ?? '';
     expect(writtenURL).toContain('session=ses_main');
   });
+
+  test('serializes settings page and optional settingId when settings is open', () => {
+    installWindow('http://127.0.0.1:5173/app');
+
+    updateBrowserURL(
+      { sessionId: null, isSettingsOpen: true, settingsPath: 'sessions', settingId: 'sessions.small-model' },
+      { replace: true, force: true }
+    );
+
+    const writtenURL = historyOf().lastURL ?? '';
+    expect(writtenURL).toContain('settings=sessions');
+    expect(writtenURL).toContain('setting=sessions.small-model');
+  });
+
+  test('omits setting param when settingId is absent or blank', () => {
+    installWindow('http://127.0.0.1:5173/app');
+
+    updateBrowserURL(
+      { sessionId: null, isSettingsOpen: true, settingsPath: 'general', settingId: ' ' },
+      { replace: true, force: true }
+    );
+
+    const writtenURL = historyOf().lastURL ?? '';
+    expect(writtenURL).toContain('settings=general');
+    expect(writtenURL).not.toContain('setting=');
+  });
 });

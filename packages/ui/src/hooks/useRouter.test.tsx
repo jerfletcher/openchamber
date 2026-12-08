@@ -239,3 +239,13 @@ test('the VS Code notification command selects the parent, expands its panel and
   expect(vscodeSessionNavigationSchema.safeParse({ sessionId: 42 }).success).toBe(false);
   expect(useSessionUIStore.getState().currentSessionId).toBe('parent');
 });
+
+test('a cold settings deep-link invokes openSettingsAt with resolved slug and settingId', async () => {
+  window.history.replaceState({}, '', '/?settings=sessions&setting=sessions.small-model');
+  await act(async () => root.render(<Harness />));
+  const ui = useUIStore.getState();
+  expect(ui.isSettingsDialogOpen).toBe(true);
+  expect(ui.settingsJumpRequest).toEqual({ page: 'sessions', itemId: 'sessions.small-model' });
+  expect(window.location.search).toContain('settings=sessions');
+  expect(window.location.search).toContain('setting=sessions.small-model');
+});

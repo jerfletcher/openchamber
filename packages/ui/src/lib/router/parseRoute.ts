@@ -10,11 +10,14 @@ import { isLinkIdentifier } from './messageFocus';
 export function parseRoute(searchParams?: URLSearchParams): RouteState {
   const params = searchParams ?? getSearchParams();
 
+  const settingsPath = parseSettingsPath(params);
+
   return {
     sessionId: parseSessionId(params),
     messageId: parseMessageId(params),
     tab: parseTab(params),
-    settingsPath: parseSettingsPath(params),
+    settingsPath,
+    settingId: settingsPath ? parseSettingId(params) : null,
     diffFile: parseDiffFile(params),
     trackerItem: parseTrackerItem(params),
     workflowRunId: parseSessionId(params) || parseWorkflowDirectory(params) ? params.get(ROUTE_PARAMS.WORKFLOW_RUN)?.trim() || null : null,
@@ -101,6 +104,15 @@ function parseSettingsPath(params: URLSearchParams): string | null {
   }
 
   return normalized;
+}
+
+function parseSettingId(params: URLSearchParams): string | null {
+  const value = params.get(ROUTE_PARAMS.SETTING);
+  if (!value || value.trim().length === 0) {
+    return null;
+  }
+
+  return value.trim();
 }
 
 function parseDiffFile(params: URLSearchParams): string | null {

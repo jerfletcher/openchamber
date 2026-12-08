@@ -441,7 +441,15 @@ export const registerAcpProxyRoutes = (ctx: AcpProxyRouteContext): void => {
   app.post('/api/session/:sessionID/view', (req, res, next) => {
     const sessionID = sessionIdFromRequest(req);
     if (acpSessionBridge && acpSessionBridge.isAcpSession(sessionID)) {
-      return res.status(204).end();
+      return parseJsonBody(req, res, () => {
+        const idle = isObject(req.body) ? req.body.idle : undefined;
+        acpSessionBridge.updateSession(sessionID, {
+          time: {
+            viewed: typeof idle === 'number' && Number.isFinite(idle) ? idle : Date.now(),
+          },
+        });
+        return res.status(204).end();
+      });
     }
     next();
   });

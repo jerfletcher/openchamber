@@ -211,6 +211,7 @@ const OPENCHAMBER_STATUS = new Map(Object.entries<ToolActionStatus>({
     },
     openchamber_notify: { fallback: 'chat.agentStatus.notify' },
     openchamber_usage: { fallback: 'chat.agentStatus.usage' },
+    openchamber_settings: { fallback: 'chat.agentStatus.working' },
     openchamber_actions: {
         fallback: 'chat.agentStatus.actions',
         actions: {
