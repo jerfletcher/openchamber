@@ -640,7 +640,10 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _findUnlinkedSubagentConversationId(session: DynamicRecord, toolPart: DynamicRecord): string | undefined {
-    const parentConvId = typeof session?.geminiConvId === 'string' ? session.geminiConvId.trim() : '';
+    const parentConvId =
+      (typeof session?.geminiConvId === 'string' && session.geminiConvId.trim())
+      || (typeof session?.acpSessionId === 'string' && session.acpSessionId.trim())
+      || '';
     if (!parentConvId) return undefined;
 
     const db = this._getGeminiDb();
@@ -728,9 +731,14 @@ export class AcpSessionBridge extends EventEmitter {
 
       const geminiConvToSessionId = new Map<string, string>();
       for (const session of this.sessions.values()) {
+        if (typeof session?.id !== 'string' || !session.id) continue;
         const gConvId = typeof session?.geminiConvId === 'string' ? session.geminiConvId.trim() : '';
-        if (gConvId && typeof session?.id === 'string' && session.id) {
+        if (gConvId) {
           geminiConvToSessionId.set(gConvId, session.id);
+        }
+        const acpConvId = typeof session?.acpSessionId === 'string' ? session.acpSessionId.trim() : '';
+        if (acpConvId) {
+          geminiConvToSessionId.set(acpConvId, session.id);
         }
       }
 
@@ -2030,7 +2038,7 @@ export class AcpSessionBridge extends EventEmitter {
               ? toolPart.state.metadata.sessionID
               : undefined;
             let conversationId = isSubagent ? extractSubagentConversationId(update, outputText) : undefined;
-            if (isSubagent && !conversationId && !existingSubagentSessionId && session.geminiConvId) {
+            if (isSubagent && !conversationId && !existingSubagentSessionId && (session.geminiConvId || session.acpSessionId)) {
               conversationId = this._findUnlinkedSubagentConversationId(session, toolPart);
             }
             const childSessionId = conversationId

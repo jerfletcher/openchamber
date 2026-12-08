@@ -1520,6 +1520,112 @@ describe('AcpSessionBridge invoke_subagent and rawOutput fallback', () => {
     expect(childEntry.parentID).toBe('ses_dac9_live_parent');
     db.close();
   });
+
+  it('falls back to session.acpSessionId when geminiConvId is undefined on tool_update and in getGeminiHistorySessions', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(':memory:');
+    db.exec(`
+      CREATE TABLE conversation_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        title TEXT,
+        preview TEXT,
+        last_modified_time TEXT,
+        workspace_uris TEXT,
+        step_count INTEGER,
+        parent_conversation_id TEXT,
+        nesting_depth INTEGER
+      );
+    `);
+
+    const nowMs = Date.now();
+    db.prepare(`
+      INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'child-acp-fallback-1',
+      'ACP Fallback Child',
+      String(nowMs + 500),
+      JSON.stringify(['file:///repo/subdb']),
+      2,
+      'acp-parent-conv-1',
+      1,
+    );
+    db.prepare(`
+      INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'hist-child-acp-parent',
+      'Historical ACP Child',
+      '2026-12-08T05:10:00Z',
+      JSON.stringify(['file:///repo/subdb']),
+      3,
+      'acp-parent-conv-1',
+      1,
+    );
+
+    const runtime = new MockRuntime();
+    runtime.createSession = async ({ agentId, cwd }) => {
+      runtime.sessions.set('acp-parent-conv-1', { agentId, cwd });
+      return { sessionId: 'acp-parent-conv-1', agentId };
+    };
+    runtime.prompt = async (_acpSessionId, _blocks, onChunk) => {
+      onChunk({
+        type: 'tool',
+        tool: {
+          toolCallId: 'call_sub_acp_1',
+          name: 'invoke_subagent',
+          rawInput: {
+            Prompt: 'Investigate ACP fallback',
+            Role: 'ACP Fallback Inspector',
+            TypeName: 'explore',
+          },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_sub_acp_1',
+          status: 'completed',
+          content: [],
+        },
+      });
+      return { stopReason: 'end_turn' };
+    };
+
+    const bridge = new AcpSessionBridge({
+      runtime,
+      dataDir: `/tmp/acp-test-acpid-${Date.now()}`,
+      getGeminiDb: () => db,
+    });
+
+    const ses = bridge.createSession({
+      id: 'ses_live_acp_parent_1',
+      directory: '/repo/subdb',
+      agent: 'antigravity',
+    });
+    ses.acpSessionId = 'acp-parent-conv-1';
+    expect(ses.geminiConvId).toBeUndefined();
+
+    // Verify getGeminiHistorySessions resolves parentID via acpSessionId before tool_update creates child-acp-fallback-1
+    const historical = bridge.getGeminiHistorySessions();
+    const histChild = historical.find((s) => s.id === 'ses_agy_hist-child-acp-parent');
+    expect(histChild).toBeDefined();
+    expect(histChild.parentID).toBe('ses_live_acp_parent_1');
+
+    // Verify tool_update resolves metadata.sessionID from conversation_summaries.db via acpSessionId
+    await bridge.startTurn(ses.id, { text: 'spawn subagent', directory: '/repo/subdb' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    const assistant = messages.find((m) => m.role === 'assistant');
+    const subPart = assistant.content.find((p) => p.callID === 'call_sub_acp_1');
+
+    expect(subPart.state.metadata.sessionID).toBe('ses_agy_child-acp-fallback-1');
+    const childSession = bridge.sessions.get('ses_agy_child-acp-fallback-1');
+    expect(childSession).toBeDefined();
+    expect(childSession.parentID).toBe('ses_live_acp_parent_1');
+    db.close();
+  });
 });
 
 describe('AcpSessionBridge time.viewed persistence', () => {
