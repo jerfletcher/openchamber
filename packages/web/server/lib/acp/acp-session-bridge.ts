@@ -179,9 +179,50 @@ function extractToolUpdateContent(update: DynamicRecord) {
   if (textParts.length === 0 && update?.rawOutput?.output) {
     textParts.push(String(update.rawOutput.output));
   }
+  if (textParts.length === 0 && update?.rawOutput !== undefined && update?.rawOutput !== null) {
+    if (typeof update.rawOutput === 'string') {
+      if (update.rawOutput) textParts.push(update.rawOutput);
+    } else if (typeof update.rawOutput === 'object') {
+      textParts.push(JSON.stringify(update.rawOutput, null, 2));
+    }
+  }
   const outputText = textParts.filter(Boolean).join('\n');
   const unifiedDiff = diffs.map((d) => d.unified).join('\n\n');
   return { outputText, diffs, unifiedDiff };
+}
+
+function normalizeSubagentInput(input: DynamicRecord): DynamicRecord {
+  const prompt = input.Prompt ?? input.prompt;
+  const description = input.Role ?? input.description;
+  const subagentType = input.TypeName ?? input.subagent_type;
+  const agent = subagentType ?? input.agent;
+  return {
+    ...input,
+    ...(prompt !== undefined ? { prompt } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(subagentType !== undefined ? { subagent_type: subagentType } : {}),
+    ...(agent !== undefined ? { agent } : {}),
+  };
+}
+
+function extractSubagentConversationId(update: DynamicRecord, outputText: string): string | undefined {
+  const direct = update?.rawOutput && typeof update.rawOutput === 'object'
+    ? (update.rawOutput as DynamicRecord).conversationId
+    : undefined;
+  if (typeof direct === 'string' && direct.trim()) {
+    return direct.trim();
+  }
+  if (outputText && outputText.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(outputText) as DynamicRecord;
+      if (typeof parsed?.conversationId === 'string' && parsed.conversationId.trim()) {
+        return parsed.conversationId.trim();
+      }
+    } catch {
+      // Ignore non-JSON outputText
+    }
+  }
+  return undefined;
 }
 
 export class AcpSessionBridge extends EventEmitter {
@@ -1778,8 +1819,13 @@ export class AcpSessionBridge extends EventEmitter {
           const title = typeof chunk.tool.title === 'string' ? chunk.tool.title : undefined;
           const locations = Array.isArray(chunk.tool.locations) ? chunk.tool.locations : undefined;
           const rawInput = chunk.tool.rawInput && typeof chunk.tool.rawInput === 'object' ? chunk.tool.rawInput : undefined;
-          const toolName = chunk.tool.name || chunk.tool.tool || kind || 'bash';
-          const toolArgs = chunk.tool.args || rawInput || chunk.tool.input || {};
+          const rawToolName = chunk.tool.name || chunk.tool.tool || kind || 'bash';
+          const isSubagent = rawToolName === 'invoke_subagent' || rawToolName === 'subagent';
+          const toolName = rawToolName === 'invoke_subagent' ? 'subagent' : rawToolName;
+          const rawArgs = chunk.tool.args || rawInput || chunk.tool.input || {};
+          const toolArgs = isSubagent && rawArgs && typeof rawArgs === 'object'
+            ? normalizeSubagentInput(rawArgs as DynamicRecord)
+            : rawArgs;
           const metadata = {
             ...(kind ? { kind } : {}),
             ...(title ? { title } : {}),
@@ -1850,18 +1896,26 @@ export class AcpSessionBridge extends EventEmitter {
             if (update.rawInput && typeof update.rawInput === 'object') {
               toolPart.rawInput = update.rawInput;
               if (!toolPart.state.input || Object.keys(toolPart.state.input).length === 0) {
-                toolPart.state.input = update.rawInput;
+                toolPart.state.input = toolPart.tool === 'subagent'
+                  ? normalizeSubagentInput(update.rawInput as DynamicRecord)
+                  : update.rawInput;
               }
             }
 
             const { outputText, diffs, unifiedDiff } = extractToolUpdateContent(update);
             const firstDiff = diffs[0];
-            const nextMetadata = {
+            const isSubagent = toolPart.tool === 'subagent' || toolPart.name === 'subagent';
+            const conversationId = isSubagent ? extractSubagentConversationId(update, outputText) : undefined;
+            const childSessionId = conversationId
+              ? (conversationId.startsWith('ses_agy_') ? conversationId : `ses_agy_${conversationId}`)
+              : undefined;
+            const nextMetadata: DynamicRecord = {
               ...(toolPart.state.metadata || {}),
               ...(toolPart.kind ? { kind: toolPart.kind } : {}),
               ...(toolPart.title ? { title: toolPart.title } : {}),
               ...(toolPart.locations ? { locations: toolPart.locations } : {}),
               ...(toolPart.rawInput ? { rawInput: toolPart.rawInput } : {}),
+              ...(childSessionId ? { sessionID: childSessionId } : {}),
               ...(firstDiff ? {
                 diffs,
                 diff: unifiedDiff,
@@ -1874,6 +1928,31 @@ export class AcpSessionBridge extends EventEmitter {
             };
             if (Object.keys(nextMetadata).length > 0) {
               toolPart.state.metadata = nextMetadata;
+            }
+
+            if (childSessionId && !this.sessions.has(childSessionId)) {
+              const childNow = Date.now();
+              const childSession: DynamicRecord = {
+                id: childSessionId,
+                parentID: sessionId,
+                title: toolPart.state.input?.description || 'Subagent',
+                directory,
+                location: { directory },
+                agent: toolPart.state.input?.subagent_type || 'antigravity',
+                time: { created: childNow, updated: childNow },
+                messages: [],
+              };
+              this.sessions.set(childSessionId, childSession);
+              this.saveToDisk();
+              this.emitEvent({
+                type: 'session.created',
+                data: {
+                  ...childSession,
+                  sessionID: childSession.id,
+                  location: { directory },
+                },
+                properties: { info: childSession, session: childSession },
+              }, directory);
             }
 
             const now = Date.now();

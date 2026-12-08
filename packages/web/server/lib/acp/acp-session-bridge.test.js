@@ -1090,3 +1090,146 @@ describe('AcpSessionBridge synthetic resume', () => {
     expect(promptCalls.length).toBe(0);
   });
 });
+
+describe('AcpSessionBridge invoke_subagent and rawOutput fallback', () => {
+  it('falls back to JSON.stringify or string when rawOutput has no output field', async () => {
+    const runtime = new MockRuntime();
+    runtime.prompt = async (_acpSessionId, _blocks, onChunk) => {
+      onChunk({
+        type: 'tool',
+        tool: {
+          toolCallId: 'call_raw_obj',
+          name: 'custom_tool',
+          rawInput: { foo: 'bar' },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_raw_obj',
+          status: 'completed',
+          rawOutput: { status: 'launched', count: 2 },
+        },
+      });
+      onChunk({
+        type: 'tool',
+        tool: {
+          toolCallId: 'call_raw_str',
+          name: 'custom_tool',
+          rawInput: { foo: 'baz' },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_raw_str',
+          status: 'completed',
+          rawOutput: 'plain string output',
+        },
+      });
+      return { stopReason: 'end_turn' };
+    };
+
+    const bridge = new AcpSessionBridge({ runtime, dataDir: `/tmp/acp-test-raw-${Date.now()}` });
+    const ses = bridge.createSession({ id: 'ses_agy_raw_fallback', directory: '/repo/raw', agent: 'antigravity' });
+    await bridge.startTurn(ses.id, { text: 'test rawOutput', directory: '/repo/raw' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    const assistant = messages.find((m) => m.role === 'assistant');
+    const objTool = assistant.content.find((p) => p.callID === 'call_raw_obj');
+    const strTool = assistant.content.find((p) => p.callID === 'call_raw_str');
+
+    expect(objTool.state.output).toBe(JSON.stringify({ status: 'launched', count: 2 }, null, 2));
+    expect(strTool.state.output).toBe('plain string output');
+  });
+
+  it('normalizes invoke_subagent to subagent, sets metadata.sessionID, and registers child session', async () => {
+    const runtime = new MockRuntime();
+    runtime.prompt = async (_acpSessionId, _blocks, onChunk) => {
+      onChunk({
+        type: 'tool',
+        tool: {
+          toolCallId: 'call_sub_1',
+          name: 'invoke_subagent',
+          rawInput: {
+            Prompt: 'Inspect the bridge',
+            Role: 'Codebase Researcher',
+            TypeName: 'explore',
+          },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_sub_1',
+          status: 'in_progress',
+          rawOutput: {
+            conversationId: 'child-conv-123',
+            status: 'running',
+          },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_sub_1',
+          status: 'completed',
+          rawOutput: {
+            conversationId: 'child-conv-123',
+            status: 'done',
+          },
+        },
+      });
+      return { stopReason: 'end_turn' };
+    };
+
+    const bridge = new AcpSessionBridge({ runtime, dataDir: `/tmp/acp-test-sub-${Date.now()}` });
+    const events = [];
+    bridge.on('event', (ev) => events.push(ev));
+
+    const ses = bridge.createSession({ id: 'ses_agy_parent_1', directory: '/repo/sub', agent: 'antigravity' });
+    await bridge.startTurn(ses.id, { text: 'spawn subagent', directory: '/repo/sub' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    const assistant = messages.find((m) => m.role === 'assistant');
+    const subPart = assistant.content.find((p) => p.callID === 'call_sub_1');
+
+    expect(subPart.name).toBe('subagent');
+    expect(subPart.tool).toBe('subagent');
+    expect(subPart.state.input).toEqual({
+      Prompt: 'Inspect the bridge',
+      Role: 'Codebase Researcher',
+      TypeName: 'explore',
+      prompt: 'Inspect the bridge',
+      description: 'Codebase Researcher',
+      subagent_type: 'explore',
+      agent: 'explore',
+    });
+    expect(subPart.state.metadata.sessionID).toBe('ses_agy_child-conv-123');
+
+    const childSession = bridge.sessions.get('ses_agy_child-conv-123');
+    expect(childSession).toBeDefined();
+    expect(childSession.parentID).toBe('ses_agy_parent_1');
+    expect(childSession.title).toBe('Codebase Researcher');
+    expect(childSession.agent).toBe('explore');
+    expect(childSession.location).toEqual({ directory: '/repo/sub' });
+
+    const childCreatedEvents = events.filter(
+      (e) => e.type === 'session.created' && e.properties?.info?.id === 'ses_agy_child-conv-123',
+    );
+    expect(childCreatedEvents).toHaveLength(1);
+    expect(childCreatedEvents[0].properties.info.parentID).toBe('ses_agy_parent_1');
+
+    const toolUpdated = events.find(
+      (e) => e.type === 'session.tool.updated' && e.data?.id === 'call_sub_1',
+    );
+    expect(toolUpdated.data.metadata.sessionID).toBe('ses_agy_child-conv-123');
+
+    const toolSuccess = events.find(
+      (e) => e.type === 'session.tool.success' && e.data?.id === 'call_sub_1',
+    );
+    expect(toolSuccess.data.metadata.sessionID).toBe('ses_agy_child-conv-123');
+  });
+});
