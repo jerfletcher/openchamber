@@ -684,7 +684,7 @@ export class AcpSessionBridge extends EventEmitter {
           model: { id: 'gemini-3.8-flash', providerID: 'antigravity' },
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          time: { created: lastMod, updated: lastMod, idle: lastMod },
+          time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
           geminiConvId: convId,
           isHistoricalGemini: true,
         });
@@ -853,7 +853,7 @@ export class AcpSessionBridge extends EventEmitter {
         model: { id: 'gemini-3.8-flash', providerID: 'antigravity' },
         cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-        time: { created: lastMod, updated: lastMod, idle: lastMod },
+        time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
         geminiConvId: convId,
         isHistoricalGemini: true,
         messages,

@@ -266,6 +266,8 @@ describe('AcpSessionBridge', () => {
     expect(first.id.startsWith('ses_agy_')).toBe(true);
     expect(first.agent).toBe('antigravity');
     expect(first.model.providerID).toBe('antigravity');
+    expect(typeof first.time.viewed).toBe('number');
+    expect(first.time.viewed).toBe(first.time.updated);
 
     expect(bridge.isAcpSession(first.id)).toBe(true);
 
@@ -296,6 +298,8 @@ describe('AcpSessionBridge', () => {
     expect(session).toBeDefined();
     expect(session.id).toBe(sessionId);
     expect(session.agent).toBe('antigravity');
+    expect(typeof session.time.viewed).toBe('number');
+    expect(session.time.viewed).toBe(session.time.updated);
     expect(Array.isArray(session.messages)).toBe(true);
     expect(session.messages.length).toBeGreaterThan(0);
 
