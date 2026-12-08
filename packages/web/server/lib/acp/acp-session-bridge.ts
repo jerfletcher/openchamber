@@ -48,6 +48,7 @@ export interface AcpSessionBridgeOptions extends AcpRuntimeOptions {
   dataDir?: string;
   eventHub?: AcpBridgeEventHub | null;
   broadcastUiEvent?: ((payload: unknown) => void) | null;
+  getGeminiDb?: () => DatabaseSync | null;
 }
 
 interface TurnAbortController extends AbortController {
@@ -232,6 +233,21 @@ function extractSubagentConversationId(update: DynamicRecord, outputText: string
   return undefined;
 }
 
+function parseTimestampMs(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d+(\.\d+)?$/.test(trimmed)) {
+      const n = Number(trimmed);
+      return Number.isFinite(n) ? n : null;
+    }
+    const parsed = Date.parse(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 export class AcpSessionBridge extends EventEmitter {
   runtime: AcpRuntime;
   dataDir: string;
@@ -247,6 +263,7 @@ export class AcpSessionBridge extends EventEmitter {
   uiBroadcaster: ((payload: unknown) => void) | null;
   _eventSeq: number;
   _geminiDb?: DatabaseSync | null;
+  _customGetGeminiDb?: (() => DatabaseSync | null) | undefined;
 
   constructor(options: AcpSessionBridgeOptions = {}) {
     super();
@@ -262,6 +279,7 @@ export class AcpSessionBridge extends EventEmitter {
     this.pendingQuestions = new Map();
     this.eventHub = options.eventHub || null;
     this.uiBroadcaster = typeof options.broadcastUiEvent === 'function' ? options.broadcastUiEvent : null;
+    this._customGetGeminiDb = typeof options.getGeminiDb === 'function' ? options.getGeminiDb : undefined;
     this._eventSeq = 0;
     this.loadFromDisk();
     this.loadDeletedHistorical();
@@ -605,6 +623,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _getGeminiDb(): DatabaseSync | null {
+    if (this._customGetGeminiDb) return this._customGetGeminiDb();
     if (this._geminiDb !== undefined) return this._geminiDb;
     const geminiDbPath = path.join(process.env.HOME || '/home/jeremy', '.gemini', 'antigravity-cli', 'conversation_summaries.db');
     if (!fs.existsSync(geminiDbPath)) {
@@ -618,6 +637,62 @@ export class AcpSessionBridge extends EventEmitter {
       this._geminiDb = null;
     }
     return this._geminiDb;
+  }
+
+  _findUnlinkedSubagentConversationId(session: DynamicRecord, toolPart: DynamicRecord): string | undefined {
+    const parentConvId = typeof session?.geminiConvId === 'string' ? session.geminiConvId.trim() : '';
+    if (!parentConvId) return undefined;
+
+    const db = this._getGeminiDb();
+    if (!db) return undefined;
+
+    const alreadyLinked = new Set<string>();
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    for (const msg of messages) {
+      const content = Array.isArray(msg?.content) ? msg.content : [];
+      for (const part of content) {
+        if (part?.type !== 'tool') continue;
+        const isSubagentPart = part.tool === 'subagent' || part.name === 'subagent';
+        if (!isSubagentPart) continue;
+        const linkedSessionId = part.state?.metadata?.sessionID;
+        if (typeof linkedSessionId === 'string' && linkedSessionId.trim()) {
+          alreadyLinked.add(linkedSessionId.trim().replace(/^ses_agy_/, ''));
+        }
+      }
+    }
+
+    try {
+      const rows = db.prepare(`
+        SELECT conversation_id, last_modified_time
+        FROM conversation_summaries
+        WHERE parent_conversation_id = ?
+        ORDER BY last_modified_time DESC
+      `).all(parentConvId) as Array<{
+        conversation_id?: string | null;
+        last_modified_time?: string | number | null;
+      }>;
+
+      const unlinked: Array<{ conversationId: string; lastModMs: number | null }> = [];
+      for (const row of rows) {
+        const convId = typeof row.conversation_id === 'string' ? row.conversation_id.trim() : '';
+        if (!convId || alreadyLinked.has(convId)) continue;
+        unlinked.push({
+          conversationId: convId,
+          lastModMs: parseTimestampMs(row.last_modified_time),
+        });
+      }
+      if (unlinked.length === 0) return undefined;
+
+      const createdMs = typeof toolPart?.time?.created === 'number' ? toolPart.time.created : 0;
+      const thresholdMs = createdMs - 5000;
+      const recentMatch = unlinked.find(
+        (entry) => entry.lastModMs !== null && entry.lastModMs >= thresholdMs,
+      );
+      return (recentMatch ?? unlinked[0])?.conversationId;
+    } catch (e) {
+      console.warn('[acp-bridge] Error looking up subagent conversation_id from DB:', e instanceof Error ? e.message : String(e));
+      return undefined;
+    }
   }
 
   getGeminiHistorySessions(): DynamicRecord[] {
@@ -651,6 +726,14 @@ export class AcpSessionBridge extends EventEmitter {
         availableConvIds.add(convId);
       }
 
+      const geminiConvToSessionId = new Map<string, string>();
+      for (const session of this.sessions.values()) {
+        const gConvId = typeof session?.geminiConvId === 'string' ? session.geminiConvId.trim() : '';
+        if (gConvId && typeof session?.id === 'string' && session.id) {
+          geminiConvToSessionId.set(gConvId, session.id);
+        }
+      }
+
       const results: DynamicRecord[] = [];
       for (const row of rows) {
         const convId = String(row.conversation_id || '');
@@ -663,9 +746,15 @@ export class AcpSessionBridge extends EventEmitter {
         const parentConvId = typeof row.parent_conversation_id === 'string' ? row.parent_conversation_id.trim() : '';
         const nestingDepth = Number(row.nesting_depth ?? 0);
         const isSubagent = Boolean(parentConvId) || nestingDepth > 0;
+        const resolvedParentId = parentConvId
+          ? (geminiConvToSessionId.get(parentConvId) ?? `ses_agy_${parentConvId}`)
+          : '';
         if (isSubagent) {
-          const parentSessionId = parentConvId ? `ses_agy_${parentConvId}` : '';
-          const hasParent = Boolean(parentConvId) && (availableConvIds.has(parentConvId) || this.sessions.has(parentSessionId));
+          const hasParent = Boolean(parentConvId) && (
+            availableConvIds.has(parentConvId)
+            || geminiConvToSessionId.has(parentConvId)
+            || this.sessions.has(resolvedParentId)
+          );
           if (!hasParent) {
             continue;
           }
@@ -684,7 +773,7 @@ export class AcpSessionBridge extends EventEmitter {
 
         results.push({
           id: sessionId,
-          ...(parentConvId ? { parentID: `ses_agy_${parentConvId}` } : {}),
+          ...(resolvedParentId ? { parentID: resolvedParentId } : {}),
           title,
           location: { directory: directory || (process.env.HOME || '/home/jeremy') },
           agent: 'antigravity',
@@ -1937,10 +2026,16 @@ export class AcpSessionBridge extends EventEmitter {
             const { outputText, diffs, unifiedDiff } = extractToolUpdateContent(update);
             const firstDiff = diffs[0];
             const isSubagent = toolPart.tool === 'subagent' || toolPart.name === 'subagent';
-            const conversationId = isSubagent ? extractSubagentConversationId(update, outputText) : undefined;
+            const existingSubagentSessionId = isSubagent && typeof toolPart.state?.metadata?.sessionID === 'string'
+              ? toolPart.state.metadata.sessionID
+              : undefined;
+            let conversationId = isSubagent ? extractSubagentConversationId(update, outputText) : undefined;
+            if (isSubagent && !conversationId && !existingSubagentSessionId && session.geminiConvId) {
+              conversationId = this._findUnlinkedSubagentConversationId(session, toolPart);
+            }
             const childSessionId = conversationId
               ? (conversationId.startsWith('ses_agy_') ? conversationId : `ses_agy_${conversationId}`)
-              : undefined;
+              : existingSubagentSessionId;
             const nextMetadata: DynamicRecord = {
               ...(toolPart.state.metadata || {}),
               ...(toolPart.kind ? { kind: toolPart.kind } : {}),

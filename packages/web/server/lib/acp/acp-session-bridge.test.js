@@ -1351,6 +1351,175 @@ describe('AcpSessionBridge invoke_subagent and rawOutput fallback', () => {
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
   });
+
+  it('falls back to conversation_summaries.db when tool_update has empty content & rawOutput and links parentID to session.id', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(':memory:');
+    db.exec(`
+      CREATE TABLE conversation_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        title TEXT,
+        preview TEXT,
+        last_modified_time TEXT,
+        workspace_uris TEXT,
+        step_count INTEGER,
+        parent_conversation_id TEXT,
+        nesting_depth INTEGER
+      );
+    `);
+
+    const nowMs = Date.now();
+    // Already-linked child from an earlier tool part
+    db.prepare(`
+      INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, step_count, parent_conversation_id, nesting_depth)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run('child-already-linked', 'First Child', String(nowMs - 2000), 3, 'gemini-parent-conv-1', 1);
+    // Unlinked child created for the current tool call
+    db.prepare(`
+      INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, step_count, parent_conversation_id, nesting_depth)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run('child-db-fallback-2', 'Second Child', String(nowMs + 500), 2, 'gemini-parent-conv-1', 1);
+
+    const runtime = new MockRuntime();
+    runtime.prompt = async (_acpSessionId, _blocks, onChunk) => {
+      onChunk({
+        type: 'tool',
+        tool: {
+          toolCallId: 'call_sub_empty_1',
+          name: 'invoke_subagent',
+          rawInput: {
+            Prompt: 'Investigate DB fallback',
+            Role: 'DB Fallback Inspector',
+            TypeName: 'explore',
+          },
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_sub_empty_1',
+          status: 'in_progress',
+          content: [],
+        },
+      });
+      onChunk({
+        type: 'tool_update',
+        update: {
+          toolCallId: 'call_sub_empty_1',
+          status: 'completed',
+          content: [],
+        },
+      });
+      return { stopReason: 'end_turn' };
+    };
+
+    const bridge = new AcpSessionBridge({
+      runtime,
+      dataDir: `/tmp/acp-test-subdb-${Date.now()}`,
+      getGeminiDb: () => db,
+    });
+    const events = [];
+    bridge.on('event', (ev) => events.push(ev));
+
+    const ses = bridge.createSession({
+      id: 'ses_dac9_parent_1',
+      directory: '/repo/subdb',
+      agent: 'antigravity',
+    });
+    ses.geminiConvId = 'gemini-parent-conv-1';
+    // Seed an earlier assistant message with an already-linked subagent tool part
+    ses.messages.push({
+      id: 'msg_prev_1',
+      role: 'assistant',
+      type: 'assistant',
+      content: [
+        {
+          type: 'tool',
+          id: 'call_prev_1',
+          callID: 'call_prev_1',
+          name: 'subagent',
+          tool: 'subagent',
+          state: {
+            status: 'completed',
+            metadata: { sessionID: 'ses_agy_child-already-linked' },
+          },
+        },
+      ],
+    });
+
+    await bridge.startTurn(ses.id, { text: 'spawn subagent', directory: '/repo/subdb' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    const assistant = messages.find((m) => m.id !== 'msg_prev_1' && m.role === 'assistant');
+    const subPart = assistant.content.find((p) => p.callID === 'call_sub_empty_1');
+
+    expect(subPart.state.metadata.sessionID).toBe('ses_agy_child-db-fallback-2');
+
+    const childSession = bridge.sessions.get('ses_agy_child-db-fallback-2');
+    expect(childSession).toBeDefined();
+    expect(childSession.parentID).toBe('ses_dac9_parent_1');
+
+    const toolUpdated = events.find(
+      (e) => e.type === 'session.tool.updated' && e.data?.id === 'call_sub_empty_1',
+    );
+    expect(toolUpdated.data.metadata.sessionID).toBe('ses_agy_child-db-fallback-2');
+
+    const toolSuccess = events.find(
+      (e) => e.type === 'session.tool.success' && e.data?.id === 'call_sub_empty_1',
+    );
+    expect(toolSuccess.data.metadata.sessionID).toBe('ses_agy_child-db-fallback-2');
+    db.close();
+  });
+
+  it('getGeminiHistorySessions resolves parentID to an existing OpenChamber session id via geminiConvId', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(':memory:');
+    db.exec(`
+      CREATE TABLE conversation_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        title TEXT,
+        preview TEXT,
+        last_modified_time TEXT,
+        workspace_uris TEXT,
+        step_count INTEGER,
+        parent_conversation_id TEXT,
+        nesting_depth INTEGER
+      );
+    `);
+
+    db.prepare(`
+      INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'hist-child-of-dac9',
+      'Historical Child',
+      '2026-12-08T05:00:00Z',
+      JSON.stringify(['file:///repo/subdb']),
+      4,
+      'gemini-conv-dac9',
+      1,
+    );
+
+    const bridge = new AcpSessionBridge({
+      runtime: new MockRuntime(),
+      dataDir: `/tmp/acp-test-histparent-${Date.now()}`,
+      getGeminiDb: () => db,
+    });
+
+    const parentSession = bridge.createSession({
+      id: 'ses_dac9_live_parent',
+      directory: '/repo/subdb',
+      agent: 'antigravity',
+    });
+    parentSession.geminiConvId = 'gemini-conv-dac9';
+
+    const historical = bridge.getGeminiHistorySessions();
+    const childEntry = historical.find((s) => s.id === 'ses_agy_hist-child-of-dac9');
+    expect(childEntry).toBeDefined();
+    expect(childEntry.parentID).toBe('ses_dac9_live_parent');
+    db.close();
+  });
 });
 
 describe('AcpSessionBridge time.viewed persistence', () => {
