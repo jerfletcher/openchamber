@@ -910,3 +910,183 @@ describe('AcpSessionBridge interactive ask_question -> form.created/settled', ()
     expect(captured.some((e) => e.type === 'form.cancelled' && e.data?.id === form.id)).toBe(true);
   });
 });
+
+describe('AcpSessionBridge synthetic resume', () => {
+  const makeTestDir = () => `/tmp/acp-syn-bridge-test-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const trackPrompts = (runtime) => {
+    const calls = [];
+    const orig = runtime.prompt.bind(runtime);
+    runtime.prompt = async (acpSessionId, blocks, onChunk) => {
+      calls.push({ acpSessionId, blocks });
+      return orig(acpSessionId, blocks, onChunk);
+    };
+    return calls;
+  };
+
+  it('records synthetic message, emits UI-compatible event, and runs ACP turn without a user bubble when resume is true', async () => {
+    const { translateWireEvent } = await import('../../../../ui/src/lib/opencode/events.ts');
+    const { wireEventSchema } = await import('../../../../ui/src/lib/opencode/wire-admission.ts');
+    const runtime = new MockRuntime();
+    const promptCalls = trackPrompts(runtime);
+    const bridge = new AcpSessionBridge({ runtime, dataDir: makeTestDir() });
+    const captured = [];
+    bridge.subscribeEvent((evt) => captured.push(evt));
+
+    const ses = bridge.createSession({ id: 'ses_agy_syn1', directory: '/repo/syn', agent: 'antigravity' });
+    const metadata = {
+      openchamberUiBlockAnswer: {
+        messageId: 'msg_assistant_1',
+        block: 'block_1',
+        answer: { choice: 'proceed' },
+      },
+    };
+
+    const res = bridge.addSyntheticContext(ses.id, {
+      id: 'msg_syn_1',
+      text: 'Selected option: proceed',
+      metadata,
+      resume: true,
+    });
+
+    expect(res).toEqual({ ok: true, id: 'msg_syn_1', sessionID: ses.id });
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    expect(messages.some((m) => m.role === 'user')).toBe(false);
+
+    const synMsg = messages.find((m) => m.id === 'msg_syn_1');
+    expect(synMsg).toBeDefined();
+    expect(synMsg.role).toBe('synthetic');
+    expect(synMsg.type).toBe('synthetic');
+    expect(synMsg.sessionID).toBe(ses.id);
+    expect(typeof synMsg.time?.created).toBe('number');
+    expect(synMsg.text).toBe('Selected option: proceed');
+    expect(synMsg.metadata).toEqual(metadata);
+
+    const synWire = captured.find((e) => e.type === 'session.synthetic' && e.id === 'msg_syn_1');
+    expect(synWire).toBeDefined();
+    expect(wireEventSchema.safeParse(synWire).success).toBe(true);
+    const translated = translateWireEvent(synWire);
+    expect(translated).toHaveLength(1);
+    expect(translated[0]).toMatchObject({
+      type: 'message.updated',
+      properties: {
+        info: {
+          id: 'msg_syn_1',
+          sessionID: ses.id,
+          role: 'synthetic',
+          text: 'Selected option: proceed',
+          metadata,
+        },
+      },
+    });
+
+    expect(promptCalls.length).toBe(1);
+    expect(promptCalls[0].blocks).toEqual([{ type: 'text', text: 'Selected option: proceed' }]);
+    expect(messages.some((m) => m.role === 'assistant')).toBe(true);
+  });
+
+  it('is idempotent when called again with the same id', async () => {
+    const runtime = new MockRuntime();
+    const promptCalls = trackPrompts(runtime);
+    const bridge = new AcpSessionBridge({ runtime, dataDir: makeTestDir() });
+    const ses = bridge.createSession({ id: 'ses_agy_syn2', directory: '/repo/syn', agent: 'antigravity' });
+
+    const first = bridge.addSyntheticContext(ses.id, {
+      id: 'msg_syn_dup',
+      text: 'First answer',
+      metadata: { openchamberUiBlockAnswer: { messageId: 'm1', block: 'b1', answer: 'yes' } },
+      resume: true,
+    });
+    const second = bridge.addSyntheticContext(ses.id, {
+      id: 'msg_syn_dup',
+      text: 'First answer',
+      metadata: { openchamberUiBlockAnswer: { messageId: 'm1', block: 'b1', answer: 'yes' } },
+      resume: true,
+    });
+
+    expect(first).toEqual({ ok: true, id: 'msg_syn_dup', sessionID: ses.id });
+    expect(second).toEqual({ ok: true, id: 'msg_syn_dup', sessionID: ses.id });
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(promptCalls.length).toBe(1);
+    const synMsgs = bridge.getMessages(ses.id, { order: 'asc' }).data.filter((m) => m.id === 'msg_syn_dup');
+    expect(synMsgs).toHaveLength(1);
+  });
+
+  it('queues synthetic resume turn behind an active turn without creating a user bubble', async () => {
+    const runtime = new MockRuntime();
+    const promptCalls = [];
+    let resolveFirstTurn;
+    const origPrompt = runtime.prompt.bind(runtime);
+    let callIdx = 0;
+    runtime.prompt = async (acpSessionId, blocks, onChunk) => {
+      callIdx += 1;
+      promptCalls.push({ acpSessionId, blocks });
+      if (callIdx === 1) {
+        await new Promise((r) => { resolveFirstTurn = r; });
+        onChunk({ type: 'text', delta: 'First done' });
+        return { stopReason: 'end_turn' };
+      }
+      return origPrompt(acpSessionId, blocks, onChunk);
+    };
+
+    const bridge = new AcpSessionBridge({ runtime, dataDir: makeTestDir() });
+    const ses = bridge.createSession({ id: 'ses_agy_syn3', directory: '/repo/syn', agent: 'antigravity' });
+
+    await bridge.startTurn(ses.id, { text: 'Initial prompt', directory: '/repo/syn' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(bridge.activeTurns.has(ses.id)).toBe(true);
+
+    const synRes = bridge.addSyntheticContext(ses.id, {
+      id: 'msg_syn_queued',
+      text: 'Queued synthetic answer',
+      metadata: { openchamberUiBlockAnswer: { messageId: 'm2', block: 'b2', answer: 'ok' } },
+      resume: true,
+    });
+    expect(synRes).toEqual({ ok: true, id: 'msg_syn_queued', sessionID: ses.id });
+    expect(bridge.pendingTurns.get(ses.id)?.length).toBe(1);
+
+    // Retry while still queued should be idempotent
+    const retryRes = bridge.addSyntheticContext(ses.id, {
+      id: 'msg_syn_queued',
+      text: 'Queued synthetic answer',
+      resume: true,
+    });
+    expect(retryRes).toEqual({ ok: true, id: 'msg_syn_queued', sessionID: ses.id });
+    expect(bridge.pendingTurns.get(ses.id)?.length).toBe(1);
+
+    resolveFirstTurn();
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(promptCalls.length).toBe(2);
+    expect(promptCalls[1].blocks).toEqual([{ type: 'text', text: 'Queued synthetic answer' }]);
+
+    const messages = bridge.getMessages(ses.id, { order: 'asc' }).data;
+    const userMessages = messages.filter((m) => m.role === 'user');
+    expect(userMessages).toHaveLength(1);
+    expect(userMessages[0].text).toBe('Initial prompt');
+    expect(messages.some((m) => m.id === 'msg_syn_queued' && m.role === 'synthetic')).toBe(true);
+  });
+
+  it('preserves pendingSyntheticContext behavior when resume is falsy', () => {
+    const runtime = new MockRuntime();
+    const promptCalls = trackPrompts(runtime);
+    const bridge = new AcpSessionBridge({ runtime, dataDir: makeTestDir() });
+    const ses = bridge.createSession({ id: 'ses_agy_syn4', directory: '/repo/syn', agent: 'antigravity' });
+
+    const res = bridge.addSyntheticContext(ses.id, {
+      id: 'syn_ctx_1',
+      text: 'Background note',
+      resume: false,
+    });
+
+    expect(res).toEqual({ ok: true, id: 'syn_ctx_1', sessionID: ses.id });
+    expect(ses.pendingSyntheticContext).toHaveLength(1);
+    expect(ses.pendingSyntheticContext[0].text).toBe('Background note');
+    expect(bridge.getMessages(ses.id).data).toHaveLength(0);
+    expect(promptCalls.length).toBe(0);
+  });
+});

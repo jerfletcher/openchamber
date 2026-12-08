@@ -192,7 +192,7 @@ export class AcpSessionBridge extends EventEmitter {
   deletedHistoricalIds: Set<string>;
   sessions: Map<string, DynamicRecord>;
   activeTurns: Map<string, TurnAbortController>;
-  pendingTurns: Map<string, Array<{ promptData: DynamicRecord; userMsg: DynamicRecord; directory: string }>>;
+  pendingTurns: Map<string, Array<{ promptData: DynamicRecord; userMsg: DynamicRecord | null; directory: string }>>;
   pendingPermissions: Map<string, { sessionID: string; acpSessionId: string; request: AcpPendingPermissionRecord }>;
   pendingQuestions: Map<string, { sessionID: string; acpSessionId: string; formId: string; form: DynamicRecord; request: AcpPendingQuestionRecord }>;
   eventHub: AcpBridgeEventHub | null;
@@ -1289,19 +1289,82 @@ export class AcpSessionBridge extends EventEmitter {
     if (!session) return null;
     const text = typeof payload?.text === 'string' ? payload.text : '';
     if (!text.trim()) return null;
+
+    const requestedId = typeof payload?.id === 'string' && payload.id.trim() ? payload.id.trim() : '';
+    if (requestedId) {
+      const alreadyAdmitted =
+        (Array.isArray(session.messages) && session.messages.some((m: DynamicRecord) => m?.id === requestedId)) ||
+        (Array.isArray(session.pendingSyntheticContext) && session.pendingSyntheticContext.some((e: DynamicRecord) => e?.id === requestedId));
+      if (alreadyAdmitted) {
+        return { ok: true, id: requestedId, sessionID: sessionId };
+      }
+    }
+
+    const now = Date.now();
+    const entryId = requestedId || `syn_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+    if (payload?.resume) {
+      if (session.isHistoricalGemini) {
+        session.isHistoricalGemini = false;
+      }
+      const directory = typeof session?.location?.directory === 'string' && session.location.directory
+        ? session.location.directory
+        : process.cwd();
+      const syntheticMsg: DynamicRecord = {
+        id: entryId,
+        sessionID: sessionId,
+        type: 'synthetic',
+        role: 'synthetic',
+        time: { created: now },
+        text,
+        ...(payload.description ? { description: payload.description } : {}),
+        ...(payload.metadata ? { metadata: payload.metadata } : {}),
+      };
+      if (!Array.isArray(session.messages)) {
+        session.messages = [];
+      }
+      session.messages.push(syntheticMsg);
+      session.time = session.time || {};
+      session.time.updated = now;
+      this.saveToDisk();
+
+      this.emitEvent({
+        id: entryId,
+        type: 'session.synthetic',
+        data: {
+          sessionID: sessionId,
+          text,
+          ...(payload.description ? { description: payload.description } : {}),
+          ...(payload.metadata ? { metadata: payload.metadata } : {}),
+        },
+        created: now,
+      }, directory);
+
+      const promptData: DynamicRecord = { text, directory };
+      if (this.activeTurns.has(sessionId)) {
+        const queue = this.pendingTurns.get(sessionId) ?? [];
+        queue.push({ promptData, userMsg: null, directory });
+        this.pendingTurns.set(sessionId, queue);
+      } else {
+        this._deliverAndExecuteTurn(sessionId, session, null, promptData, directory);
+      }
+
+      return { ok: true, id: entryId, sessionID: sessionId };
+    }
+
     const entry = {
-      id: payload.id || `syn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      id: entryId,
       text,
       ...(payload.description ? { description: payload.description } : {}),
       ...(payload.metadata ? { metadata: payload.metadata } : {}),
-      created: Date.now(),
+      created: now,
     };
     if (!Array.isArray(session.pendingSyntheticContext)) {
       session.pendingSyntheticContext = [];
     }
     session.pendingSyntheticContext.push(entry);
     session.time = session.time || {};
-    session.time.updated = Date.now();
+    session.time.updated = now;
     this.saveToDisk();
     return { ok: true, id: entry.id, sessionID: sessionId };
   }
@@ -1333,11 +1396,13 @@ export class AcpSessionBridge extends EventEmitter {
         this.pendingTurns.delete(sessionId);
         const queueDirectory = this.sessions.get(sessionId)?.location?.directory || 'global';
         for (const item of queued) {
-          this.emitEvent({
-            type: 'session.inbox.cancelled',
-            data: { sessionID: sessionId, inboxID: item.userMsg.id },
-            created: abortTime,
-          }, item.directory || queueDirectory);
+          if (item.userMsg) {
+            this.emitEvent({
+              type: 'session.inbox.cancelled',
+              data: { sessionID: sessionId, inboxID: item.userMsg.id },
+              created: abortTime,
+            }, item.directory || queueDirectory);
+          }
         }
       }
       if (typeof abortCtrl.finalizeOpenParts === 'function') {
@@ -1445,15 +1510,15 @@ export class AcpSessionBridge extends EventEmitter {
   _deliverAndExecuteTurn(
     sessionId: string,
     session: DynamicRecord,
-    userMsg: DynamicRecord,
+    userMsg: DynamicRecord | null,
     promptData: DynamicRecord,
     directory: string,
   ): void {
-    const text = String(userMsg.text || promptData.text || promptData.prompt || promptData.content || '');
-    const userMsgId = String(userMsg.id);
+    const text = String(userMsg?.text || promptData.text || promptData.prompt || promptData.content || '');
+    const userMsgId = userMsg ? String(userMsg.id) : null;
     const now = Date.now();
 
-    if (session.messages.length === 0 || /^New .* Session$/.test(session.title || '')) {
+    if (userMsg && (session.messages.length === 0 || /^New .* Session$/.test(session.title || ''))) {
       session.title = text.trim().slice(0, 36);
       this.emitEvent({
         type: 'session.renamed',
@@ -1466,10 +1531,12 @@ export class AcpSessionBridge extends EventEmitter {
     delete session.error;
     session.time.busy = now;
     session.time.updated = now;
-    userMsg.time = { ...(userMsg.time || {}), created: now };
+    if (userMsg) {
+      userMsg.time = { ...(userMsg.time || {}), created: now };
 
-    // 1. User Message
-    session.messages.push(userMsg);
+      // 1. User Message
+      session.messages.push(userMsg);
+    }
 
     // 2. Assistant Message
     const assistantMsgId = `msg_${(now + 1).toString(36)}_a`;
@@ -1494,14 +1561,16 @@ export class AcpSessionBridge extends EventEmitter {
     };
     session.messages.push(assistantMsg);
 
-    this.emitEvent({
-      type: 'session.inbox.delivered',
-      data: {
-        sessionID: sessionId,
-        inboxID: userMsgId,
-      },
-      created: now,
-    }, directory);
+    if (userMsgId) {
+      this.emitEvent({
+        type: 'session.inbox.delivered',
+        data: {
+          sessionID: sessionId,
+          inboxID: userMsgId,
+        },
+        created: now,
+      }, directory);
+    }
 
     this.emitEvent({
       type: 'session.execution.started',
@@ -1521,10 +1590,12 @@ export class AcpSessionBridge extends EventEmitter {
     }, directory);
 
     // Also emit v1 fallback properties for any direct consumers
-    this.emitEvent({
-      type: 'message.updated',
-      properties: { info: userMsg },
-    }, directory);
+    if (userMsg) {
+      this.emitEvent({
+        type: 'message.updated',
+        properties: { info: userMsg },
+      }, directory);
+    }
     this.emitEvent({
       type: 'message.updated',
       properties: { info: assistantMsg },
