@@ -1670,4 +1670,98 @@ describe('AcpSessionBridge time.viewed persistence', () => {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('lazy-loads subagent stub transcript on getMessages(childSessionId)', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-subagent-lazy-'));
+    try {
+      const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      const childId = 'ses_agy_child_lazy_1';
+      bridge.sessions.set(childId, {
+        id: childId,
+        parentID: 'ses_agy_parent_1',
+        title: 'Lazy Subagent',
+        directory: '/repo/lazy',
+        location: { directory: '/repo/lazy' },
+        agent: 'antigravity',
+        time: { created: 1000, updated: 1000 },
+        geminiConvId: 'child_lazy_1',
+        isHistoricalGemini: true,
+        messages: [],
+      });
+
+      const originalLoad = bridge.loadTranscriptMessages.bind(bridge);
+      let loadCalls = 0;
+      bridge.loadTranscriptMessages = (convId, sesId) => {
+        loadCalls += 1;
+        if (convId === 'child_lazy_1' && sesId === childId) {
+          return [
+            { id: 'msg_child_1', sessionID: childId, type: 'assistant', role: 'assistant', time: { created: 1001 }, content: [{ type: 'text', text: 'Subagent result' }] },
+          ];
+        }
+        return originalLoad(convId, sesId);
+      };
+
+      const res = bridge.getMessages(childId, { order: 'asc' });
+      expect(loadCalls).toBe(1);
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0].content[0].text).toBe('Subagent result');
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('exposes getPendingInbox during mid-turn queue and updates time.viewed on startTurn', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-inbox-viewed-'));
+    try {
+      const delayedRuntime = new MockRuntime();
+      let resolveFirst;
+      delayedRuntime.prompt = () => new Promise((resolve) => {
+        resolveFirst = () => resolve({ status: 'ok', usage: { inputTokens: 1, outputTokens: 1, thoughtTokens: 0, cachedReadTokens: 0, cachedWriteTokens: 0 } });
+      });
+
+      const bridge = new AcpSessionBridge({ runtime: delayedRuntime, dataDir });
+      const events = [];
+      bridge.subscribeEvent((evt) => events.push(evt));
+
+      const session = bridge.createSession({ id: 'ses_agy_inbox_1', directory: '/repo/inbox', agent: 'antigravity' });
+      session.time.viewed = 1;
+
+      const first = await bridge.startTurn(session.id, { id: 'msg_first_1', text: 'First prompt' });
+      expect(first.delivery).toBe('express');
+      expect(session.time.viewed).toBeGreaterThan(1);
+
+      const queued = await bridge.startTurn(session.id, { id: 'msg_queued_2', text: 'Second queued prompt' });
+      expect(queued.delivery).toBe('queue');
+
+      const inbox = bridge.getPendingInbox(session.id);
+      expect(inbox).toHaveLength(1);
+      expect(inbox[0]).toMatchObject({
+        id: queued.id,
+        sessionID: session.id,
+        type: 'user',
+        payload: { text: 'Second queued prompt' },
+        delivery: 'queue',
+      });
+
+      const queuedEvt = events.find((e) => e.type === 'session.inbox.enqueued' && e.data?.inboxID === queued.id);
+      expect(queuedEvt?.data?.item).toMatchObject({
+        type: 'user',
+        delivery: 'queue',
+        payload: { text: 'Second queued prompt' },
+      });
+
+      if (resolveFirst) resolveFirst();
+      await new Promise((r) => setTimeout(r, 40));
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

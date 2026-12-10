@@ -1122,12 +1122,58 @@ export class AcpSessionBridge extends EventEmitter {
     if (!session && typeof sessionId === 'string' && (sessionId.startsWith('ses_agy_') || sessionId.startsWith('ses_acp_') || this.isHistoricalGeminiId(sessionId))) {
       session = this.loadHistoricalSession(sessionId);
     }
+    if (
+      session
+      && typeof session.geminiConvId === 'string'
+      && session.geminiConvId
+      && (!Array.isArray(session.messages) || session.messages.length === 0)
+      && !this.activeTurns.has(sessionId)
+    ) {
+      const loaded = this.loadTranscriptMessages(session.geminiConvId, sessionId);
+      if (loaded.length > 0) {
+        session.messages = loaded;
+      }
+    }
     return session ? this._sanitizeSession(session) : null;
   }
 
   getMessages(sessionId: string, query: unknown = {}): { data: DynamicRecord[]; cursor: DynamicRecord } {
     const session = this.getSession(sessionId);
     if (!session) return { data: [], cursor: {} };
+    if (!session.isHistoricalGemini && Array.isArray(session.messages)) {
+      let updated = false;
+      for (const msg of session.messages) {
+        const parts = Array.isArray(msg?.content) ? msg.content : (Array.isArray(msg?.parts) ? msg.parts : null);
+        if (!parts) continue;
+        for (const part of parts) {
+          if (!part || typeof part !== 'object') continue;
+          const isSubagent = part.type === 'tool' && (part.tool === 'subagent' || part.name === 'subagent');
+          if (!isSubagent) continue;
+          if (typeof part.state?.metadata?.sessionID === 'string' && part.state.metadata.sessionID) continue;
+          const outputText = typeof part.state?.output === 'string'
+            ? part.state.output
+            : (Array.isArray(part.state?.content)
+              ? part.state.content.map((c: DynamicRecord) => (typeof c?.text === 'string' ? c.text : '')).join('\n')
+              : '');
+          let conversationId = extractSubagentConversationId({}, outputText);
+          if (!conversationId && (session.geminiConvId || session.acpSessionId)) {
+            conversationId = this._findUnlinkedSubagentConversationId(session, part);
+          }
+          if (conversationId) {
+            const childSessionId = conversationId.startsWith('ses_agy_') ? conversationId : `ses_agy_${conversationId}`;
+            part.state = part.state || {};
+            part.state.metadata = {
+              ...(part.state.metadata || {}),
+              sessionID: childSessionId,
+            };
+            updated = true;
+          }
+        }
+      }
+      if (updated) {
+        this.saveToDisk();
+      }
+    }
     this._sanitizeSession(session);
     const queryObj = query && typeof query === 'object' ? (query as DynamicRecord) : {};
     let msgs: DynamicRecord[] = Array.isArray(session.messages) ? session.messages.slice() : [];
@@ -1533,11 +1579,30 @@ export class AcpSessionBridge extends EventEmitter {
     return { ok: true, id: entry.id, sessionID: sessionId };
   }
 
+  getPendingInbox(sessionId: string): DynamicRecord[] {
+    const queued = this.pendingTurns.get(sessionId);
+    if (!queued || queued.length === 0) return [];
+    return queued
+      .filter((entry) => Boolean(entry.userMsg))
+      .map((entry) => {
+        const msg = entry.userMsg as DynamicRecord;
+        const text = String(msg.text || entry.promptData?.text || entry.promptData?.prompt || '');
+        return {
+          id: msg.id,
+          sessionID: sessionId,
+          time: msg.time || { created: Date.now() },
+          type: 'user',
+          payload: { text },
+          delivery: 'queue',
+        };
+      });
+  }
+
   updateSession(
     sessionId: string,
     updates: DynamicRecord = {},
   ): boolean {
-    const session = this.sessions.get(sessionId);
+    const session = this.sessions.get(sessionId) || this.getSession(sessionId);
     if (!session) return false;
     if (updates.title !== undefined) session.title = updates.title;
     if (updates.metadata !== undefined) session.metadata = updates.metadata;
@@ -1642,6 +1707,8 @@ export class AcpSessionBridge extends EventEmitter {
     if (!text.trim()) return null;
 
     const now = Date.now();
+    session.time = session.time || {};
+    session.time.viewed = now;
     const userMsgId = promptData.id || `msg_${now.toString(36)}_u`;
     const userMsg: DynamicRecord = {
       id: userMsgId,
@@ -1653,6 +1720,8 @@ export class AcpSessionBridge extends EventEmitter {
       content: [{ id: `${userMsgId}:text:0`, sessionID: sessionId, messageID: userMsgId, type: 'text', text }],
     };
 
+    const isQueued = this.activeTurns.has(sessionId);
+
     this.emitEvent({
       type: 'session.inbox.enqueued',
       data: {
@@ -1660,21 +1729,22 @@ export class AcpSessionBridge extends EventEmitter {
         inboxID: userMsgId,
         item: {
           type: 'user',
+          delivery: isQueued ? 'queue' : 'express',
           payload: { text },
         },
       },
       created: now,
     }, directory);
 
-    if (this.activeTurns.has(sessionId)) {
+    if (isQueued) {
       const queue = this.pendingTurns.get(sessionId) ?? [];
       queue.push({ promptData, userMsg, directory });
       this.pendingTurns.set(sessionId, queue);
-      return userMsg;
+      return { ...userMsg, delivery: 'queue' };
     }
 
     this._deliverAndExecuteTurn(sessionId, session, userMsg, promptData, directory);
-    return userMsg;
+    return { ...userMsg, delivery: 'express' };
   }
 
   _deliverAndExecuteTurn(
@@ -2067,6 +2137,9 @@ export class AcpSessionBridge extends EventEmitter {
 
             if (childSessionId && !this.sessions.has(childSessionId)) {
               const childNow = Date.now();
+              const rawConvId = childSessionId.startsWith('ses_agy_')
+                ? childSessionId.slice('ses_agy_'.length)
+                : undefined;
               const childSession: DynamicRecord = {
                 id: childSessionId,
                 parentID: sessionId,
@@ -2075,6 +2148,7 @@ export class AcpSessionBridge extends EventEmitter {
                 location: { directory },
                 agent: toolPart.state.input?.subagent_type || 'antigravity',
                 time: { created: childNow, updated: childNow },
+                ...(rawConvId ? { geminiConvId: rawConvId, isHistoricalGemini: true } : {}),
                 messages: [],
               };
               this.sessions.set(childSessionId, childSession);

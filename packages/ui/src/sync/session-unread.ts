@@ -179,7 +179,7 @@ export const markSessionsUnreadSeen = (sessionIds: Iterable<string>, options: Ma
     if (recordsView) {
       pendingViews.set(sessionId, idle)
       if (options.explicit) visitBaselines.delete(sessionId)
-      else if (!visitBaselines.has(sessionId)) visitBaselines.set(sessionId, session.time.viewed)
+      else if (!visitBaselines.has(sessionId) && session.time.viewed !== undefined) visitBaselines.set(sessionId, session.time.viewed)
       views.push({ session, idle })
       seen.push({ ...session, time: { ...session.time, viewed: idle } })
     }

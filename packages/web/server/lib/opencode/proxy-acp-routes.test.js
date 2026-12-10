@@ -358,4 +358,36 @@ describe('proxy ACP routes', () => {
       time: { viewed: 123456 },
     });
   });
+
+  it('returns queued items on GET /api/session/:sessionID/inbox and delivery=queue on POST /api/session/:sessionID/prompt', async () => {
+    const bridge = createMockBridge();
+    bridge.getPendingInbox = vi.fn(() => [
+      { id: 'msg_q_1', sessionID: 'ses_agy_existing', time: { created: 2000 }, type: 'user', payload: { text: 'Queued' }, delivery: 'queue' },
+    ]);
+    bridge.startTurn = vi.fn(async (_sessionID, promptData) => ({
+      id: promptData.id || 'msg_q_2',
+      time: { created: 3000 },
+      delivery: 'queue',
+    }));
+
+    const app = express();
+    registerOpenCodeProxy(app, {
+      ...createStubProxyDeps('http://127.0.0.1:1'),
+      acpSessionBridge: bridge,
+    });
+
+    const inboxRes = await request(app).get('/api/session/ses_agy_existing/inbox');
+    expect(inboxRes.status).toBe(200);
+    expect(inboxRes.body.data).toEqual([
+      { id: 'msg_q_1', sessionID: 'ses_agy_existing', time: { created: 2000 }, type: 'user', payload: { text: 'Queued' }, delivery: 'queue' },
+    ]);
+    expect(bridge.getPendingInbox).toHaveBeenCalledWith('ses_agy_existing');
+
+    const promptRes = await request(app)
+      .post('/api/session/ses_agy_existing/prompt')
+      .send({ text: 'Queued follow-up' });
+    expect(promptRes.status).toBe(200);
+    expect(promptRes.body.data.delivery).toBe('queue');
+    expect(promptRes.body.data.payload).toEqual({ text: 'Queued follow-up' });
+  });
 });

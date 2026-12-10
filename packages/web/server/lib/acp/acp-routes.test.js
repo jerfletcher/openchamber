@@ -32,10 +32,11 @@ describe('ACP Routes', () => {
     expect(res.body.sessionId).toBeDefined();
 
     const sessionId = res.body.sessionId;
+    const targetModel = res.body.availableModels?.[0]?.modelId || 'gemini-4-neon-medium';
 
     const modelRes = await request(app)
       .post(`/api/acp/sessions/${sessionId}/model`)
-      .send({ modelId: 'gemini-3.8-flash-medium' });
+      .send({ modelId: targetModel });
 
     expect(modelRes.status).toBe(200);
     expect(modelRes.body.success).toBe(true);

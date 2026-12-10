@@ -64,6 +64,17 @@ describe("readVisitBaseline", () => {
     useGlobalSessionsStore.getState().applySnapshot([session("a", { idle: 10, viewed: 5 })], [], "ready")
     expect(readVisitBaseline("a")).toBe(5)
   })
+
+  test("does not fall back to 0 after markSessionsUnreadSeen when viewed was undefined", () => {
+    const view = spyOn(opencodeClient, "viewSession").mockResolvedValue(undefined)
+    try {
+      useGlobalSessionsStore.getState().applySnapshot([session("a", { idle: 10 })], [], "ready")
+      markSessionsUnreadSeen(["a"])
+      expect(readVisitBaseline("a")).toBe(10)
+    } finally {
+      view.mockRestore()
+    }
+  })
 })
 
 describe("markSessionUnreadSeen", () => {

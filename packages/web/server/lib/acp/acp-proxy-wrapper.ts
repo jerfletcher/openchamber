@@ -24,7 +24,8 @@ export interface AcpSessionBridgeProxy {
   createSession: (opts: { id?: unknown; title?: unknown; directory?: string | undefined; agent?: string | undefined; model?: unknown }) => unknown;
   isAcpSession: (sessionID: string) => boolean;
   switchModel: (sessionID: string, model: unknown) => void;
-  startTurn: (sessionID: string, promptData: Record<string, unknown>) => Promise<{ id?: string; time?: unknown } | null>;
+  startTurn: (sessionID: string, promptData: Record<string, unknown>) => Promise<{ id?: string; time?: unknown; delivery?: string } | null>;
+  getPendingInbox?: (sessionID: string) => unknown[];
   addSyntheticContext?: (sessionID: string, data: Record<string, unknown>) => unknown;
   isAcpProvider?: (providerID: unknown) => boolean;
   getAgentConfig: (providerID: unknown) => { id?: string } | null;
@@ -223,7 +224,7 @@ export const registerAcpProxyRoutes = (ctx: AcpProxyRouteContext): void => {
         payload: {
           text: promptData.text || '',
         },
-        delivery: 'express',
+        delivery: userMsg?.delivery === 'queue' ? 'queue' : 'express',
       };
       return res.json({ data: userInbox });
     } catch (err) {
@@ -352,7 +353,10 @@ export const registerAcpProxyRoutes = (ctx: AcpProxyRouteContext): void => {
   app.get('/api/session/:sessionID/inbox', (req, res, next) => {
     const sessionID = sessionIdFromRequest(req);
     if (acpSessionBridge && acpSessionBridge.isAcpSession(sessionID)) {
-      return res.json({ data: [] });
+      const data = typeof acpSessionBridge.getPendingInbox === 'function'
+        ? acpSessionBridge.getPendingInbox(sessionID)
+        : [];
+      return res.json({ data });
     }
     next();
   });

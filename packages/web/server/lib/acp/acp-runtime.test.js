@@ -31,7 +31,8 @@ describe('AcpRuntime', () => {
     expect(session.availableModels.length).toBeGreaterThan(0);
 
     // Verify model switching
-    const setModelRes = await runtime.setModel(session.sessionId, 'gemini-3.8-flash-medium');
+    const targetModel = session.availableModels[0]?.modelId || 'gemini-4-neon-medium';
+    const setModelRes = await runtime.setModel(session.sessionId, targetModel);
     expect(setModelRes.success).toBe(true);
 
     runtime.closeSession(session.sessionId);
