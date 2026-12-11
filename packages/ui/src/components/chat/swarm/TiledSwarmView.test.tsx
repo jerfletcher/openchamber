@@ -14,6 +14,8 @@ import type { Session } from '@/lib/opencode/model';
 let currentSessionId: string | null = 'lead';
 let liveSessions: Session[] = [];
 let sessionStatuses: Record<string, { type: string }> = {};
+let storeStatusById = new Map<string, unknown>();
+let storeObservedById = new Map<string, unknown>();
 type CapturedProps = {
   sessionIds: readonly string[];
   layout: string;
@@ -102,7 +104,7 @@ await mockPartial('@/sync/sync-context', () => import('@/sync/sync-context'), {
 });
 await mockPartial('@/sync/global-session-status', () => import('@/sync/global-session-status'), {
   useGlobalSessionStatusStore: (selector: (state: { statusById: Map<string, unknown>; observedById: Map<string, unknown> }) => unknown) => (
-    selector({ statusById: new Map(), observedById: new Map() })
+    selector({ statusById: storeStatusById, observedById: storeObservedById })
   ),
 });
 await mockPartial('@/lib/workflows/store', () => import('@/lib/workflows/store'), { useSessionWorkflowRuns: () => [] });
@@ -140,6 +142,10 @@ const session = (id: string, parentID?: string, workflowAgent = false): Session 
   time: { created: 0, updated: 0 },
   ...(workflowAgent ? { metadata: { openchamber: { kind: 'workflow-agent' } } } : {}),
 }) as Session;
+
+const withKind = (id: string, parentID: string | undefined, openchamber: Record<string, unknown>): Session => (
+  { ...session(id, parentID), metadata: { openchamber } } as Session
+);
 
 const renderPreset = (): CapturedProps => {
   captured = null;
@@ -306,5 +312,43 @@ describe('TiledSwarmView preset', () => {
     captured = null;
     renderToStaticMarkup(<TiledSwarmView />);
     expect(captured).not.toBeNull();
+  });
+
+  test('native subagent children (explore/operator/scout) auto-pop when busy', () => {
+    uiState.tiledSwarmLayout = 'auto';
+    currentSessionId = 'lead';
+    liveSessions = [session('lead'), session('explore', 'lead'), session('operator', 'lead'), session('scout', 'lead')];
+    sessionStatuses = { explore: { type: 'busy' }, operator: { type: 'busy' }, scout: { type: 'busy' } };
+    const props = renderPreset();
+    sessionStatuses = {};
+    uiState.tiledSwarmLayout = 'grid-4';
+    expect(props.sessionIds).toEqual(['lead', 'explore', 'operator', 'scout']);
+    expect(props.activeCount).toBe(3);
+    expect(props.single).toBe(false);
+  });
+
+  test('listed-only children observed busy in the global store auto-pop', () => {
+    uiState.tiledSwarmLayout = 'auto';
+    currentSessionId = 'lead';
+    // useSessionsWithListedChildren appends listed children not yet live.
+    liveSessions = [session('lead'), session('listed-a', 'lead'), session('listed-b', 'lead')];
+    sessionStatuses = {};
+    storeStatusById = new Map([['listed-a', {}], ['listed-b', {}]]);
+    const props = renderPreset();
+    storeStatusById = new Map();
+    uiState.tiledSwarmLayout = 'grid-4';
+    expect(props.sessionIds).toEqual(['lead', 'listed-a', 'listed-b']);
+    expect(props.activeCount).toBe(2);
+    expect(props.single).toBe(false);
+  });
+
+  test('operator-child sessions are tiled, workflow-agent sessions are not', () => {
+    currentSessionId = 'lead';
+    liveSessions = [
+      session('lead'),
+      withKind('op-child', 'lead', { kind: 'operator-child', parentID: 'lead' }),
+      withKind('wf-agent', 'lead', { kind: 'workflow-agent', parentID: 'lead' }),
+    ];
+    expect(renderPreset().sessionIds).toEqual(['lead', 'op-child']);
   });
 });
