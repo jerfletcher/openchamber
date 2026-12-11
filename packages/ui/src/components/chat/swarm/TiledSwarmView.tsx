@@ -531,20 +531,16 @@ export const TiledSwarmView: React.FC<{ active?: boolean }> = ({ active = true }
         </div>
       </div>
 
-      {collapsedToSingle ? (
-        // Adaptive collapse: one active agent gets the full-width window
-        // instead of a deck with idle telemetry slots.
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <SwarmPrimaryPane active={active} />
-        </div>
-      ) : (
+      {/* One stable tree: collapsing to a single window only changes the deck's
+          props, so the lead pane (and its in-progress chat input) never remounts. */}
         <TiledSessionsView
           sessionIds={sessionIds}
           layout={tiledLayout}
           activeCount={activeCount}
+          single={collapsedToSingle}
           // The lead pane is a grid cell too: the old deck drew the primary
           // panel plus `maxSlots` secondary panes (4 cells in 2x2).
-          maxSlots={maxSlots + 1}
+          maxSlots={collapsedToSingle ? 1 : maxSlots + 1}
           renderPane={({ index, sessionId }) => {
             if (index === 0) return <SwarmPrimaryPane active={active} />;
             if (sessionId === SWARM_PLAN_PIN_ID) {
@@ -592,7 +588,6 @@ export const TiledSwarmView: React.FC<{ active?: boolean }> = ({ active = true }
               />
             ))}
         />
-      )}
     </div>
   );
 };

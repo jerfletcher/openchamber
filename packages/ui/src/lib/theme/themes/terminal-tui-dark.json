@@ -40,8 +40,8 @@
       "focus": "#7dcfff",
       "focusRing": "#7dcfff66",
       "cursor": "#d4d7dc",
-      "hover": "#ffffff0a",
-      "active": "#ffffff12"
+      "hover": "#1b2028",
+      "active": "#232933"
     },
     "status": {
       "success": "#6bd586",

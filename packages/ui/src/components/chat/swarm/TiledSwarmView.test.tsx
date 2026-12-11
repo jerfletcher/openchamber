@@ -19,6 +19,7 @@ type CapturedProps = {
   layout: string;
   maxSlots: number;
   activeCount?: number;
+  single?: boolean;
   renderPane?: (args: { index: number; sessionId: string }) => React.ReactElement;
 };
 const setCurrentSessionSpy = mock((..._args: unknown[]) => undefined);
@@ -148,6 +149,26 @@ const renderPreset = (): CapturedProps => {
 };
 
 describe('TiledSwarmView preset', () => {
+  test('collapsed and expanded states use the same deck with the lead at index 0 (no remount)', () => {
+    currentSessionId = 'lead';
+    liveSessions = [session('lead'), session('a', 'lead'), session('b', 'lead')];
+    uiState.tiledSwarmLayout = 'auto';
+    const collapsed = renderPreset();
+    expect(collapsed.single).toBe(true);
+    expect(collapsed.maxSlots).toBe(1);
+    expect(collapsed.sessionIds[0]).toBe('lead');
+    sessionStatuses = { a: { type: 'busy' }, b: { type: 'busy' } };
+    const expanded = renderPreset();
+    sessionStatuses = {};
+    uiState.tiledSwarmLayout = 'grid-4';
+    expect(expanded.single).toBe(false);
+    expect(expanded.sessionIds[0]).toBe('lead');
+    // Same lead element type + key position in both: React keeps it mounted.
+    const a = collapsed.renderPane?.({ index: 0, sessionId: 'lead' });
+    const b = expanded.renderPane?.({ index: 0, sessionId: 'lead' });
+    expect(a?.type).toBe(b?.type);
+  });
+
   test('passes the lead plus its non-workflow children to the generic deck', () => {
     currentSessionId = 'lead';
     liveSessions = [
@@ -236,11 +257,10 @@ describe('TiledSwarmView preset', () => {
     currentSessionId = 'lead';
     liveSessions = [session('lead')];
     sessionStatuses = {};
-    captured = null;
-    const markup = renderToStaticMarkup(<TiledSwarmView />);
-    // The deck is not drawn; the collapsed single window shows the lead pane.
-    expect(captured).toBeNull();
-    expect(markup).toContain('Primary Agent (Lead)');
+    const props = renderPreset();
+    // Same deck, single full-bleed pane.
+    expect(props.single).toBe(true);
+    expect(renderToStaticMarkup(props.renderPane?.({ index: 0, sessionId: 'lead' }) ?? null)).toContain('Primary Agent (Lead)');
     uiState.tiledSwarmLayout = 'grid-4';
   });
 
@@ -260,9 +280,7 @@ describe('TiledSwarmView preset', () => {
     currentSessionId = 'lead';
     liveSessions = [session('lead'), session('a', 'lead'), session('b', 'lead')];
     sessionStatuses = { a: { type: 'busy' } };
-    captured = null;
-    renderToStaticMarkup(<TiledSwarmView />);
-    expect(captured).toBeNull();
+    expect(renderPreset().single).toBe(true);
     sessionStatuses = {};
     uiState.tiledSwarmLayout = 'grid-4';
   });

@@ -31,6 +31,8 @@ export interface TiledSessionsViewProps {
   maxSlots: number;
   /** Activity count `auto` resolves against. Defaults to the id count. */
   activeCount?: number;
+  /** Render one full-bleed pane (same tree, so panes never remount on collapse/expand). */
+  single?: boolean;
   /** Directory for a session; the default pane falls back to `null`. */
   directoryForSession?: (sessionId: string) => string | null;
   /** Render a pane for an occupied cell instead of the default chat pane. */
@@ -67,6 +69,7 @@ export const TiledSessionsView: React.FC<TiledSessionsViewProps> = ({
   layout,
   maxSlots,
   activeCount,
+  single = false,
   directoryForSession,
   renderPane,
   renderEmptySlot,
@@ -77,7 +80,10 @@ export const TiledSessionsView: React.FC<TiledSessionsViewProps> = ({
   if (visibleIds.length === 0 && !renderEmptySlot) return null;
   if (slotCount === 0) return null;
 
-  const { gridClassName, effectiveLayout } = resolveTiledLayout(layout, activeCount ?? sessionIds.length);
+  const resolved = resolveTiledLayout(layout, activeCount ?? sessionIds.length);
+  const effectiveLayout = resolved.effectiveLayout;
+  // Single: full-bleed one-column grid, same wrapper so panes keep their tree position.
+  const gridClassName = single ? 'grid min-h-0 flex-1 w-full grid-cols-1 grid-rows-[minmax(0,1fr)]' : resolved.gridClassName;
 
   return (
     <div className={gridClassName} data-tiled-sessions="true" data-tiled-layout={effectiveLayout}>

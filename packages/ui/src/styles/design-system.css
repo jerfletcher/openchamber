@@ -1302,6 +1302,9 @@ html[data-glass-redraw-guard] body::before {
   --oc-elevation-floating: 0 0 0 1px var(--border) !important;
   --oc-glass-blur: 0px !important;
 }
+:root[data-theme-id="terminal-tui-dark"] .oc-tile-hover:hover {
+  background-color: var(--surface-elevated);
+}
 :root[data-theme-id="terminal-tui-dark"] code:not(pre code) {
   border: 1px solid #26303d;
   padding: 1px 5px;
