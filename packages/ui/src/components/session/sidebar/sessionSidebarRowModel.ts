@@ -611,6 +611,7 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
           scopeDirectory: primaryScope.directory,
           ownerKey,
           nodes: acpNodes,
+          remote: [],
         });
       }
     }

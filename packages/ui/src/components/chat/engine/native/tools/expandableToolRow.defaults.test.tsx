@@ -22,7 +22,7 @@ test('respects default tool expansion settings and user collapse overrides', asy
     const root = createRoot(host);
     await act(async () => {
         root.render(
-            <ParityProviders>
+            <ParityProviders sessionId="ses_1" directory="/repo">
                 <Probe />
             </ParityProviders>,
         );
@@ -50,7 +50,6 @@ test('respects default tool expansion settings and user collapse overrides', asy
                 status: 'completed',
                 input: { path: 'src/default-open.ts' },
                 output: 'ok',
-                title: 'Edit',
                 metadata: {},
                 time: { start: 1, end: 2 },
             },

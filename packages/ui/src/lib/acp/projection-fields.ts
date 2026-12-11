@@ -1,4 +1,4 @@
-import type { AssistantMessage } from '@/lib/opencode/types';
+import type { AssistantMessage } from '@/lib/opencode/model';
 
 /** ACP-specific defaults/fields for projected assistant messages (ACP messages may lack model/agent). */
 export function acpAssistantFields(info: {

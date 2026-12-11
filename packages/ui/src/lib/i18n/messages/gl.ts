@@ -4203,4 +4203,9 @@ export const dict: LocaleDictionary = {
   "chat.promptHistorySearch.attachmentsPlural": "{count} ficheiros anexos",
   "chat.promptHistorySearch.hint": "↑ ↓ para explorar · Enter para cargar · Esc para pechar",
   "helpDialog.item.searchPromptHistory": "Buscar no historial de prompts (entrada do chat)",
+  "chat.acpPermission.dismiss": "Descartar",
+  "chat.acpPermission.rejectAlways": "Rexeitar sempre",
+  "chat.acpPermission.unknownTool": "Ferramenta descoñecida",
+  "chat.acpPermission.replyFailed": "Non se puido responder á solicitude de permiso",
+  "terminalView.actions.pastePrompt": "Pegar texto no terminal:",
 };

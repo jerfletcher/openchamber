@@ -4202,4 +4202,9 @@ export const dict = {
   'chat.promptHistorySearch.attachmentsPlural': "{count} allegati",
   'chat.promptHistorySearch.hint': "↑ ↓ per scorrere · Invio per caricare · Esc per chiudere",
   'helpDialog.item.searchPromptHistory': "Cerca nella cronologia dei prompt (input della chat)",
+  'chat.acpPermission.dismiss': "Ignora",
+  'chat.acpPermission.rejectAlways': "Rifiuta sempre",
+  'chat.acpPermission.unknownTool': "Strumento sconosciuto",
+  'chat.acpPermission.replyFailed': "Impossibile rispondere alla richiesta di autorizzazione",
+  'terminalView.actions.pastePrompt': "Incolla il testo nel terminale:",
 };

@@ -16,7 +16,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 interface ProviderLike {
     id: string;
     name?: string;
-    models: Array<{ id: string; name?: string; variants?: Record<string, unknown> }>;
+    models: Array<{ id: string; name?: string; variants?: unknown }>;
 }
 
 interface Params<P extends ProviderLike> {
