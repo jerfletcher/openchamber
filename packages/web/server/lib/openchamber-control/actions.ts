@@ -1,15 +1,16 @@
 export const OPENCHAMBER_CONTROL_ACTION_DEFINITIONS = Object.freeze([
-  { action: 'projects.list', title: 'List session destinations', description: 'Projects and Chats; use an id as projectId for session.create. No parameters' },
-  { action: 'models.list', title: 'Show model preferences', description: 'Default, favorite and recent models; no parameters' },
-  { action: 'models.search', title: 'Search models', description: 'The model catalog, favorites and recent models first; optional query, provider, all, limit, offset' },
-  { action: 'session.list', title: 'List sessions', description: 'Newest top-level sessions here; each has inWork (in the sidebar\'s In work) and doneSuggested (its last turn looks finished), and lead: true on a lead. Filters inWork, busy (running now), leads, mine (sessions you created with ownWork, with their status), query (title words); inWork, busy, leads and mine span every project unless scoped and return all matches. Optional limit, all, children, withStatus (status as in session.status)' },
+  { action: 'projects.list', title: 'List session destinations', description: 'Projects and Chats on the target machine, by default the one running this agent' },
+  { action: 'models.list', title: 'Show model preferences', description: 'Default, favorite and recent models on the target machine, by default the one running this agent' },
+  { action: 'models.search', title: 'Search models', description: 'The model catalog, favorites and recent models first; optional query, provider, all, limit, offset. target { kind: "node", node } reads that machine\'s catalog; with it, directory takes a folder key from machines.list for that folder\'s catalog, and without one the machine\'s default catalog answers' },
+  { action: 'machines.list', title: 'List other machines', description: 'The other machines this OpenChamber reaches and this computer: name, reach, free agent slots, inclusion in auto machine selection, and whether it has this project (its folders as directory keys). One with refusesAgents takes no work from you. No parameters' },
+  { action: 'session.list', title: 'List sessions', description: 'Newest top-level sessions on this agent\'s machine or the explicit target. mine:true lists the children you created with ownWork across every machine unless target is explicit. Each row has inWork and doneSuggested; leads have lead:true. Filters: inWork, busy, leads, mine, query (title words); inWork, busy, leads and mine span every project unless scoped. Optional limit, all, children, withStatus' },
   { action: 'session.archive', title: 'Archive a session', description: "Archive sessionId, a session you created with ownWork. If you send it work again, it returns from the archive and resumes reporting to you" },
   { action: 'session.markDone', title: 'Mark a session done', description: 'Take sessionId (default: this session) out of In work, as the Done button does. Only on the user\'s word; a later message puts it back' },
   { action: 'session.track', title: 'Put a session in work', description: 'Put sessionId back in In work, as the Track button does, such as to undo a markDone' },
-  { action: 'session.create', title: 'Create a session', description: 'In this directory by default; projectId from projects.list selects a project or openchamber:chats for a new Chat. Use the returned directory for later session actions. Prompt optional' },
-  { action: 'session.send', title: 'Send a prompt', description: 'New prompt to sessionId' },
+  { action: 'session.create', title: 'Create a session', description: 'In this directory by default; projectId from projects.list selects a project or openchamber:chats for a new Chat. Use the returned directory for later session actions. Prompt optional. target runs it on another machine with the same project: { kind: "node", node: "<name from machines.list>" }, or { kind: "auto" } for the machine with the most free slots, this computer included; the answer names the machine and its workDirectory there. Name files relative to the project in the prompt; the session works in its own checkout. Set up a missing project from the project menu → Use on a machine…' },
+  { action: 'session.send', title: 'Send a prompt', description: 'New prompt to sessionId. When the result has waitingOn, the prompt waits until the user answers that in the session' },
   { action: 'session.fork', title: 'Fork a session', description: 'Fork sessionId at messageId; prompt optional' },
-  { action: 'session.status', title: 'Check session status', description: 'Status of sessionId: busy, idle, or waiting when it cannot go on until the user answers it. An unknown id is an error' },
+  { action: 'session.status', title: 'Check session status', description: 'Status of sessionId: busy, idle, or waiting when it cannot go on until the user answers it, with waitingOn listing each page, form or permission it waits on. An unknown id is an error' },
   { action: 'session.messages', title: 'Read session messages', description: 'Text messages and sessionStatus of sessionId' },
   { action: 'session.moveToWorktree', title: 'Move a session into a new worktree', description: 'Move sessionId (default: this session) and its carry files into a new worktree, made the way the New worktree dialog makes one; requires worktree. Nothing moves when carry cannot be applied; directory is ignored' },
   { action: 'session.link', title: 'Link a change or issue to a session', description: 'Add link to sessionId (default: this session); the same link again updates its title' },
@@ -260,7 +261,7 @@ export const OPENCHAMBER_WORKFLOW_ANSWER_ACTIONS = Object.freeze(
 export const REPORT_TOOL = 'openchamber_report';
 
 export const OPENCHAMBER_REPORT_ACTION_DEFINITIONS = Object.freeze([
-  { action: 'report.send', title: 'Report status', description: 'Only for a session another agent runs: where this session stands as its turn ends. state with summary; waiting also takes waitingFor and minutes, needs-decision takes question. Checked on the spot; a mismatch says what to fix' },
+  { action: 'report.send', title: 'Report status', description: 'Only for a session another agent runs: where this session stands as its turn ends. state with summary; waiting also takes waitingFor and minutes, and waitingOn with the ids of what will wake it, needs-decision takes question. Checked on the spot; a mismatch says what to fix' },
 ]);
 
 export const OPENCHAMBER_REPORT_ACTIONS = Object.freeze(

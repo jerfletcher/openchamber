@@ -26,7 +26,7 @@ interface WorkflowApprovalSettings {
   agentWorkflowAutoApproveLeads?: unknown;
 }
 
-interface SessionLeadServerOptions extends Pick<SessionLeadRuntimeOptions, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders' | 'isSessionWarm' | 'quiet' | 'listLeads'> {
+interface SessionLeadServerOptions extends Pick<SessionLeadRuntimeOptions, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders' | 'isSessionWarm' | 'quiet' | 'listLeads' | 'readArchiveOverlay' | 'runInArchiveQueue'> {
   dataDir: string;
   readSessionMetadata: (sessionId: string, options: { directory: string }) => Promise<SessionMetadata | null | undefined>;
   updateMetadata: LeadActionDependencies['updateMetadata'];
@@ -34,6 +34,7 @@ interface SessionLeadServerOptions extends Pick<SessionLeadRuntimeOptions, 'buil
   syncBriefEntry: (sessionId: string, directory: string, brief: string) => Promise<boolean>;
   executeControl: ReturnType<typeof createOpenChamberControlService>['execute'];
   readWorkflowSettings: () => Promise<WorkflowApprovalSettings | null>;
+  readInstanceSettings: () => Promise<{ leadsAutoCompact?: unknown }>;
   createError: LeadActionDependencies['createError'];
   registerResult: Parameters<typeof LeadHandoverFactory>[0]['registerResult'];
 }
@@ -46,7 +47,10 @@ export const createSessionLeadServer = ({
   syncBriefEntry,
   executeControl,
   listLeads,
+  readArchiveOverlay,
+  runInArchiveQueue,
   readWorkflowSettings,
+  readInstanceSettings,
   createError,
   buildOpenCodeUrl,
   getOpenCodeAuthHeaders,
@@ -65,10 +69,13 @@ export const createSessionLeadServer = ({
     buildOpenCodeUrl,
     getOpenCodeAuthHeaders,
     readModel: (sessionId, directory) => readSessionModel({ fetchImpl: fetch, buildOpenCodeUrl, getOpenCodeAuthHeaders }, sessionId, directory),
+    readSettings: readInstanceSettings,
     isSessionWarm,
     quiet,
     listChildren: async (sessionId) => childrenSchema.parse(await executeControl('session.list', { mine: true }, undefined, { contextSessionId: sessionId })).sessions,
     listLeads,
+    readArchiveOverlay,
+    runInArchiveQueue,
     clearInherited: async (sessionId, parentId, directory) => {
       const parent = await readSessionMetadata(parentId, { directory });
       const [cleared] = await Promise.all([
@@ -127,7 +134,7 @@ export const createSessionLeadServer = ({
         console.warn('[session-lead] brief entry refresh failed:', error.message);
         return false;
       });
-      const summary = await runtime.sleepSummary(sessionID).catch(() => null);
+      const summary = await resolveSessionDirectory(sessionID).then((directory) => runtime.sleepSummary(sessionID, directory ?? '')).catch(() => null);
       return res.json({ summary: refreshed ? summary : null });
     });
   };

@@ -3,7 +3,6 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Radio } from '@/components/ui/radio';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { dropdownTriggerVariants } from '@/components/ui/dropdown-trigger';
 import { useI18n } from '@/lib/i18n';
 import { isNewSetting } from '@/lib/settings/newSettings';
 import { isSettingsAnchorAvailable, type SettingsSearchAvailabilityContext } from '@/lib/settings/search';
@@ -21,12 +20,6 @@ export const SETTINGS_NUMBER_INPUT_CLASS = 'typography-ui-label w-[calc(5.75rem+
 
 export const SETTINGS_ICON_BUTTON_CLASS =
   'h-8 w-8 px-0 text-muted-foreground hover:text-foreground';
-
-// oxlint-disable-next-line react/only-export-components
-export const SETTINGS_CUSTOM_TRIGGER_CLASS = cn(
-  dropdownTriggerVariants(),
-  SETTINGS_TRIGGER_WIDTH_CLASS,
-);
 
 export const SETTINGS_CONTROL_CLUSTER_CLASS = 'w-full max-w-[24rem]';
 
@@ -115,7 +108,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             {title != null ? (
-              <div className={cn('flex items-center gap-2', headerAction != null && 'min-h-7')}>
+              <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere *:max-w-full', headerAction != null && 'min-h-7')}>
                 {typeof title === 'string' || typeof title === 'number' ? (
                   <h2 className={SETTINGS_SECTION_TITLE_CLASS}>{title}</h2>
                 ) : (
@@ -378,6 +371,7 @@ export const SettingsCheckboxRow: React.FC<SettingsCheckboxRowProps> = ({
       aria-disabled={disabled || undefined}
       onClick={toggle}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key === ' ' || event.key === 'Enter') {
           event.preventDefault();
           toggle();

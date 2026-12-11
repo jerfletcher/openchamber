@@ -3,6 +3,7 @@ import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { OpenCode } from '@opencode/client';
+import { useConnectionRecoveryStore } from '@/components/connection/connectionRecovery';
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (request) => {
@@ -19,6 +20,7 @@ Object.assign(globalThis, { window: browser, document: browser.document, navigat
   Element: browser.Element, Node: browser.Node, Text: browser.Text, SVGElement: browser.SVGElement, Event: browser.Event,
   customElements: browser.customElements, MutationObserver: browser.MutationObserver, DOMParser: browser.DOMParser, CustomEvent: browser.CustomEvent,
   ResizeObserver: browser.ResizeObserver, IntersectionObserver: browser.IntersectionObserver,
+  KeyboardEvent: browser.KeyboardEvent,
   requestAnimationFrame: browser.requestAnimationFrame, cancelAnimationFrame: browser.cancelAnimationFrame });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 const { UiBlock } = await import('./UiBlock');
@@ -61,13 +63,13 @@ afterAll(async () => {
 const themeSystem = { currentTheme: getDefaultTheme(false) } as React.ContextType<typeof ThemeSystemContext>;
 // A key per draw: a reused instance would keep the previous block's sent state.
 let drawn = 0;
-const render = (source: string, blockHost: React.ComponentProps<typeof UiBlock>['host']) => {
+const render = (source: string, blockHost: React.ComponentProps<typeof UiBlock>['host'], outlineNoteAnswer = false) => {
   const key = ++drawn;
   return act(() => root.render(
     <I18nProvider>
       <ThemeSystemContext.Provider value={themeSystem}>
         <SyncRuntimeContext.Provider value={runtime}>
-          <UiBlock key={key} source={source} complete host={blockHost} />
+          <UiBlock key={key} source={source} complete host={blockHost} outlineNoteAnswer={outlineNoteAnswer} />
         </SyncRuntimeContext.Provider>
       </ThemeSystemContext.Provider>
     </I18nProvider>,
@@ -84,6 +86,26 @@ const press = async (label: string) => {
   const button = [...host.querySelectorAll('button')].find((candidate) => candidate.textContent === label);
   if (!button) throw new Error(`Expected a ${label} button, got ${buttons().join(', ')}`);
   await act(async () => button.click());
+};
+const noteField = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]');
+const openNote = async () => {
+  const toggle = [...host.querySelectorAll('button')].find((button) => (
+    button.textContent === 'Add a note' || button.getAttribute('aria-label') === 'Add a note'
+  ));
+  if (!toggle) throw new Error(`Expected an Add a note control, got ${buttons().join(', ')}`);
+  await act(async () => toggle.click());
+};
+const typeNote = async (text: string) => {
+  const field = noteField();
+  if (!field) throw new Error('Expected a note field');
+  // SAFETY: React keeps a textarea's props under this key, onChange among them.
+  const handlers = Object.entries(field).find(([key]) => key.startsWith('__reactProps'))?.[1] as { onChange: (event: { target: { value: string } }) => void };
+  await act(async () => handlers.onChange({ target: { value: text } }));
+};
+const noteKey = async (init: KeyboardEventInit) => {
+  const field = noteField();
+  if (!field) throw new Error('Expected a note field');
+  await act(async () => field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
 };
 
 test('keeps paths literal and double tildes as strikethrough in chat blocks and image exports', async () => {
@@ -124,10 +146,113 @@ test('a waiting form without buttons gets one that sends its fields', async () =
   expect(answers[0].data.button).toBe('Send');
 });
 
+describe('a form the agent prefilled', () => {
+  const form = [
+    'root = Stack([scope, checks, why])',
+    'scope = Choice("scope", ["API", "Links"], "Scope", false, "Links")',
+    'checks = Choice("checks", ["Lint", "Types", "Tests"], "Checks", true, ["Types", "Docs", "Tests"])',
+    'why = Input("why", "Why", "", true, "Flaky on CI")',
+  ].join('\n');
+  // A single Choice is a toggle button (aria-pressed), a multiple one a checkbox.
+  const checked = (label: string) => {
+    const control = host.querySelector(`[aria-label="${label}"]`);
+    return control?.getAttribute('aria-checked') ?? control?.getAttribute('aria-pressed');
+  };
+  const reason = () => host.querySelector<HTMLTextAreaElement>('textarea:not([aria-label])')?.value;
+
+  test('starts with those values and sends them untouched as if the user had picked them', async () => {
+    const answers: Answer[] = [];
+    await draw(form, async (answer) => { answers.push(answer); });
+    expect(['API', 'Links', 'Lint', 'Types', 'Tests'].map(checked)).toEqual(['false', 'true', 'false', 'true', 'true']);
+    expect(reason()).toBe('Flaky on CI');
+    await press('Send');
+    expect(answers[0].data).toEqual({ button: 'Send', values: { scope: 'Links', checks: ['Types', 'Tests'], why: 'Flaky on CI' } });
+    expect(answers[0].summary).toBe('Scope: Links\nChecks: Types, Tests\nWhy: Flaky on CI');
+  });
+
+  test('sends what the user changed instead', async () => {
+    const answers: Answer[] = [];
+    await draw(form, async (answer) => { answers.push(answer); });
+    await act(async () => option('API')?.click());
+    await act(async () => option('Tests')?.click());
+    await press('Send');
+    expect(answers[0].data.values).toEqual({ scope: 'API', checks: ['Types'], why: 'Flaky on CI' });
+  });
+
+  test('a second press clears a single choice, prefilled or picked, and its note alone answers it', async () => {
+    const answers: Answer[] = [];
+    await draw(form, async (answer) => { answers.push(answer); });
+    const links = host.querySelector<HTMLElement>('[aria-label="Links"]');
+    expect(links?.getAttribute('role')).toBeNull();
+    await act(async () => links?.click());
+    expect(['API', 'Links'].map(checked)).toEqual(['false', 'false']);
+    // Keyboard: Space picks, a second Space clears.
+    const api = host.querySelector<HTMLElement>('[aria-label="API"]');
+    await act(async () => api?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })));
+    expect(checked('API')).toBe('true');
+    await act(async () => option('API')?.click());
+    expect(checked('API')).toBe('false');
+    const toggle = host.querySelector<HTMLElement>('[aria-label="Add a note to Scope"]');
+    await act(async () => toggle?.click());
+    const scopeNote = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note on Scope"]');
+    // SAFETY: React keeps a textarea's props under this key, onChange among them.
+    const handlers = Object.entries(scopeNote ?? {}).find(([key]) => key.startsWith('__reactProps'))?.[1] as { onChange: (event: { target: { value: string } }) => void };
+    await act(async () => handlers.onChange({ target: { value: 'whatever is smaller' } }));
+    await press('Send');
+    expect(answers[0].data).toEqual({
+      button: 'Send',
+      values: { checks: ['Types', 'Tests'], why: 'Flaky on CI' },
+      notes: { scope: 'whatever is smaller' },
+    });
+  });
+
+  test('shows the recorded answer after a reload, not the prefill', async () => {
+    await render(form, { kind: 'page', submit: null, answered: { button: 'Send', values: { scope: 'API' } } });
+    expect(['API', 'Links', 'Types', 'Tests'].map(checked)).toEqual(['true', 'false', 'false', 'false']);
+    expect(reason()).toBe('');
+  });
+});
+
 test('a form with its own button gets no second one', async () => {
   await draw('root = Stack([scope, go])\nscope = Choice("scope", ["API"])\ngo = Button("Go")', async () => {});
   expect(buttons()).toContain('Go');
   expect(buttons()).not.toContain('Send');
+});
+
+test('Ctrl+Enter sends a waiting form from its note, while Enter alone does not', async () => {
+  const answers: Answer[] = [];
+  await draw('root = Stack([scope])\nscope = Choice("scope", ["API"])', async (answer) => { answers.push(answer); });
+  await openNote();
+  await typeNote('keep it small');
+  await noteKey({ key: 'Enter' });
+  expect(answers).toHaveLength(0);
+  // A key that confirms IME composition is not a send.
+  await noteKey({ key: 'Enter', ctrlKey: true, isComposing: true });
+  expect(answers).toHaveLength(0);
+  await noteKey({ key: 'Enter', ctrlKey: true });
+  expect(answers).toHaveLength(1);
+  expect(answers[0].data).toEqual({ button: 'Send', values: {}, note: 'keep it small' });
+});
+
+test('Ctrl+Enter in a note does nothing when the form has its own button', async () => {
+  const answers: Answer[] = [];
+  await draw('root = Stack([scope, go])\nscope = Choice("scope", ["API"])\ngo = Button("Go")', async (answer) => { answers.push(answer); });
+  await openNote();
+  await typeNote('only if it stays small');
+  await noteKey({ key: 'Enter', metaKey: true });
+  expect(answers).toHaveLength(0);
+});
+
+test('Ctrl+Enter in a card note does not answer a card with its own buttons', async () => {
+  const answers: { answer: ReplyAnswer; text: string }[] = [];
+  await drawReply('root = Stack([c])\nc = Card("#12 Login", [Button("Fix now", "primary", "#12")])', async (answer, text) => { answers.push({ answer, text }); });
+  await openNote();
+  await typeNote('ask the author first');
+  await noteKey({ key: 'Enter', ctrlKey: true });
+  expect(answers).toHaveLength(0);
+  await press('Answer with the note only');
+  expect(answers).toHaveLength(1);
+  expect(answers[0].answer.picks).toEqual([{ value: '#12 Login', note: 'ask the author first' }]);
 });
 
 describe('a form in a reply without buttons', () => {
@@ -138,7 +263,17 @@ describe('a form in a reply without buttons', () => {
     const answers: { answer: ReplyAnswer; text: string }[] = [];
     await drawReply(form, async (answer, text) => { answers.push({ answer, text }); });
     expect(buttonNamed('Send')?.disabled).toBe(true);
-    await act(async () => host.querySelector<HTMLElement>('[role="radio"], [role="checkbox"]')?.click());
+    await act(async () => host.querySelector<HTMLElement>('[aria-label="Yes"]')?.click());
+    expect(buttonNamed('Send')?.disabled).toBe(false);
+    await act(async () => useConnectionRecoveryStore.setState({ actionsUnavailable: true }));
+    try {
+      expect(buttonNamed('Send')?.disabled).toBe(true);
+      await act(async () => buttonNamed('Send')?.click());
+      expect(answers).toEqual([]);
+    } finally {
+      await act(async () => useConnectionRecoveryStore.setState({ actionsUnavailable: false }));
+    }
+    expect(answers).toEqual([]);
     expect(buttonNamed('Send')?.disabled).toBe(false);
     await act(async () => buttonNamed('Send')?.click());
     expect(answers).toEqual([{
@@ -240,7 +375,7 @@ test('Next keeps the fields of earlier tabs and asks for the new tab to come int
   const stop = onTabStep(host, (tabs) => { steps.push(tabs); });
   await draw(tabbedForm, async (answer) => { answers.push(answer); });
   expect(steps).toHaveLength(0);
-  await act(async () => host.querySelector<HTMLElement>('[role="radio"]')?.click());
+  await act(async () => host.querySelector<HTMLElement>('[aria-label="Zed"]')?.click());
   await press('Next');
   stop();
   expect(steps).toHaveLength(1);
@@ -253,7 +388,7 @@ test('the host\'s controls stay under the block on every tab', async () => {
   await act(() => root.render(
     <I18nProvider>
       <ThemeSystemContext.Provider value={themeSystem}>
-        <UiBlock key={++drawn} source={tabbedForm} complete host={{ kind: 'page', submit: async () => {}, answered: null }} actions={<button type="button">Decline</button>} />
+        <UiBlock key={++drawn} source={tabbedForm} complete host={{ kind: 'page', submit: async () => {}, answered: null }} actions={() => <button type="button">Decline</button>} />
       </ThemeSystemContext.Provider>
     </I18nProvider>,
   ));
@@ -423,10 +558,12 @@ describe('a note on one question', () => {
 
 test('a page whose question is its buttons can be answered with the note alone', async () => {
   const answers: Answer[] = [];
-  await draw('root = Stack([q, Row([a, b])])\nq = Text("Which fix?")\na = Button("Minimal", "primary", "minimal")\nb = Button("Full", "secondary", "full")', async (answer) => { answers.push(answer); });
+  await render('root = Stack([q, Row([a, b])])\nq = Text("Which fix?")\na = Button("Minimal", "primary", "minimal")\nb = Button("Full", "secondary", "full")', { kind: 'page', submit: async (answer) => { answers.push(answer); }, answered: null }, true);
   await press('Add a note');
   const only = () => [...host.querySelectorAll('button')].find((button) => button.textContent === 'Answer with the note only');
   expect(only()?.disabled).toBe(true);
+  expect(only()?.className).toContain('oc-raised');
+  expect(only()?.className).not.toContain('text-muted-foreground');
   const field = host.querySelector('textarea');
   if (!field) throw new Error('Expected the note field');
   // SAFETY: React keeps a textarea's props under this key, onChange among them.
@@ -435,6 +572,62 @@ test('a page whose question is its buttons can be answered with the note alone',
   await act(async () => only()?.click());
   expect(answers[0].data).toEqual({ values: {}, note: 'neither, ask the author' });
   expect(answers[0].summary).toBe('Note: neither, ask the author');
+});
+
+test('a shared page keeps the quiet note-only button', async () => {
+  await draw('root = Stack([q, Row([a, b])])\nq = Text("Which fix?")\na = Button("Minimal", "primary", "minimal")\nb = Button("Full", "secondary", "full")', async () => {});
+  await press('Add a note');
+  const only = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Answer with the note only');
+  expect(only?.className).toContain('text-muted-foreground');
+  expect(only?.className).not.toContain('oc-raised');
+});
+
+test('passes note presence to page actions for both form notes and Choice notes', async () => {
+  const form = 'root = Stack([scope])\nscope = Choice("scope", ["API", "Links"], "Scope")';
+  const key = ++drawn;
+  await act(() => root.render(
+    <I18nProvider>
+      <ThemeSystemContext.Provider value={themeSystem}>
+        <SyncRuntimeContext.Provider value={runtime}>
+          <UiBlock
+            key={key}
+            source={form}
+            complete
+            host={{ kind: 'page', submit: async () => {}, answered: null }}
+            actions={(hasNote) => <button type="button" data-has-note={String(hasNote)}>Decline</button>}
+          />
+        </SyncRuntimeContext.Provider>
+      </ThemeSystemContext.Provider>
+    </I18nProvider>,
+  ));
+  const hasNoteAttr = () => host.querySelector<HTMLButtonElement>('button[data-has-note]')?.dataset.hasNote;
+  expect(hasNoteAttr()).toBe('false');
+
+  const setTextarea = async (textarea: HTMLTextAreaElement, value: string) => {
+    // SAFETY: React keeps a textarea's props under this key, onChange among them.
+    const handlers = Object.entries(textarea).find(([name]) => name.startsWith('__reactProps'))?.[1] as { onChange: (event: { target: { value: string } }) => void };
+    await act(async () => handlers.onChange({ target: { value } }));
+  };
+
+  await press('Add a note');
+  const formNote = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]');
+  if (!formNote) throw new Error('Expected form note field');
+  await setTextarea(formNote, '   ');
+  expect(hasNoteAttr()).toBe('false');
+  await setTextarea(formNote, 'Wait for review');
+  expect(hasNoteAttr()).toBe('true');
+  await setTextarea(formNote, '');
+  expect(hasNoteAttr()).toBe('false');
+
+  const addChoiceNote = host.querySelector<HTMLButtonElement>('button[aria-label="Add a note to Scope"]');
+  if (!addChoiceNote) throw new Error('Expected Choice note button');
+  await act(async () => addChoiceNote.click());
+  const choiceNote = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note on Scope"]');
+  if (!choiceNote) throw new Error('Expected Choice note field');
+  await setTextarea(choiceNote, 'Public routes only');
+  expect(hasNoteAttr()).toBe('true');
+  await setTextarea(choiceNote, '   ');
+  expect(hasNoteAttr()).toBe('false');
 });
 
 describe('a Steps block', () => {

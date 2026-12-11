@@ -199,6 +199,10 @@ token, PATH entries it needs) are applied after the user's variables and win.
 
 ## Decisions
 
+### Sync imports by storage identity
+
+`importVariable` checks the current entry and writes the replacement under the environment write queue. It updates one named variable and secret without changing commands, agent settings or other names. `readSyncEntries` reads the file again so a malformed file cannot look like empty data. `subscribeChanges` reports published writes and identifies Settings edits.
+
 ### Why the managed hook uses the Store alias
 
 Electron's Node reports `EACCES` for `stat` on the alias, so OpenCode skips it

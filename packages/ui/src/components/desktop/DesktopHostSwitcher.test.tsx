@@ -111,7 +111,7 @@ test('a failed switch check keeps its dialog open, and Retry switches once the h
     });
     await act(async () => button('Switch to Plain server')!.click());
 
-    expect(document.body.textContent).toContain('Instance "Plain server" is unreachable');
+    expect(document.body.textContent).toContain('Machine "Plain server" is unreachable');
     expect(button('Retry')).toBeDefined();
     expect(switches.some((entry) => entry.apiBaseUrl === plainHost.apiUrl)).toBe(false);
 
@@ -139,8 +139,8 @@ test('Add instance in a switcher opened by a screen that covers the app asks for
         </I18nProvider>,
       );
     });
-    const addInstance = [...document.body.querySelectorAll<HTMLElement>('button')].find((element) => element.textContent?.includes('Add instance'));
-    await act(async () => addInstance!.click());
+    const addMachine = [...document.body.querySelectorAll<HTMLElement>('button')].find((element) => element.textContent?.trim() === 'Use another machine from here');
+    await act(async () => addMachine!.click());
 
     expect(settingsOpen).toBe(true);
     expect(useSettingsOverlayContainer.getState().container === overlays).toBe(true);

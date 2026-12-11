@@ -1,11 +1,13 @@
 import type { IconName } from '@/components/icon/icons';
 import type { I18nKey, useI18n } from '@/lib/i18n';
-import type { PullRequestNotice, SessionNotice } from '@/lib/opencode/session-notices';
+import { isInvisibleText } from '@/lib/invisibleText';
+import { fencedBlock, type CodemodeNotice, type PullRequestNotice, type SessionNotice } from '@/lib/opencode/session-notices';
 import { changeRequestCopy } from '@/lib/source-control/changeRequestCopy';
 import { changeRequestTermOfUrl, type RepositoryUrlMatcher } from '@/lib/source-control/repositoryUrlMatcher';
 
 export const SESSION_NOTICE_ROW_TEXT_CLASS = 'typography-meta !text-[length:var(--text-meta)] !leading-5 sm:!leading-6 tracking-normal';
 const SESSION_NOTICE_ERROR_ICON_CLASS = 'text-[var(--status-error)]';
+const SESSION_NOTICE_WARNING_ICON_CLASS = 'text-[var(--status-warning)]';
 
 const pullRequestEventLabels: Record<PullRequestNotice['events'][number], I18nKey> = {
     merged: 'chat.sessionNotice.pullRequest.merged',
@@ -16,6 +18,7 @@ const pullRequestEventLabels: Record<PullRequestNotice['events'][number], I18nKe
     behind: 'chat.sessionNotice.pullRequest.behind',
     activity: 'chat.sessionNotice.pullRequest.activity',
     'queue-removed': 'chat.sessionNotice.pullRequest.queueRemoved',
+    unreadable: 'chat.sessionNotice.pullRequest.unreadable',
 };
 
 type Line = { title: string; icon: IconName; iconClass?: string };
@@ -24,6 +27,37 @@ export type SessionNoticeLine = Line & (
     | { mode: 'link'; url: string; description: string }
     | { mode: 'folded'; group: 'basic' | 'wait' | 'page' | 'lead'; text: string }
 );
+
+export function codemodeNoticeSummary(notice: CodemodeNotice, t: ReturnType<typeof useI18n>['t']) {
+    if (notice.state === 'error') {
+        return { icon: 'error-warning' as const, failed: true, title: t('chat.sessionNotice.codemode.failed') };
+    }
+    if (notice.state === 'cancelled') {
+        return { icon: 'close-circle' as const, failed: false, title: t('chat.sessionNotice.codemode.stopped') };
+    }
+    if (notice.exitCode !== undefined && notice.exitCode !== 0) {
+        return { icon: 'error-warning' as const, failed: true, title: t('chat.sessionNotice.codemode.completedExit', { code: notice.exitCode }) };
+    }
+    if (notice.signal) {
+        return { icon: 'error-warning' as const, failed: true, title: t('chat.sessionNotice.codemode.completedSignal', { signal: notice.signal }) };
+    }
+    if (notice.shell?.killed) {
+        return { icon: 'error-warning' as const, failed: true, title: t('chat.sessionNotice.codemode.completedKilled') };
+    }
+    return { icon: 'braces' as const, failed: false, title: t('chat.sessionNotice.codemode.completed') };
+}
+
+function codemodeNoticeText(notice: CodemodeNotice, t: ReturnType<typeof useI18n>['t']): string {
+    const shell = notice.shell;
+    if (!shell) return notice.output;
+    const sections: string[] = [];
+    if (shell.output) sections.push(shell.output);
+    if (notice.signal) sections.push(t('chat.sessionNotice.codemode.signal', { signal: notice.signal }));
+    if (shell.killed) sections.push(t('chat.sessionNotice.codemode.killed', { reason: shell.killed }));
+    if (shell.fullOutputPath) sections.push(t('chat.sessionNotice.codemode.fullOutput', { path: shell.fullOutputPath }));
+    if (shell.tail) sections.push(shell.tail);
+    return sections.length > 0 ? fencedBlock(sections.join('\n\n'), 'text') : '';
+}
 
 export function sessionNoticeLine(notice: SessionNotice, t: ReturnType<typeof useI18n>['t'], repositoryUrls: RepositoryUrlMatcher | undefined): SessionNoticeLine {
     switch (notice.kind) {
@@ -37,14 +71,16 @@ export function sessionNoticeLine(notice: SessionNotice, t: ReturnType<typeof us
                 if (event === 'queue-removed' && notice.queueRemovalReason) return t('chat.sessionNotice.pullRequest.queueRemovedWithReason', { reason: notice.queueRemovalReason });
                 return t(pullRequestEventLabels[event]);
             }).join(' · ');
-            return { mode: 'link', icon: 'git-pull-request', iconClass: notice.events.includes('checks-failed') ? SESSION_NOTICE_ERROR_ICON_CLASS : undefined,
+            const iconClass = notice.events.includes('checks-failed') ? SESSION_NOTICE_ERROR_ICON_CLASS
+                : notice.events.includes('unreadable') ? SESSION_NOTICE_WARNING_ICON_CLASS : undefined;
+            return { mode: 'link', icon: 'git-pull-request', iconClass,
                 title: t(changeRequestCopy('chat.sessionNotice.pullRequest.title', term), { number: notice.number }), description, url: notice.url };
         }
         case 'extension-wait':
             if (notice.timerMinutes !== undefined && notice.outcome === 'fired') {
                 return { mode: 'plain', icon: 'timer', title: t('chat.waits.timerFired', { minutes: notice.timerMinutes }) };
             }
-            return { mode: 'folded', group: 'wait', icon: 'timer', iconClass: notice.outcome === 'ended' ? 'text-[var(--status-warning)]' : undefined,
+            return { mode: 'folded', group: 'wait', icon: 'timer', iconClass: notice.outcome === 'ended' ? SESSION_NOTICE_WARNING_ICON_CLASS : undefined,
                 title: notice.scriptMinutes === undefined ? notice.subject : t('chat.waits.script', { minutes: notice.scriptMinutes }), text: notice.summary };
         case 'page-answer': {
             const title = notice.outcome === 'answered' ? t('chat.sessionNotice.pageAnswer.answered', { title: notice.title, summary: notice.summary })
@@ -66,6 +102,15 @@ export function sessionNoticeLine(notice: SessionNotice, t: ReturnType<typeof us
                 ...notice.suggestions.map(({ item, accepted }) => `- ${item}\n  **${t(accepted ? 'chat.leadDigest.accepted' : 'chat.leadDigest.declined')}**`),
             ].join('\n');
             return { mode: 'folded', group: 'lead', icon: 'survey', title: t('chat.sessionNotice.leadReply'), text };
+        }
+        case 'codemode': {
+            const { icon, failed, title } = codemodeNoticeSummary(notice, t);
+            const iconClass = failed ? SESSION_NOTICE_ERROR_ICON_CLASS : undefined;
+            const text = codemodeNoticeText(notice, t);
+            if (!text || isInvisibleText(text)) {
+                return { mode: 'plain', icon, iconClass, title };
+            }
+            return { mode: 'folded', group: 'basic', icon, iconClass, title, text };
         }
         case 'plugin':
             return { mode: 'folded', group: 'basic', icon: 'information', title: notice.label, text: notice.text };

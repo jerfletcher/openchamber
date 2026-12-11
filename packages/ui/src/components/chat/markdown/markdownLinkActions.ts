@@ -19,7 +19,8 @@ import { activateMarkdownFile, resolveMarkdownFile, type useOpenMarkdownFile, ty
 import { guestPanelHiddenHere, isBuiltInLink, runGuestLink } from './guestLinkClick';
 import { parseFileDownloadLink } from './fileDownloadLink';
 import { getRegisteredRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
-import { toast } from '@/components/ui';
+import { startFileDownload } from '@/lib/fileDownloadManager';
+import { traitsOf } from '@/lib/locations/traits';
 
 export const SHORT_INLINE_CODE_CHARS = 32;
 export type MarkdownActivationEvent = React.MouseEvent | React.KeyboardEvent | MouseEvent | KeyboardEvent;
@@ -101,11 +102,7 @@ export function activateMarkdownHref(
     event.stopPropagation();
     const { path: filePath, ...options } = desktopFileDownload;
     const download = getRegisteredRuntimeAPIs()?.files.downloadFile;
-    const saved = download ? download(filePath, { ...options, directory }) : Promise.reject(new Error('File downloads are unavailable'));
-    void saved.catch((error) => {
-      console.error('Download failed:', error);
-      toast.error(t('sidebarFilesTree.toast.operationFailed'));
-    });
+    void startFileDownload(download, filePath, { ...options, directory }, t);
     return;
   }
   if (session && (!external || !modified(event))) {
@@ -171,7 +168,7 @@ export function classifyMarkdownHref(href: string, presentation: Pick<MarkdownPr
   const extensionInstall = isVSCodeRuntime() ? null : parseExtensionInstallLink(href);
   const app = isAppLinkUrl(href);
   const file = presentation.fileNavigation && resolveMarkdownFile(href, presentation.directory, 'click', 'href');
-  const folder = presentation.fileNavigation && !file && revealPath ? localPathFromFileUrl(href) : null;
+  const folder = presentation.fileNavigation && !file && revealPath && !traitsOf(presentation.directory).foreignDisk ? localPathFromFileUrl(href) : null;
   const probeHref = Boolean(file || folder || app || session || skill || agent || attachment);
   const external = isExternalHttpUrl(href);
   const desktopMailto = isMailtoUrl(href) && isDesktopShell();

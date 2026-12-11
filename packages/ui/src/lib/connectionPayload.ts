@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import { compressP256PublicJwk, decompressP256PublicJwk } from './p256Point';
+import { pairingHeaderOrigin, pairingHeadersSchema, type PairingHeaderRefusal } from './pairingHeaders';
 
 const MAX_PAIRING_PAYLOAD_LENGTH = 16_384;
 const MAX_DATE_MS = 8_640_000_000_000_000;
@@ -26,9 +28,11 @@ export type PairingConnectionPayload = {
   pairingId: string;
   secret: string;
   label?: string;
+  serverId?: string;
   fingerprint?: string;
   expiresAt?: string;
   candidates: PairingEndpointCandidate[];
+  headers?: Record<string, string>;
 };
 
 const globalWithBuffer = globalThis as typeof globalThis & {
@@ -105,7 +109,7 @@ const normalizeEcPublicJwk = (value: unknown): JsonWebKey | null => {
 const normalizePriority = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
-const normalizePairingCandidate = (value: unknown): PairingEndpointCandidate | null => {
+export const normalizePairingCandidate = (value: unknown): PairingEndpointCandidate | null => {
   if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
   const priority = normalizePriority(record.priority);
@@ -137,6 +141,18 @@ const normalizePairingCandidate = (value: unknown): PairingEndpointCandidate | n
   return null;
 };
 
+const isPairingCandidate = (candidate: PairingEndpointCandidate | null): candidate is PairingEndpointCandidate => Boolean(candidate);
+
+const headerRefusalOf = (
+  read: ReturnType<typeof pairingHeadersSchema.safeParse>,
+  candidates: PairingEndpointCandidate[],
+): PairingHeaderRefusal | null => {
+  if (!read.success) return 'invalid-headers';
+  if (!read.data) return null;
+  const target = pairingHeaderOrigin(candidates);
+  return target.ok ? null : target.refusal;
+};
+
 const normalizePairingPayload = (value: unknown): PairingConnectionPayload | null => {
   if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
@@ -145,36 +161,44 @@ const normalizePairingPayload = (value: unknown): PairingConnectionPayload | nul
   const secret = typeof record.secret === 'string' ? record.secret.trim() : '';
   if (!pairingId || !secret) return null;
   const candidates = Array.isArray(record.candidates)
-    ? record.candidates.map(normalizePairingCandidate).filter((candidate): candidate is PairingEndpointCandidate => Boolean(candidate))
+    ? record.candidates.map(normalizePairingCandidate).filter(isPairingCandidate)
     : [];
   if (candidates.length === 0) return null;
-  const expiresAt = typeof record.expiresAt === 'string' && record.expiresAt.trim() ? record.expiresAt.trim() : undefined;
+  const headers = pairingHeadersSchema.safeParse(record.headers);
+  if (headerRefusalOf(headers, candidates)) return null;
+  const field = (key: 'expiresAt' | 'label' | 'fingerprint' | 'serverId') => {
+    const value = record[key];
+    return typeof value === 'string' ? value.trim() || undefined : undefined;
+  };
+  const expiresAt = field('expiresAt');
   if (expiresAt) {
     const expiresTime = Date.parse(expiresAt);
     if (!Number.isFinite(expiresTime) || expiresTime <= Date.now()) return null;
   }
-  const label = typeof record.label === 'string' && record.label.trim() ? record.label.trim() : undefined;
-  const fingerprint = typeof record.fingerprint === 'string' && record.fingerprint.trim() ? record.fingerprint.trim() : undefined;
-  return {
-    v: 2,
-    pairingId,
-    secret,
-    ...(label ? { label } : {}),
-    ...(fingerprint ? { fingerprint } : {}),
-    ...(expiresAt ? { expiresAt } : {}),
-    candidates,
-  };
+  const payload: PairingConnectionPayload = { v: 2, pairingId, secret, candidates };
+  const label = field('label');
+  const serverId = field('serverId');
+  const fingerprint = field('fingerprint');
+  if (label) payload.label = label;
+  if (serverId && /^[A-Za-z0-9_-]{43}$/.test(serverId)) payload.serverId = serverId;
+  if (fingerprint) payload.fingerprint = fingerprint;
+  if (expiresAt) payload.expiresAt = expiresAt;
+  if (headers.data) payload.headers = headers.data;
+  return payload;
 };
 
-export const buildPairingConnectionPayload = (input: Omit<PairingConnectionPayload, 'v'>): PairingConnectionPayload => ({
-  v: 2,
-  pairingId: input.pairingId.trim(),
-  secret: input.secret.trim(),
-  ...(input.label?.trim() ? { label: input.label.trim() } : {}),
-  ...(input.fingerprint?.trim() ? { fingerprint: input.fingerprint.trim() } : {}),
-  ...(input.expiresAt?.trim() ? { expiresAt: input.expiresAt.trim() } : {}),
-  candidates: input.candidates,
-});
+export const buildPairingConnectionPayload = (input: Omit<PairingConnectionPayload, 'v'>): PairingConnectionPayload => {
+  const payload: PairingConnectionPayload = { v: 2, pairingId: input.pairingId.trim(), secret: input.secret.trim(), candidates: input.candidates };
+  const label = input.label?.trim();
+  const fingerprint = input.fingerprint?.trim();
+  const expiresAt = input.expiresAt?.trim();
+  if (label) payload.label = label;
+  if (input.serverId) payload.serverId = input.serverId;
+  if (fingerprint) payload.fingerprint = fingerprint;
+  if (expiresAt) payload.expiresAt = expiresAt;
+  if (input.headers) payload.headers = input.headers;
+  return payload;
+};
 
 const encodeCompactValue = (value: string): string => (
   encodeURIComponent(value).replace(/%3A/gi, ':').replace(/%2F/gi, '/').replace(/%7E/gi, '~').replace(/%21/gi, '!')
@@ -211,6 +235,7 @@ export const encodePairingConnectionPayload = (payload: PairingConnectionPayload
 export const encodeCompactPairingConnectionPayload = (payload: PairingConnectionPayload): string => {
   const normalized = normalizePairingPayload(payload);
   if (!normalized) throw new Error('Invalid pairing connection payload');
+  if (normalized.serverId || normalized.headers) return encodePairingConnectionPayload(normalized);
   const entries: Array<[string, string]> = [
     ['v', '3'],
     ['i', normalized.pairingId],
@@ -368,6 +393,25 @@ export const parsePairingConnectionPayloadString = (value: string): PairingConne
   if (!decoded || decoded.length > MAX_PAIRING_PAYLOAD_LENGTH) return null;
   try {
     return normalizePairingPayload(JSON.parse(decoded) as unknown);
+  } catch {
+    return null;
+  }
+};
+
+const linkHeaderPartsSchema = z.object({
+  headers: z.unknown(),
+  candidates: z.array(z.unknown()).catch([]),
+});
+
+export const pairingLinkHeaderRefusal = (value: string): PairingHeaderRefusal | null => {
+  const url = URL.parse(trimTransferNoise(value));
+  if (url?.protocol !== 'openchamber:' || url.hostname !== 'connect' || stripTransferNoise(url.searchParams.get('v') || '') !== '2') return null;
+  const decoded = base64UrlDecode(stripTransferNoise(url.searchParams.get('p') || ''));
+  try {
+    const parts = linkHeaderPartsSchema.safeParse(JSON.parse(decoded || 'null'));
+    if (!parts.success) return null;
+    const candidates = parts.data.candidates.map(normalizePairingCandidate).filter(isPairingCandidate);
+    return headerRefusalOf(pairingHeadersSchema.safeParse(parts.data.headers), candidates);
   } catch {
     return null;
   }

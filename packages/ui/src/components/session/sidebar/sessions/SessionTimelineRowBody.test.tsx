@@ -157,7 +157,7 @@ test('a branch name opens its line without an icon, and the chevron takes its ow
   expect(slot?.className).not.toContain('absolute');
   expect(slot?.nextElementSibling?.textContent).toBe('main');
   // A space's mark shares the chevron's place.
-  await act(async () => renderRow(false, false, { branchLabel: 'Fix login', spaceMark: 'Space', leadToggle: toggle }));
+  await act(async () => renderRow(false, false, { branchLabel: 'Fix login', placeMark: { place: 'space', label: 'Space' }, leadToggle: toggle }));
   expect(document.querySelector('[data-toggle]')?.parentElement?.querySelector('[href="#oc-instance"]')).not.toBeNull();
 });
 
@@ -190,7 +190,7 @@ test('a zone row prints its project name once there are several projects, and th
     // No dot with nothing after the name, or before what brings its own icon.
     await act(async () => renderRow(false, true, { project: named }));
     expect(secondLine()?.textContent).toBe('openchamber-website');
-    await act(async () => renderRow(false, true, { project: named, branchLabel: 'Fix login', spaceMark: 'Space' }));
+    await act(async () => renderRow(false, true, { project: named, branchLabel: 'Fix login', placeMark: { place: 'space', label: 'Space' } }));
     expect(secondLine()?.textContent).toBe('openchamber-websiteFix login');
 
     // Under its project header a row names no project.

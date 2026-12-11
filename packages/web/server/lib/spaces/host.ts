@@ -20,7 +20,7 @@ import { createHostProviders } from './host-providers.js';
 import { createSpaceJourney } from './journey.js';
 import { KEEP_INTERVAL_MS, createLoginExchange, createLoginKeeper } from './login-keeper.js';
 import { hashProjectDirectory } from './labels.js';
-import { spaceProjectPath } from './layout.js';
+import { listedSpaceDirectory } from './layout.js';
 import { createSpaceManager } from './manager.js';
 import { createSpaceRecords } from './space-records.js';
 import { createSpaceEventSources } from './space-events.js';
@@ -40,7 +40,7 @@ import { isRecord } from '../shared/object-guards.js';
 import type { JsonValue } from './json.js';
 import { spaceErrorProperty } from './errors.js';
 import type { RunCommand } from './command-contracts.js';
-import type { InsideRequest, InsideResponse } from './dispatcher.js';
+import type { InsideRequest, InsideResponse } from '../upstreams/forwarder.js';
 import type { SpaceJourneyOptions } from './journey.js';
 import type { LoginKeeperOptions } from './login-keeper.js';
 import type { HostCatalogOptions } from './host-catalog.js';
@@ -283,7 +283,7 @@ export function createSpacesHost({
           name: space.name,
           state: space.state,
           projectDirectory,
-          directory: projectDirectory === null ? null : spaceProjectPath(space.id, projectDirectory),
+          directory: listedSpaceDirectory(space.id, projectDirectory, records.read(space.id).record),
         };
       }),
       readAt: now(),

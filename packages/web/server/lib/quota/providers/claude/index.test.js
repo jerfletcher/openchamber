@@ -97,6 +97,8 @@ describe('Claude quota provider', () => {
     expect(result.ok).toBe(true);
     expect(result.planLabel).toBe('max');
     expect(result.usage.windows['5h'].usedPercent).toBe(5);
+    expect(result.accountSource).toBe('claude-code');
+    expect(result.accountLabel).toBeUndefined();
   });
 
   it('keeps a selected but unavailable home visible without showing another account', async () => {
@@ -178,6 +180,22 @@ describe('Claude quota provider', () => {
     expect(again.selection).toBe(first.selection);
     expect(other.selection).not.toBe(first.selection);
     expect(other.selection).not.toContain('selected');
+  });
+
+  it('reads usage without the Claude Code identity and without asking for limit resets', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      ...PAYLOAD,
+      cedar_ember: { eligible: true, grants: [{ resets_left: 2, ends_at: '2999-01-01T00:00:00Z', clears: ['seven_day'], paused: false }] },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await fetchQuota();
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.anthropic.com/api/oauth/usage');
+    expect(new Headers(init.headers).get('user-agent')).toBeNull();
+    expect(result.ok).toBe(true);
+    expect(Object.keys(result.usage).sort()).not.toContain('limitResets');
   });
 
   it('coalesces concurrent refreshes into one Anthropic request', async () => {

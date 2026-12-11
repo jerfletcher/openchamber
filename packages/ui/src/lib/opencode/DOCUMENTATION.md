@@ -97,7 +97,12 @@ generic rendering.
   is admitted or failed, so they cannot change what it runs with. The composer
   passes `resolveSelection`, so which writes a send skips is decided after
   that wait, against what the session runs on then. `sendCommand` takes the
-  same place in that order, without resends. Each request
+  same place in that order, without resends. Every synthetic record
+  `sendMessage` admits before its prompt gets an ID from this client,
+  recorded by `noteSentMessage` as the sync layer records each local row's
+  ID, so the reducer can tell the send's own context (Magic Prompt
+  instructions, the skill fallback instruction) from another client's
+  records when the prompt's echo comes late. Each request
   of a send, including every resend, first checks that runtime instance, so a
   switch away and back stops it; a send captured on a runtime the user left
   does not hold back sends to the new one, and other sessions never wait. The
@@ -213,7 +218,7 @@ generic rendering.
   for (the Providers page reads for the project selected in Settings), and are
   provisional when Settings opens. A read first waits for that location's
   plugins (`requireLocationPlugins`), because a location OpenCode has not opened
-  yet lists no integrations until they load. Credential writes and credential events trigger replacement reads;
+  yet lists no integrations until they load. Credential writes, credential and integration events, config invalidation, and unreplayed stream gaps trigger replacement reads for mounted Providers pages;
   earlier reads cannot overwrite later ones. A failed web-search-provider read
   keeps integrations visible rather than filtering out possible model providers.
 - Plugin inventories throw on failed reads. Checks retain the last outdated
@@ -244,6 +249,12 @@ generic rendering.
   provider filtering. Unsupported connection forms remain with OpenCode's
   connect flow. Unknown result or consent shapes fall back to generic rendering,
   and failed reads never become empty inventories.
+- MCP Apps (OpenCode's `mcp_apps` flag): `mcp-apps.ts` reads the view a tool
+  attached from the call's `metadata.mcpApp`, and from each completed row of a
+  Code Mode script's `metadata.toolCalls` whose own `metadata.mcpApp` carries
+  one (a row holds its inner call's metadata), keyed by the row's
+  index so a running script's updates keep each view. Only `ui://` views of
+  completed calls count. The host that draws them is `lib/mcpApps`.
 
 ## Decisions
 

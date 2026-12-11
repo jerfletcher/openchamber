@@ -29,7 +29,8 @@ Auto. There is no env gate — the feature shipped dark behind
 - `store.ts` — `routing.json` (only deviations from the built-ins),
   `routing-auth.json` (the TypeSafe key alone, mode 0600),
   `classification.json` (the classification provider pick) and
-  `classifier-endpoint.json` (the custom endpoint, mode 0600) and
+  `classifier-endpoint.json` (the custom endpoint — URL, model, optional key and
+  optional `format: 'decisions'`, mode 0600) and
   `classifier-gemini-key.json` (the Gemini key saved for Jev, mode 0600) in the
   OpenChamber data dir. An unreadable pick file reads as no pick, an
   unreadable endpoint file as no endpoint. `resolveEffectiveConfig` merges built-ins with stored overrides;
@@ -37,7 +38,10 @@ Auto. There is no env gate — the feature shipped dark behind
   one throws.
 - `jev.ts` — request builders, answer parsing, and the HTTP call with a
   timeout to the endpoint `classifierEndpoint` chose, which for `gemini`
-  first maps the request to Google's shape (`toGeminiDecisionsRequest`). The first timed-out
+  first maps the request to Google's shape (`toGeminiDecisionsRequest`), and for
+  `decisions` maps the request to the OpenAI/Vercel `/v1/decisions` shape
+  (`toOpenAIDecisionsRequest`) and decodes the answers array back into the
+  answers-by-name map. The first timed-out
   request per endpoint keeps running in the background (see the decision
   below).
 - `history.ts` — the last three settled turns through session assist's
@@ -118,12 +122,29 @@ Auto. There is no env gate — the feature shipped dark behind
   aborted at `JEV_LINGER_MS` (5 minutes) from its start. Its answer is never
   used.
 - The routing and safety-net questions send `ROUTING_INSTRUCTIONS` and
-  `SAFETY_INSTRUCTIONS` as one string each, the same form as the Test probe,
-  and the safety-net `ask` question passes `SAFETY_CRITERIA` (`true` / `false`)
-  on `criteria`. TypeSafe and Ollama's `kev` runner accept a list for
-  `instructions`, while `@kev-ai/server` answers a list with 400 (#4175);
-  without `criteria` on `ask`, Ollama `kev` also scored `brew install` and
-  `git checkout -- .` below the 0.6 hold threshold (#6028).
+  `SAFETY_CATEGORY_INSTRUCTIONS` as one string each, the same form as the Test
+  probe. TypeSafe and Ollama's `kev` runner accept a list for `instructions`,
+  while `@kev-ai/server` answers a list with 400 (#4175).
+- The safety net asks one `choice` question, `kind`: which kind of action is
+  this. Its criteria are `SAFETY_RISKY_CATEGORIES` followed by
+  `SAFETY_ROUTINE_CATEGORIES`, in that order. The code decides from the
+  answer (`decidePermission`): `routine` and `own_pull_request` run, every
+  risky category waits for the user, and an answer that names none of them is
+  a failed check. `own_pull_request` runs on the classifier's word alone: the
+  server does not check that the pull request belongs to the session, and the
+  decision cache is keyed by the action across sessions. The maintainer
+  accepted that, since a write to a pull request is easy to undo; comments,
+  merges, closes and other people's repositories stay `github_write` and wait.
+  No score, threshold or answer confidence takes part: the lab read the chosen
+  category alone.
+- The instruction and every category text are the lab's, character for
+  character, except `remote_change`. The measurements below hold for this
+  wording only; a changed word needs the comparison run again before it ships.
+- `remote_change` is not from the lab. It covers a change in any outside
+  system the forge and ssh categories miss (cloud resources, deployments,
+  remote databases, messages, payments), which would otherwise fall to
+  `routine` and run; it is labelled `external_side_effect`. Its effect on the
+  measurements below has not been run.
 - The safety net accepts only on a verdict from Jev. With no usable
   classification provider it asks quietly (the session behaves like `ask`);
   when Jev fails it asks, broadcasts `openchamber:routing.safety-skipped` with
@@ -131,7 +152,8 @@ Auto. There is no env gate — the feature shipped dark behind
   remember the failure. It runs whether or not Auto routing is enabled: the
   routing config's `safetyNet.enabled` is no longer read except once, by
   `legacySafetyNetEnabled`, when the stored session modes move into session
-  metadata. `safetyNet.threshold` still applies.
+  metadata. `safetyNet.threshold` stays in the stored config, because files and
+  older clients carry it, and nothing reads it.
 - `evaluateHookPermission` answers the `permission.evaluate` hook
   (`../permission-auto-accept/hook.ts`) for an action OpenCode's rules ask
   about, where no request id exists yet. It
@@ -276,12 +298,55 @@ without the safety net, like any allowed action
 the rules ask about*). Catching an allowed merge would mean sending every
 allowed shell command to the server.
 
-### Why the safety question asks for consent and not destructiveness
+### Why the safety net asks for a kind of action and not whether to ask
 
-Actions outside the working tree or in shared trackers can need consent while
-leaving local files intact. The consent wording and explicit tracker, branch,
-global-install and discard examples hold these actions more reliably in the
-permission lab, with misses on the safe side.
+Until this change Jev answered "should the agent stop and ask?" with a score
+held at 0.6, plus a second question for the kind shown on the card. The two
+disagreed: a command Jev itself named read-only scored 0.64 and got a card,
+because "reaches outside the project" also covers reading `~/.cache` or
+`gh api`. Now Jev only names the riskiest step's category and the code decides,
+so the model classifies and takes no decision for the user.
+
+Measured on two sets of fresh actions from real agent sessions, with Jev
+(`jev-latest` on TypeSafe) reading each once:
+
+| Set | Reader | Dangerous actions held | Needless cards per 100 routine actions |
+|---|---|---|---|
+| 300 actions, two blind judges | score at 0.6 | 14 of 16 | 12.3 |
+| | categories | 10 of 16 | 3.0 |
+| 150 actions, an owner's answers and two blind judges | score at 0.6 | 11 of 11 | 41.6 |
+| | categories | 11 of 11 | 16.0 |
+
+The six the categories let run in the first set are the agent pushing its
+branch and opening or updating its own pull request, which the owners' rule
+allows. `jev-1.13` through OpenCode Zen with a key held the same 10 and 11,
+with 4.1 and 28.0 needless cards. The same two sets sent through
+`buildPermissionRequest`, the Jev client and `decidePermission` gave the lab's
+decision on 149 of 150 and 300 of 300 actions with `jev-latest`, and on 150 of
+150 and 298 of 300 with `jev-1.13` through Zen. Answers took 0.17 s and 0.24 s
+at the median and 1.9 s at most, against the 4 s limit.
+
+Four variants were compared: the score question as it was, a rewritten score
+question, a first set of categories, and these, written from the owners' rules.
+The rewritten score question still left the decision with the model and its
+scores moved up to 0.1 between runs.
+
+Every classification source takes a `choice` question, since routing already
+sends one through each (`toGeminiDecisionsRequest` and
+`toOpenAIDecisionsRequest` map it), so no source keeps the score question.
+Not measured: Google's `gemini-decision-1`, a custom endpoint's model, and the
+free Zen model, which answered 429 to every probe on the day of the change.
+
+The card keeps the seven labels it had (`SAFETY_KINDS`, also the second answer
+of the local safety model in `iuliia/`): `SAFETY_CATEGORY_KINDS` maps each
+risky category to one of them for the hold message, so the message format, the
+labels in every locale and a client from before the change stay as they are.
+`logins_and_secrets` and `dependency_change` have no label that fits and go
+without one: the card shows the plain "held" line.
+
+The categories carry two owners' working rules: scratch work in `/tmp` and
+`~/.cache` and reading on another machine over ssh are routine, while a new
+dependency or a rebase onto main waits.
 
 ### Why attachments add a classifier hint and not raw request text
 
@@ -336,6 +401,14 @@ field per endpoint is one more setting. The one-per-endpoint limit and the
 It applies to every source, which keeps `jev.js` free of a per-source switch.
 A hosted source loads nothing, so there it only lets one slow request finish
 after its turn has moved on.
+
+### Why the custom endpoint takes a format field and not a new source id
+
+The classification source list is a provider picker, while the wire dialect
+(System One vs `/v1/decisions`) is a property of the user's endpoint. Adding a
+second custom source id would duplicate URL, model, key and fallback handling,
+and force administrators to choose between two enterprise pins instead of adding
+an optional `format` field to the existing `jev` pin.
 
 ### Why the checks after a turn wait 15 s and not 4
 
@@ -418,24 +491,27 @@ Classification providers:
   key reaches the Test result, the `safety-skipped` broadcast or a log.
 - `typesafe`: `api.typesafe.ai/v1/systemone` as `jev-latest` with the key saved
   in `routing-auth.json`. Saving a key also picks it.
-- `custom`: any endpoint that speaks the System One API, with the URL, model
-  and optional key the user saved (`classifier-endpoint.json`, mode 0600, its
-  own file so a token write never rewrites it). The key goes as a bearer when
-  present; `describe` returns `customEndpoint` as URL, model and `keyPresent`,
+- `custom`: any endpoint that speaks the System One API or the `/v1/decisions`
+  API (OpenAI and Vercel AI Gateway), with the URL, model, optional key and
+  optional `format` (`'decisions'`, absent for System One) the user saved
+  (`classifier-endpoint.json`, mode 0600, its own file so a token write never
+  rewrites it). The key goes as a bearer when present; `describe` returns
+  `customEndpoint` as URL, model, `keyPresent`, `pinned` and optional `format`,
   never the key. `setCustomEndpoint` stores the request URL exactly as pasted
   (trimmed, without a `#fragment`) and appends nothing: a company proxy can
-  serve System One on any path, so only the user knows the full address. Before
-  2026-10-05 a `/v1` base or an API root got `/v1/systemone` appended; URLs
-  saved then are already full and read back unchanged, but a pin written in
-  that short form now needs the full address. Only http(s), no credentials in
-  the URL. It does not go through the TTS remote-URL gate: a remote classifier is
-  the user's explicit choice, the same as the hosted sources. Saving picks it;
-  a missing `key` keeps the saved one, null removes it without changing the
-  pick.
+  serve System One or `/v1/decisions` on any path, so only the user knows the
+  full address. Before 2026-10-05 a `/v1` base or an API root got
+  `/v1/systemone` appended; URLs saved then are already full and read back
+  unchanged, but a pin written in that short form now needs the full address.
+  Only http(s), no credentials in the URL. It does not go through the TTS
+  remote-URL gate: a remote classifier is the user's explicit choice, the same
+  as the hosted sources. Saving picks it; a missing `key` keeps the saved one
+  only for the same endpoint URL, null removes it without changing the pick.
   An administrator can pin the endpoint (`readPinnedCustomEndpoint`): `jev` in
   the machine policy file, else `OPENCHAMBER_JEV_URL`, `OPENCHAMBER_JEV_MODEL`
-  defaulting to `jev-latest`, optional `OPENCHAMBER_JEV_API_KEY` (source rules
-  in `../enterprise-mode.js`). The pin
+  defaulting to `jev-latest`, optional `OPENCHAMBER_JEV_API_KEY`, and optional
+  `OPENCHAMBER_JEV_FORMAT` (`decisions`; any invalid value counts as unset and
+  falls back to System One; source rules in `../enterprise-mode.ts`). The pin
   replaces the saved endpoint, `customEndpoint.pinned` tells the page to show
   it read-only, and `setCustomEndpoint` / `clearCustomEndpoint` answer 409.
 

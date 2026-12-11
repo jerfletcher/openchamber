@@ -17,21 +17,22 @@ const project = ['projectId', 'directory'];
 const session = [...project, 'sessionId'];
 const dispatch = ['prompt', 'model', 'agent', 'variant', 'goal', 'goalTokenBudget', 'returnResult'];
 const checkout = ['worktree', 'branch', 'startRef', 'existingBranch', 'folder'];
-const task = [...project, 'taskId'];
+const task = [...project, 'taskId', 'target'];
 const target = ['ref', 'selector'];
 const browser = ['tabId', 'dialog'];
 
 export const SECRET_RUN_FIELDS = ['program', 'args', 'reason', 'inputs', 'timeoutMs'];
 
 export const ACTION_PARAMETER_NAMES = new Map(Object.entries({
-  'projects.list': [],
-  'models.list': [],
-  'models.search': ['directory', 'query', 'provider', 'all', 'limit', 'offset'],
-  'session.list': [...project, 'limit', 'all', 'query', 'inWork', 'busy', 'mine', 'leads', 'children', 'withStatus'],
+  'projects.list': ['target'],
+  'models.list': ['target'],
+  'models.search': ['directory', 'query', 'provider', 'all', 'limit', 'offset', 'target'],
+  'machines.list': [],
+  'session.list': [...project, 'limit', 'all', 'query', 'inWork', 'busy', 'mine', 'leads', 'children', 'withStatus', 'target'],
   'session.archive': ['sessionId'],
   'session.markDone': ['sessionId'],
   'session.track': ['sessionId'],
-  'session.create': [...project, ...dispatch, ...checkout, 'title', 'setUpstream', 'pullRequest', 'ownWork', 'lead'],
+  'session.create': [...project, ...dispatch, ...checkout, 'title', 'setUpstream', 'pullRequest', 'ownWork', 'lead', 'target'],
   'session.send': [...session, ...dispatch],
   'session.fork': [...session, ...dispatch, 'messageId'],
   'session.status': session,
@@ -49,7 +50,7 @@ export const ACTION_PARAMETER_NAMES = new Map(Object.entries({
   'folder.list': project,
   'folder.create': [...project, 'name', 'parentId'],
   'folder.move': [...session, 'folder'],
-  'schedule.list': project,
+  'schedule.list': [...project, 'target'],
   'schedule.create': SCHEDULE_PARAMETER_NAMES.filter((name) => name !== 'taskId'),
   'schedule.update': SCHEDULE_PARAMETER_NAMES,
   'schedule.run': task,
@@ -87,7 +88,7 @@ export const ACTION_PARAMETER_NAMES = new Map(Object.entries({
   'secret.run': SECRET_RUN_FIELDS,
   'secret.request': ['label', 'reason', 'placeholder'],
   'secret.forget': ['saved'],
-  'usage.read': ['providerId'],
+  'usage.read': ['providerId', 'target'],
   'settings.get': ['key'],
   'settings.list': [],
   'settings.set': ['key', 'value', 'changes'],
@@ -107,7 +108,7 @@ export const ACTION_PARAMETER_NAMES = new Map(Object.entries({
   'workflow.save': ['script', 'overwrite'],
   'workflow.list': [],
   'workflow.answer': ['answer'],
-  'report.send': ['state', 'summary', 'waitingFor', 'minutes', 'question'],
+  'report.send': ['state', 'summary', 'waitingFor', 'waitingOn', 'minutes', 'question'],
 }));
 
 const DISPATCH_ACTIONS = new Set(['session.create', 'session.send', 'session.fork']);

@@ -44,8 +44,9 @@ expanding a project does not open a tab by itself.
 
 The search covers the global active and archived cache, which does not
 bootstrap directories or load transcripts. `resolveSidebarSearchScope` admits a
-conversation by its directory: any known directory, and any folder under a
-project or one of its worktrees. Known directory keys and candidate paths use
+conversation by its directory: any known directory, any folder under a
+project or one of its worktrees, and any folder under another machine's checkout
+or worktree the sidebar files under a project. Known directory keys and candidate paths use
 the same path normalization, including raw Windows managed-chat directories.
 VS Code keeps to its exact workspace directories for metadata search, and
 `useConversationSearch` marks message search unsupported there before any
@@ -246,9 +247,22 @@ display can be all projects or one selected project; Chats, Pinned and In work
 keep their global scope. Rows that span projects are labelled "project · branch"
 through `resolveSidebarSessionLocations` (live root branch included). A
 session of an isolated space has the space's name where the branch goes and
-`inSpace` set on its location, so the zone rows of the desktop and the phone
+`place: 'space'` on its location, so the zone rows of the desktop and the phone
 mark it with the container icon the space's group carries, never with the
-branch icon. The phone lists the same rows (see The phone). VS Code excludes
+branch icon. A session on another machine is built exactly like the same
+local row plus one mark: `place: 'machine'` (from the session's own folder)
+puts the server icon in front, the machine's name goes in `machineName` and
+shows only in tooltips, and the branch is the branch the machine's checkout is
+on. The machine reports no branch in its project list, so the row reads it from
+the machine's own Git status through the hub (`hooks/useMachineBranch.ts`, which asks
+once per folder and shows nothing for a detached head or a folder that never
+answered). A one-line zone row puts the server icon in the row's lead slot,
+named in its tooltip ("Machine: <name>"). A chevron or a lead's avatar wins the
+lead slot; the place icon then moves to the row's end marks, so it never
+disappears. A two-line row reads "server, project, branch", never the
+machine's name as text. The phone shows the same icon among a one-line row's
+end marks. The phone lists the same rows
+(see The phone). VS Code excludes
 worktrees and, when a workspace folder is open, managed Chats. Empty VS Code
 windows show Chats. Folder windows retain their workspace-scoped grouped list
 and inline archived buckets. In empty windows the archived toggle shows a Chats
@@ -320,7 +334,8 @@ no Shift.
 - What a pointer does on hover or with a right click, a thumb does with a
   swipe (`MobileSwipeActionsRow`, one row out at a time,
   `mobileSidebar/mobileSidebarState.ts`): a session reveals archive, pin and
-  Track or Done (top-level rows), delete (two taps), rename and Copy ID; a
+  Track or Done (top-level rows), delete (two taps), rename and Copy ID (Copy
+  session link sits in the long-press menu, since the swipe has four slots); a
   worktree work Done or Track, Rename, Archive worktree and Delete (its
   dialog); a run Done or Track, Open overview, Rename and Archive run; a draft
   Discard, without asking; a project Remove (two taps) and Edit; a space work
@@ -885,6 +900,24 @@ the same Mark all as read.
   and never spend that limit. Pinned sessions under a project do spend its
   limit, so a project or worktree list never opens with more than its batch.
   Collapsing a zone header resets its Show more state.
+- An expanded session lists its children the way a project lists its works:
+  the same batch (`sessionBatchSize`, else 7) and the same Show more / Show
+  less row under the last shown child, before the rows that follow the
+  parent (`pageChildList` in `listedChildren.ts`, placed by `appendTrees` in
+  `sessionSidebarRowModel.ts`). The count is kept
+  per parent and placement (`children:<expansion key>`) beside the group
+  counts, in memory, and folding the parent keeps it. The children are in
+  the lifecycle order the lists use, newest activity first, a pinned child
+  first; a list that mixes subagents with reviews or `/btw` sessions nested
+  under their origin is sorted again in `orderSidebarSessionStructure`
+  (`list/sessionCollection.ts`), since those come from the roots' order. A
+  child past the limit that is the open session, or holds it further down,
+  stays listed after the batch and before Show more, so the user always sees
+  where they are under the parent (`openNestedSessionId`); the project and
+  zone lists do not do this (maintainer decision). Only a nested open session
+  reaches the row model, so switching between top-level sessions does not
+  rebuild it. The Show more row's mark carries the other hidden children's
+  state. A Lead with forty workers flooded the sidebar when opened.
 - Zone collapse state lives in `useSessionProjectViewState` next to project
   collapse and is saved in local storage (`oc.sessions.activityCollapse`). The
   display menu's Collapse all / Expand all set every project and the zones
@@ -1097,8 +1130,8 @@ the muted action color / check in `status.success`, one icon size up because
 the glyph draws small), quick archive/delete, the menu. Pin/unpin lives in the
 menu only. Touch layouts (`alwaysShowActions`) keep Track / Done in the menu.
 At rest a row in work shows a grey check only while Jev's done hint is
-current (`isDoneSuggested`); the composer shows the same hint as a top row
-(`components/chat/SessionDoneHintRow.tsx`). The phone's session swipe actions
+current (`isDoneSuggested`) and the done hint setting is on; the composer shows
+the same hint as a top row (`components/chat/SessionDoneHintRow.tsx`). The phone's session swipe actions
 run left to right by how often they are used on a phone: archive, pin
 (top-level rows), Track / Done (rows that are works, feature on), delete, rename;
 AI rename sits inside the rename editor. Phone rows also show the goal glyph and the permission/question badges
@@ -1222,6 +1255,29 @@ folder (`memberCount` on the folder row) and comes back there when it leaves
 the section: the rule is the section's own ("Also show in work under
 projects" keeps it in the folder as well). The folder then reads as empty, with no
 chevron, while its saved collapse stays and its delete dialog counts the members.
+
+## Sessions of the account's other machines
+
+A folder or a pin can name a session that lives on another machine of the
+account: folders are shared through account sync, and each machine reports the
+title and pin of its own filed and pinned sessions
+(`web/server/lib/session-folders/DOCUMENTATION.md`, `machineSessions`). The
+folder store keeps that report per scope (`remoteSessions`,
+`lib/sessionFolders/remoteSessions.ts`), and the row model draws a
+`remote-session` row for it. The folder draws unclaimed members without a
+local row and counts their membership even when another section claims them.
+Pinned draws plain pins the server does not list. For a cached pin whose
+machine is offline, a report from that same machine replaces its usual row
+in place, so the cached session does not open. The row shows the title,
+computer icon and machine name. A cached title from the matched machine wins
+over the reported one. The `nodes` mark matched by `serverId` decides whether
+the row is enabled. A click on an online row looks up the session directly on
+that machine; an offline row keeps its title and cannot be opened. The phone
+closes the sidebar once selection succeeds.
+
+Pin lists, moving and unpinning such a row are not offered on the row: a pin is
+written on the machine that holds the session, so it changes from the session's
+own row once the machine is reachable here, or on that machine.
 
 ## Locations and detailed rows
 
@@ -1470,10 +1526,22 @@ Manual worktree order is gone (see "Why a worktree is listed among the
 project's sessions"); pinning is how a worktree stays on top. The pin lives in
 the branch's config beside the task title (`branch.<name>.openchamberPinned`,
 `setWorktreePinned` in `web/server/lib/git`), so every client of the server
-sees it and a detached worktree, which has no branch, offers no pin. The row
+sees it and a detached worktree, which has no branch, offers no pin. During a
+rebase or bisect the server reads the branch the worktree returns to, so the
+pin and title hold and the pin can still be removed. The row
 moves once the server's topology event lists the change, as a task rename
 does; there is no optimistic flip. VS Code has no worktree works, so no
 worktree pins.
+
+A worktree work is filed in every pin list that the worktree, or one of its
+top-level sessions, is pinned to (`pins` in `buildSidebarWorkFacts`): every
+session inside a worktree lists under the worktree's row, so a session pinned
+from its own menu would otherwise reach its list only while the worktree was
+missing from the topology and the session fell back into its project's root.
+The built-in Pinned zone still lists such a session as its own row. The
+worktree row's pin menu shows the list it is in; Unpin clears the worktree's
+pin and its sessions' pins, and Pin to moves the pin onto the worktree and
+clears the sessions' pins, so no hidden pin keeps the row in a list.
 
 A pin lives in the session's metadata (`openchamber.pinned: { at }`,
 `lib/sessionPins.ts`), written through the metadata route like the work state,
@@ -1842,7 +1910,7 @@ rest it is as quiet as the button was.
 - Sidebar selection holds the clicked row's viewport position across navigation-driven sidebar updates. Wheel or touch input cancels the hold immediately, so programmatic compensation never fights intentional scrolling.
 - Global session subscriptions are structural: create/delete, title, archive, directory, parent, and slug changes invalidate the tree. Recency-only `time.updated` changes do not trigger a rebuild, from the global cache or from the live child-store list: the collection subscribes only to the live sessions the global cache does not hold yet (`useLiveSessionsExcluding`), so a covered session's live bumps neither re-render the sidebar nor rebuild the structure. The separate lifecycle rank invalidates ordering only on `settled ↔ active` transitions, with root sessions ranked among roots and child sessions only among siblings of the same parent.
 - The published worktree topology leaves out every checkout that holds a configured project in a sub-folder, as it leaves out checkouts that are configured projects (`partitionWorktreesByRegisteredProject` in `lib/worktrees/worktreeManager.ts`). For a project that is a sub-folder of a repository, the repository's checkout would otherwise show as a removable worktree whose delete dialog names the whole repository (issue #4666). The raw per-project lists keep that entry, because it ties a sub-folder project to its repository when one project's refresh replaces the buckets of the repository. The root-session `Move to worktree` menu does not offer that checkout either, unless the session is already there. Sessions in it outside every project folder belong to no project, like sessions in any folder that is not added: adding the repository root as a project shows them (maintainer decision 2026-10-11).
-- A worktree Git still registers but whose directory is gone (`prunable` in `git worktree list`) stays in the topology with `worktreeStatus: 'missing'` and a warning icon on its group header. Its sessions remain accessible for manual movement or archiving through worktree deletion. Opening a session does not move it. The ordinary worktree delete action accepts a missing directory. Shift+click on the worktree delete button (it turns red while Shift is held) archives the group's sessions and deletes the worktree and its local branch without the dialog, never the remote branch, but only when a fresh status check finds no uncommitted changes and every commit already on the branch's upstream or, for a never-pushed branch, on the base branch the server compared it with (`aheadBase`, e.g. `origin/main`) or on another remote branch (`canDeleteWorktreeWithoutConfirm`); any other result, including a failed check or a never-pushed branch the server could not compare, opens the ordinary dialog. Topology discovery remains event-driven, including `session-created` and server `worktree-changed` control events, with no idle polling. A `session-created` event refreshes only the project whose root is the session's directory or whose known worktree holds it (`resolveProjectForCreatedSession`); any other directory, such as a new worktree nobody has listed yet, gets the full discovery, because a registered folder above it does not prove which repository it belongs to. After an instance switch the project list comes from the local cache, so discovery can run before the instance answers: projects whose discovery failed are discovered again once when the connection comes up. The worktree list and project-root caches are keyed by path, so a runtime switch clears them. The server sends `worktree-changed` after its own worktree create/remove and when a status or listing request notices that a repository's worktree set changed (see `packages/web/server/lib/git/DOCUMENTATION.md`); the event names every directory of that repository the server has seen, and the sidebar refreshes each registered project among them once, bypassing the 30-second list cache. A worktree this client created and is still bootstrapping keeps its `pending`/`invalid` status through that refresh. Hosted mobile and the desktop mini chat handle the same control event through `lib/worktrees/worktreeTopologyRefresh.ts`; VS Code intentionally excludes worktree topology.
+- A worktree Git still registers but whose directory is gone (`prunable` in `git worktree list`) stays in the topology with `worktreeStatus: 'missing'` and a warning icon on its group header. Its sessions remain accessible for manual movement or archiving through worktree deletion. Opening a session does not move it. The ordinary worktree delete action accepts a missing directory. Shift+click on the worktree delete button (it turns red while Shift is held) archives the group's sessions and deletes the worktree and its local branch without the dialog, never the remote branch, but only when a fresh status check finds no uncommitted changes and every commit already on the branch's upstream or, for a never-pushed branch or one whose upstream branch is gone, on the base branch the server compared it with (`aheadBase`, e.g. `origin/main`) or on another remote branch (`canDeleteWorktreeWithoutConfirm`); any other result, including a failed check or a never-pushed branch the server could not compare, opens the ordinary dialog. Topology discovery remains event-driven, including `session-created` and server `worktree-changed` control events, with no idle polling. A `session-created` event refreshes only the project whose root is the session's directory or whose known worktree holds it (`resolveProjectForCreatedSession`); any other directory, such as a new worktree nobody has listed yet, gets the full discovery, because a registered folder above it does not prove which repository it belongs to. After an instance switch the project list comes from the local cache, so discovery can run before the instance answers: projects whose discovery failed are discovered again once when the connection comes up. The worktree list and project-root caches are keyed by path, so a runtime switch clears them. The server sends `worktree-changed` after its own worktree create/remove and when a status or listing request notices that a repository's worktree set changed (see `packages/web/server/lib/git/DOCUMENTATION.md`); the event names every directory of that repository the server has seen, and the sidebar refreshes each registered project among them once, bypassing the 30-second list cache. A worktree this client created and is still bootstrapping keeps its `pending`/`invalid` status through that refresh. Hosted mobile and the desktop mini chat handle the same control event through `lib/worktrees/worktreeTopologyRefresh.ts`; VS Code intentionally excludes worktree topology.
 - A worktree this client is removing shows it on its row, from the user's confirmation until git answers: a spinner replaces the branch icon, the row dims and its delete action hides. The desktop and phone worktree rows and the phone's project-edit worktree list all read `lib/worktrees/worktreeRemovalState.ts`. The row leaves with the topology once git confirms. It does not fade out: the server's `worktree-changed` refresh drops it as soon as the removal finishes, which would cut any exit animation short. A failed removal clears the state and the row returns to normal beside the error toast. Removing the files of a large worktree takes tens of seconds, so the spinner stays for as long as the deletion runs, never shorter. Another window removing the same worktree shows nothing until the topology refresh drops the row.
 - Opening the root-session `Move to worktree` submenu force-refreshes the owning project's worktree topology so externally created worktrees appear without a full reload. While that refresh runs, the menu keeps the last known primary/linked topology visible; if the refresh fails, the stale topology remains and the load failure state stays explicit. Failure cleanup never removes or manages an existing destination worktree. The owning project resolves from the row's project id, then from the session's directory, then from the session's worktree metadata `projectDirectory` — the last step keeps sibling destinations listed for a restored session whose own worktree directory was deleted.
 - Move session… is `Another project…` at the top of the session menu's `Move to` submenu, and a plain `Move session…` item where there are no worktrees to list (Chats); the composer's row offers it when the folder is gone (`MoveSessionDialog`). It lists the projects in sidebar order, the current folder disabled, then Choose folder…, which adds the picked folder as a project through the ordinary dialog and moves the session there. The session and its subsessions move, files stay, as in every session move. Subsessions, archived sessions, sessions in an isolated space and VS Code have no menu entry; a subsession's composer row moves the tree from its root; VS Code's composer row lists the workspace folders without Choose folder…, because only opening one adds a workspace folder. Chats use the same entry.
@@ -1865,8 +1933,10 @@ rest it is as quiet as the button was.
 ## Project action indicators
 
 `SidebarTerminalActivity` shares terminal discovery with the project action views and the
-terminal panel while the sidebar is visible. One server listing covers all directories, including
-collapsed projects. The sidebar keeps that loop running only while a project action is
+terminal panel while the sidebar is visible. One server listing covers every directory on this
+computer's server, including collapsed projects. A directory in an isolated space or on another
+machine is not in that listing, so the sidebar never reconciles it from there; while such a
+directory has a running project action, the sidebar lists that directory on its own server. The sidebar keeps that loop running only while a project action is
 known to be running anywhere; with nothing running it lists once on mount, to pick up
 runs another client started, and then stays quiet so an idle sidebar costs no polling. It preserves local mutations newer than the listing and keeps known
 state on failure. Terminal discovery is separate from OpenCode session bootstrap.
@@ -2119,6 +2189,148 @@ from about 420 to 285 ms; time in tasks over 50 ms fell by 37 percent. What
 still rebuilds the derived indexes at a turn's start and end is the ordering
 store: a session going active and settling again publishes new ranks, and
 group order reads those ranks too.
+
+## Machines
+
+The Projects tree lists registered projects. Sessions of a matching machine
+checkout are ordinary rows of their project's root group, ordered by time with
+the local sessions and capped by the same Show more. If the preferred hub
+checkout is gone, the first registered match in the machine mark owns the
+sessions. A checkout without a registered match is a project of its own
+(`list/useMachineProjects.ts`): after the registered projects in every sort,
+the machine's name and status beside its label (`ProjectMachineMark`). Its id
+comes from its machine folder, so its sessions, worktrees, folders and place in
+a user section follow the ordinary project rules. Its header leaves out what
+only a registered project or a folder on this computer has (Close, Edit,
+reordering, reveal, Manage worktrees, Spaces, Source Board), and New worktree
+shows while the machine is online. No project list holds its fold, so the fold
+stays in the browser's `oc.sessions.projectCollapse` key.
+A machine's folder never decides the active project, so what starts from an
+open machine session asks `lib/locations/machineProjectAt.ts` for its project:
+New session (`sync/draft-project.ts`), and a quick worktree and the command
+palette's New worktree (`lib/worktrees/machineProjectInView.ts`). New worktree
+(shortcut, menu, Quick worktree, dialog) keeps a matched registered project's id
+for grouping but always works in the machine's checkout, so the worktree is made
+on that machine; a machine folder no project resolves for, an offline machine
+included, still targets the machine and never falls back to this computer. The chat
+header and the window title name it through `../useOpenProjectLabel.ts`. The
+projects leave the sidebar when the policy's `remoteMachines` is off.
+
+The root group's folder scopes include every matched checkout next to the
+project root (`folderScopes`), so the checkout's folders, its filed sessions
+from other machines and its failure line ("Can't open this folder on
+<machine>") show under the project. Each failed or paused folder of a group
+keeps its own status row and Retry (`others` on the group status), so one
+folder's failure never hides another's. A checkout session's folder owner is
+the project (`resolveSessionFolderOwnerKey`), so it files into the project's
+folders; a machine worktree and its sessions own `work:<directory>`. Filing
+needs only the folder scopes the move changes to have loaded
+(`incompleteScopeKeys`, `canWriteFolderScope`): an unopened checkout blocks a
+move into or out of its own folders, never one between two local folders. The
+session menu's Move to folder reads and clears the same project scopes,
+checkouts included. A worktree
+the machine lists inside the checkout folder keeps its own group, while any
+other sub-folder of the checkout stays with the checkout. Each machine session row carries the server
+icon with the machine named in its tooltip, never as visible text (`place:
+'machine'` from the session's own folder; see the place mark above). A machine
+worktree is an ordinary worktree group, ranked among the local worktrees; its
+row is laid out like a local worktree's (worktree icon before the branch, the
+same "Name worktrees by branch" naming) with the server icon added: it takes the
+one-line row's leading slot, with the local worktree icon right after it so the
+row still reads as a worktree, and leads the detailed meta line; the tooltip
+names the machine and the branch. The owning machine reports the worktree's
+task name, branch and pin, and only a worktree in that report is a worktree
+group. A session in any other folder of the machine (a worktree the machine no
+longer has, one the hub remembers from the composer, a sub-folder) is an
+ordinary row of the project's root group, as a session of a deleted local
+worktree is, so no worktree action is offered on a folder that is not one. Work rows take their
+actions from `useWorktreeWork`, so the desktop and phone rows of every placement
+(the project, Pinned, In work, a folder) offer what the local twin offers
+(`works/machineWorkActions.test.tsx`). Git actions address the project on that machine;
+a remembered session directory alone does not enable worktree removal. Its sessions carry no mark of
+their own. Ownership prefers the checkout the machine lists the
+worktree under and then uses an unambiguous project id learned from sessions on
+that machine. Each session retains its own directory for requests.
+
+A session of another server (a space or a machine) is always a known session
+of the sidebar list (`list/sessionCollection.ts` asks `upstreamKeyOf`): its
+folder is never a registered project of this computer, so the registered-folder
+filter would otherwise drop every machine session before ownership sees it.
+
+A machine that is offline uses the existing read-only session behavior. VS Code
+shows no machine sessions or groups.
+
+### Why a machine's own project is a project header and not only a row in Settings
+
+Work on a machine whose repository this computer does not have had no place in
+the sidebar, only in Settings → Machines, while a checkout that matches a
+project shows under it. Before 2026-12-06 such projects sat in a folded section per machine
+below the list; they were removed with the "On <machine>" groups and not given
+another place. One list per project stays (2026-12-07): a project appears once,
+under its own header, and the header joins the registered project as soon as
+this computer adds the repository (maintainer decision, 2026-12-10).
+
+### Why machine sessions join the project's root group and not an "On <machine>" group
+
+A separate checkout group per machine split one project's recent work across
+blocks with their own limits, so the newest session could sit below older ones
+and a busy machine pushed local sessions down. In the root group every session
+ranks by time and Show more caps them together; the server icon on each row
+keeps the machine visible.
+
+### Why a session whose folder is gone is shown in Archived
+
+A worktree or folder removed behind the app's back (`git worktree remove`, an
+agent or a script cleaning up) leaves its sessions in a folder that no longer
+exists. On this computer the registered-folder filter used to drop them: they
+were in no project, not in search and not in Archive, while the same session on
+a machine was listed with nothing said and its panels failed with Retry. Now
+both sides ask the folder's own computer (`lib/locations/folderPresence.ts`),
+and a root session whose folder is gone is shown in Archived: the project's
+archived bucket (shown inline in VS Code), the Archive page, search's Archived
+block and the phone, all
+from one set (`list/goneFolderArchive.ts`). The placement is derived, never
+written: the session is not archived, no Unarchive is offered for it (Archive
+and Delete are), and when the folder is back the next check puts it under its
+project again. A check that failed or a machine that did not answer moves
+nothing.
+
+The project list would otherwise fill with leftovers after every cleanup
+(maintainer decision, 2026-12-09). What the person placed stays where they put
+it, with a warning mark naming the machine: a pinned session, one filed in a
+folder, one tracked in In work. A running session is not moved while it runs.
+An open tab stays open. Opened from Archived the session reads as before: the
+header says the folder no longer exists, Git, files, changes, terminal,
+walkthrough, the pull request panel and preview show one calm state
+(`FolderGonePane`), and the composer is read-only with Move session (this
+computer) or Move to the main checkout (a machine, the session's own project).
+
+Its project comes from its OpenCode project: through the configured project
+whose canonical folder is that project's, for a machine session too when no
+live session of the project is left on the machine. The OpenCode project list
+is always this server's own (`opencodeClient.listProjects` asks without a
+folder); it used to follow the open folder, so with a machine session open it
+held the machine's projects under the machine's paths.
+
+### Why only a reported machine worktree is a worktree row
+
+The hub learns a machine's worktrees from its project report, read on a probe:
+every minute on a direct route, and on the relay only at start. Rows built from
+anything else lied in both directions: a worktree made after the last read lost
+rename, pin, archive and delete, and a path the hub only remembered (the
+composer's choice survives in the machine-projects cache) kept every worktree
+action after the machine had removed it, so Archive failed with "Not a worktree
+of this repository". The hub now reads the report again when the machine
+announces a worktree change (`web/server/lib/nodes/DOCUMENTATION.md`,
+*Probing*), so the report is the authority within about a second, and a folder
+it does not list is treated as a folder.
+
+### Why Settings opens the project in the project tree
+
+The action locates a checkout rather than choosing a session. Its sessions live
+in the project's root group, so it shows the project tree, unfolds the project
+and its section, and scrolls the shared sidebar list to the project header
+without selecting a session or opening a draft.
 
 ### Why archived children get a list of their own and walks push one child at a time
 

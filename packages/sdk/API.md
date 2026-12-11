@@ -6,8 +6,7 @@ What third-party guest authors import and call. Source of truth: `[packages/sdk/
 **API version:** manifest `apiVersion: 1`, wire envelope `v: 1`  
 **Runtimes that load guests:** web, desktop and the mobile app (hosted mobile web and the native app). VS Code marks the catalog `unsupported`. On the phone a panel, its live screen, attach and a full-screen page show only when the manifest opts in (`panel.mobile`, page `mobile`); Work Status sections, UI blocks, popovers, file editors, slash commands and background actions need no opt-in.
 
-Two entrypoints:
-
+Two entrypoints. For the `knowledge` capability, see [Project knowledge](./PROJECT_KNOWLEDGE.md).
 
 | Import                | Role                                                           |
 | --------------------- | -------------------------------------------------------------- |
@@ -103,16 +102,16 @@ Each returns an unsubscribe function. State subscriptions replay the last known 
 | `popover` | optional `{ id, data }` | Present in a host-created popover frame. `data` is bounded JSON from the owning frame |
 | `connection`   | `{ connected, account }` | Integration link state; a tracker extension without an integration gets its tracker account |
 | `settings`     | `Record<string, string>` | Declared keys only, without `secret` fields                                                                       |
-| `item`         | `GuestItem               | null`                                                                                    | Set when the user clicked this guest's chip on the composer, or ran one of this guest's `contributes.actions`. Narrow with `isGuestMessageItem` / `isGuestSessionItem` / `isGuestAttachItem` / `isGuestLinkItem` |
+| `item`         | `GuestItem               | null`                                                                                    | Set when the user clicked this guest's chip on the composer, ran one of this guest's `contributes.actions`, clicked an identifier or link it claims with `contributes.links`, or clicked the open control of a tool card it drew (`card.open`). Narrow with `isGuestMessageItem` / `isGuestSessionItem` / `isGuestAttachItem` / `isGuestLinkItem` / `isGuestToolItem` |
 
 
 `theme.tokens` includes `primaryText`, `successText`, `warningText`, `errorText`, and `infoText`. The host computes these for text on neutral surfaces and the UI kit's tinted controls. Keep using the base colors for fills and `primaryForeground` for text on a solid primary fill.
 
-`features` is optional and only advertises implemented host operations: `deviceStorage?: true`, `statusControls?: true`, `popovers?: true`, `microphone?: true`, `lateGenerateResults?: true`, `openSessionAnchor?: true`, and `serviceBytes?: true`. Optional syntax tokens are `syntaxKeyword`, `syntaxString`, `syntaxNumber`, `syntaxFunction`, `syntaxType`, `syntaxComment`, `syntaxVariable`, and `syntaxOperator`. `applyHostReady` exposes each as `--oc-syntax-*` and the matching legacy `--syntax-*` name, and clears a missing token on a later snapshot. Use a semantic-token fallback in guest CSS when supporting older hosts.
+`features` is optional and only advertises implemented host operations: `deviceStorage?: true`, `statusControls?: true`, `popovers?: true`, `microphone?: true`, `lateGenerateResults?: true`, `openSessionAnchor?: true`, `serviceBytes?: true`, `modelPicker?: true`, and `urlSchemes?: true`. Optional syntax tokens are `syntaxKeyword`, `syntaxString`, `syntaxNumber`, `syntaxFunction`, `syntaxType`, `syntaxComment`, `syntaxVariable`, and `syntaxOperator`. `applyHostReady` exposes each as `--oc-syntax-*` and the matching legacy `--syntax-*` name, and clears a missing token on a later snapshot. Use a semantic-token fallback in guest CSS when supporting older hosts.
 
 `applyHostReady` exposes the computed colors as `--primary-text`, `--success-text`, `--warning-text`, `--error-text`, and `--info-text`, with matching `--oc-*-text` aliases. These are required theme fields. Apply each `onReady` snapshot to update them when the theme changes.
 
-`GuestItem` is `AttachIssueRequest | GuestMessageItem | GuestSessionItem | GuestSelectionItem | GuestFileItem | GuestDiffItem | GuestLinkItem`:
+`GuestItem` is `AttachIssueRequest | GuestMessageItem | GuestSessionItem | GuestSelectionItem | GuestFileItem | GuestDiffItem | GuestLinkItem | GuestToolItem`:
 
 ```ts
 type GuestMessageItem = {
@@ -141,6 +140,12 @@ type GuestLinkItem = {
   identifier: string;      // what the key or `{id}` matched, e.g. "DEMO-12"
   url?: string;            // the clicked link without its fragment and other query parameters; for an identifier in text, the link the first fillable template names; absent without one, when the identifier lacks `urls.identifier`'s shape, or when `urls.origin` is a wildcard
 };
+
+type GuestToolItem = {
+  kind: 'tool';            // the user clicked the open control of a tool card this extension's `contributes.tools` drew
+  tool: string;            // the name the card's rule matched: what OpenCode reported for a direct call ("tasks_get"), or for a Code Mode script that made one call, that call with dots as underscores (tasks.get → "tasks_get")
+  value: string;           // what `card.open.item` resolved to for that card or list row, at most 2,048 chars
+};
 ```
 
 
@@ -154,7 +159,7 @@ Access tokens never appear in `ready` or in request results.
 | Method            | Arguments                         | Returns                        | Behavior                                                                              |
 | ----------------- | --------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
 | `toast` | `{ kind: 'info' \| 'success' \| 'error', message, copy?, dismiss?, persistent? }` | `Promise<void>` | Show a toast, optionally with host-owned Copy and OK buttons; see Toast buttons below |
-| `openUrl`         | `url: string`                     | `Promise<void>`                | Open an http(s) URL. In the desktop app with a project open, a local address (`localhost`, `127.0.0.1`, `[::1]`) opens in the browser panel beside the chat, and other links follow the user's setting for chat links; elsewhere the system browser opens it |
+| `openUrl`         | `url: string`                     | `Promise<void>`                | Open an http(s) URL the way a chat link opens. With "Open issues and pull requests in OpenChamber" on and a project open, an issue or pull request link from GitHub, GitLab or another forge, or an item of a connected tracker, opens in the Tracker beside the chat (on the phone on the Issues and PRs board). In the desktop app with a project open, a local address (`localhost`, `127.0.0.1`, `[::1]`) opens in the browser panel beside the chat, and other links follow the user's setting for chat links; elsewhere the system browser opens it. A link in a scheme from `contributes.urlSchemes`, like `slack://channel?team=T1`, opens in the app the system has for that scheme once the user approved the list; a listed scheme the user has not approved is `NOT_GRANTED`, and any other scheme is refused. Hosts that open these set `features.urlSchemes` |
 | `openSurface`     | `surfaceId: string, options?: OpenSurfaceOptions` | `Promise<void>` | Open a built-in panel such as `notes`, or your extension panel at `plugin:<id>`. See [Panel destinations](#panel-destinations). |
 | `writeClipboard`  | `text: string`                    | `Promise<void>`                | Copy in the host (1–32000 chars)                                                      |
 | `compose`         | `{ text, mode?: 'append'          | 'replace' }`                   | `Promise<void>`                                                                       |
@@ -169,6 +174,9 @@ Access tokens never appear in `ready` or in request results.
 | `request`         | `{ method, path, query?, body? }` | `Promise<{ status, body }>`    | HTTPS call on declared `apiOrigin`. Host attaches auth                                |
 | `serviceRequest`    | `{ method, path, query?, body? }`, or `bytes` in place of `body`, plus `responseType?` | `Promise<{ status, body }>`, or `Promise<{ status, bytes }>` with `responseType: 'bytes'` | Proxy to this guest's local service on loopback. `bytes` is a `Uint8Array` of up to 64 MiB each way; requires `features.serviceBytes` |
 | `serviceStatus`     | —                                 | `Promise<{ status }>`          | `stopped`                                                                             |
+| `tracker.list`     | `options?: GuestTrackerListOptions` | `Promise<GuestTrackerListResult>` | Items of this extension's own tracker: `query`, `cursor`, `state`, `people`, `priority`, `containerId`. Only with `contributes.tracker`; `NOT_GRANTED` otherwise. The provider is the extension's, never a name the call sends |
+| `tracker.get`      | `id: string`                      | `Promise<GuestTrackerItemResult>` | One item with its description, comments, children and parent, its `fields` rows and its container's `kind`/`parent`, or `null` when it is gone |
+| `tracker.filters`  | —                                 | `Promise<GuestTrackerFilterOptions>` | `{ name, stateFilters, people, priority }` as the tracker declares them; every read-only |
 | `readFile`        | `path: string`                    | `Promise<{ content }>`         | UTF-8 text. Relative = inside the open project (`files`); `/…` or `~/…` = declared `filesystem` pattern |
 | `writeFile`       | `path: string, content: string`   | `Promise<{ written: true }>`   | Atomic (temp + rename), creates parent folders. Same path rules                        |
 | `listDir`         | `path: string`                    | `Promise<{ entries }>`         | `{ name, kind: 'file' \| 'directory' \| 'other' }[]`, sorted, capped at 2 000. Same path rules |
@@ -176,6 +184,7 @@ Access tokens never appear in `ready` or in request results.
 | `setBadge`        | `count: number \| null`          | `Promise<void>`                | Number on this guest's rail icon, 0–999 (clamped); `null` clears. Opening the panel clears it too. In memory only |
 | `openCommit`      | `sha: string`                     | `Promise<void>`                | Show that commit of the open project in the host's Diff view (commit scope). 7–64 hex characters; the host reads the commit itself. `NO_DIRECTORY` without a project, `NOT_FOUND` for an unknown commit, `UNSUPPORTED` where the host has no Diff view. On the phone it opens the Changes tab on that commit |
 | `openWalkthrough` | `{ base: string }`                | `Promise<void>`                | Show Changes Walkthrough on "This branch" of the open project's checked-out branch, compared with `base`: a branch name, a remote-tracking branch of the repository's bound remote (`origin/main`), or a full `refs/heads/…` / `refs/remotes/…` ref. A bare name takes the bound remote's copy when it has one, as the view's base picker does; a base written as a remote ref (`origin/main`, `refs/remotes/…`) must be that remote-tracking branch and never falls back to a local branch of the same name. Without a bound remote only local branches qualify, so a remote ref rejects there. The base becomes the branch's chosen base; the user can still change it or the scope, and nothing is generated until they click Generate. A base the repository does not have, another remote's branch, or the branch itself rejects `NOT_FOUND` and changes nothing. `NO_DIRECTORY` without a project, `NOT_FOUND` outside a repository or on a detached HEAD, `HOST_UNAVAILABLE` when the repository could not be read or its worktree is still being created, `UNSUPPORTED` on the phone, in Mini Chat and in VS Code. It works in the repository the view shows for the frame's folder, a nested one when that is selected. After `openSession` the extension's frames load again for the new chat, so save what to open with `storage` first and call it from the new frame once `onDirectory` reports the session's directory |
+| `pickModel`       | `{ current?: { providerID, modelID } }` | `Promise<{ providerID, modelID } \| null>` | Show OpenChamber's own model picker and resolve with the model the user chose, or `null` when they closed it. Requires `features.modelPicker`; see [Model picker](#model-picker) |
 | `setHeight`       | `height: number`                  | `Promise<void>`                | Content height in CSS px. The Work Status section sizes its frame to it, clamped to 24–480; taller content scrolls inside. A page docked to a shared surface grows or shrinks its dock to it (a width for a `left`/`right` dock), from 24 px up to half the panel. Other surfaces ignore it |
 | `setStatusControls` | `GuestStatusControl[]` | `Promise<void>` | Replace host-rendered controls for this mounted status frame. Requires `features.statusControls`; old hosts reject with `UNSUPPORTED` |
 | `openPopover` | `GuestPopoverRequest` | `Promise<void>` | Open a sandboxed frame outside this frame's bounds, anchored to a rectangle in its viewport. Requires `features.popovers` |
@@ -195,7 +204,7 @@ Access tokens never appear in `ready` or in request results.
   providerId: string;  // usually panel id
   id: string;          // guest identifier, not a GitHub number
   title: string;
-  url: string;
+  url: string;         // http(s), or an app link like obsidian://open?vault=V&file=P
   text?: string;       // optional model context
   kind?: 'issue' | 'pull';  // default issue
   author?: string;
@@ -203,6 +212,8 @@ Access tokens never appear in `ready` or in request results.
   data?: JsonValue;    // opaque, comes back as ready.item.data; not sent to the model
 }
 ```
+
+`url` is an `http(s)` address or an app link in any scheme `isAppUrlScheme` accepts (the scheme rules of `contributes.urlSchemes`; `file:`, `javascript:` and the like are refused). It needs no `urlSchemes` entry: the link is stored with the chip or session, survives a restart, and opening it later asks the user first, the way an app link in chat does. The same holds for `startSession`, `sessionLink` and `sessionUnlink`.
 
 `data` is plain JSON (`string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }`). It is stored with the chip and the session snapshot and returned unchanged when the user clicks the chip. `JSON.stringify(data).length` must stay within `GUEST_ATTACH_DATA_MAX` (16 000): `clampAttachRequest` silently drops a larger `data`, and the host schema refuses the whole message if it arrives over the limit.
 
@@ -282,6 +293,19 @@ Call it from a click inside your frame, because the audio inside the frame start
 
 `close()` stops the capture and ends the track; calling it twice is safe. `onEnded(listener)` hears the host stop on its own, with `revoked` when the user withdrew the grant or paused the extension and `device-lost` when the input device went away; the handle is closed by then. Reloading or removing the frame stops the capture too. Echo cancellation, noise suppression and auto gain are on.
 
+### Model picker
+
+`pickModel()` opens the model picker the composer uses, with its search, Favorites, Recent and provider sections, and resolves with `{ providerID, modelID }` for the model the user chose. It resolves with `null` when the user closes the picker without choosing. On the phone the picker is a sheet.
+
+```ts
+const model = await host.pickModel({ current: saved });
+if (model) save(model.providerID, model.modelID);
+```
+
+`current` marks a model as the selected one; a model the user no longer has is ignored. The extension learns the chosen model's two ids and nothing else: no model list, no provider settings, no keys. No capability is needed. The picker lists the models of the frame's project and leaves out Auto and the models the user hid.
+
+Call it from a click inside your frame: without one the call is `HOST_REJECTED`, so a page cannot put the picker in front of the user by itself. Check `features.modelPicker` in `onReady` first: an older host answers `UNSUPPORTED`, and so do a popover frame and a hidden background frame. The call waits for the user for up to `GUEST_MODEL_PICK_TIMEOUT_MS` (24 hours), where other calls give up after 20 s. One picker is open at a time, so a call while another is open is `HOST_REJECTED`. The picker closes with `null` when the frame that asked reloads, or when its extension is paused or removed. Ids are at most `GUEST_MODEL_PROVIDER_ID_MAX` (128) and `GUEST_MODEL_ID_MAX` (256) characters.
+
 ### Extension storage
 
 `host.storage.get(key, options?)` returns JSON or `undefined` for a missing key. JSON `null` is a stored value. `set(key, value, options?)` and `delete(key, options?)` return `Promise<void>`; `keys(options?)` returns `Promise<string[]>` in sorted order.
@@ -317,11 +341,14 @@ Both `GET` and `POST` carry `locale` (the app's language, such as `uk` or `pt-BR
       "actions": [{ "kind": "button", "id": "stop-web", "label": "Stop", "variant": "destructive", "confirm": "Stop web?" }] },
     { "kind": "note", "id": "hint", "text": "Docker isn't running.", "tone": "warning" }
   ],
-  "controls": [{ "kind": "button", "id": "refresh", "label": "Refresh" }]
+  "controls": [{ "kind": "button", "id": "refresh", "label": "Refresh" }],
+  "summary": "CPU 25%"
 }
 ```
 
 A `line` has a `label` and optionally an `icon` (a Remixicon name; an unknown one is left out), a status `dot`, one `content`, a `value` with `valueTone`, a `badge` `{ label, tone? }`, a `tooltip`, and up to two `actions`. `content` is a `bar` (`value` 0 to 100), a `chart` (`values` oldest first, at most 120; `max`; `unit` `bytes`, `percent` or `count` for the hover label; `step` seconds between points), `chips` (one to six, each with an optional `http(s)` `url` the chip opens), `text`, or a `segmented` choice of two to four options. Actions are a `button` (`variant` `default`, `outline` or `destructive`; `confirm` asks on the first click and acts on the second), a `switch` (`checked`), or a `select`. A `note` is a line of text, `muted` by default or tinted `info`, `warning` or `error`. `controls` are header controls in the `setStatusControls` shape. Tones are `default`, `muted`, `accent`, `success`, `warning`, `error` and `info`; the app takes their colours from its theme. At most 16 rows. Row ids are unique, and so are control ids across the whole answer. Types: `GuestStatusView` and friends in `@openchamber/sdk`; the app checks answers with `guestStatusViewSchema` from `@openchamber/sdk/schemas` and shows an error instead of an answer that does not parse.
+
+`summary` is optional plain text, 1 to 60 characters after trimming. The collapsed header shows the last successful reading for that project and session. The app learns the value while the section is open and stops reading when it folds. A successful response that omits `summary` clears it. Omit `summary` to support older clients that already understand `source`; they reject responses containing the field even when connected to a newer server.
 
 When the user activates a control, the app posts `{ "id": "stop-web" }` to the same path, with `value` for a choice (`on` or `off` for a switch). While the original section remains open, the app reads it again after your reply. Answer 2xx when it worked. A non-2xx reply can provide `{ "message": "..." }` for the app's error toast. The choice shows at once and stays until a reading taken after your answer.
 
@@ -418,8 +445,8 @@ Use `mountPopoverAnchor` from `@openchamber/sdk/ui` for DOM anchors. It measures
 | `NO_SERVICE`         | No service, not approved, or not running        |
 | `NOT_GRANTED`      | The user has not approved this capability     |
 | `NO_DIRECTORY`     | Relative file path with no open project       |
-| `NOT_FOUND`        | A path does not exist, a session link target is missing or outside the frame's project, or no matching link belongs to the extension |
-| `FILE_TOO_LARGE`   | File or content over 2 000 000 characters, or `serviceRequest` `bytes` over 64 MiB |
+| `NOT_FOUND`        | A file, knowledge project, or plan is missing, a session link target is missing or outside the frame's project, or no matching link belongs to the extension |
+| `FILE_TOO_LARGE`   | File or content over 2 000 000 characters, a knowledge plan file over 800 000 bytes, or `serviceRequest` `bytes` over 64 MiB |
 | `DENIED`           | The operating system refused the file access  |
 | `NO_MODEL`         | `generate` with no usable Small Model         |
 | `MODEL_FAILED`     | The Small Model returned an error             |
@@ -593,13 +620,14 @@ Used by the OpenChamber host and by tools that validate packages. Guests rarely 
 | `panel.mobile` | Optional `true`. Shows the panel on the phone, as a tab of the workspace drawer, with its live-screen dock and attach. Lay the page out for about 360px wide and touch (`ready.device` says the form factor). Absent: the phone shows no panel, attach or open-mode action, and a link or chip that would open it keeps its usual meaning or says the extension does not open on the phone. `page: true` follows it; the page object takes its own `mobile: true` |
 | `background.entry` | Optional package-local `.html` path. Loaded on demand for background actions and slash commands, preferred over `panel.entry` for these calls. Adds no rail icon. The file and its built scripts must exist. Malformed declarations are `invalid-background` |
 | `attach`              | `true` / `"panel"` → + menu opens rail (on the phone, the extension's workspace tab); `"dialog"` → host window (full screen on the phone); omit/`false` → off menus. The phone lists it only with `panel.mobile: true`. Object form `{ "mode": "panel" \| "dialog", "entry"?: "panel/attach.html" }`: `entry` (dialog only, same path rules as `panel.entry`, must exist with built scripts) is the page the dialog loads instead of `panel.entry` |
-| `capabilities`        | Optional list of `prompt`, `sessions`, `files`, `model`, `shells`, `microphone`. `files` is read **and** write inside the open project; `model` is `generate`; `shells` is the running-shell methods; `microphone` is `openMicrophone`. Approved once at install |
+| `capabilities`        | Optional list of `prompt`, `sessions`, `files`, `model`, `shells`, `knowledge`, `microphone`. `files` is read **and** write inside the open project; `model` is `generate`; `shells` is the running-shell methods; `knowledge` reads plans and todos and opens a plan; `microphone` is `openMicrophone`. Approved once at install |
 | `actions` | Optional, 1–8 entries, unique kebab-case `id`, `label` 1–40 chars, optional `icon` with the `panel.icon` rules, `where: "message" \| "session" \| "selection" \| "file" \| "diff"`, optional `display: "label" \| "icon" \| "both"` on a selection, optional `mode: "open" \| "background"`. Message actions may narrow `roles` to `["user"]` / `["assistant"]`, default both. Session actions may request `payload: ["messages"]`, adding the `conversation` capability. Invalid shape is `invalid-actions`. Default `open` mode opens the guest with `ready.item`, using the attach dialog for `attach: "dialog"` and the rail otherwise. `background` calls `onAction` in a temporary hidden frame; see Background actions above |
 | `commands`            | Optional, 1–8 entries, unique `name` matching `/^[a-z][a-z0-9-]{0,23}$/`, optional `description` 1–80 chars (`invalid-commands`). `/name args` in the chat box calls `onResolve` instead of the model and attaches what it returns. A name the composer already has (built-in, OpenCode command, skill) is ignored with a console warning |
 | `tools`               | Optional, 1–16 entries that say how the extension's tool calls look in the chat. `match` is the full tool name OpenCode reports (`jira_search`), 1–128 chars of `[A-Za-z0-9_.:-]`, with `*` allowed once at the end as a suffix wildcard (`jira_*`). Optional `name` (1–40, the header title when `title` is absent or renders empty), `icon` (Remixicon name or package `.svg` path, same rules as `panel.icon`; the SVG is drawn in the text colour at the glyph size), `title` / `subtitle` templates (1–200, `{input.path}` / `{output.path}` / `{metadata.path}` placeholders, a missing path renders empty, values are cut at 200), `output` `"auto"` (default) \| `"text"` \| `"json"` \| `"markdown"` \| `"code"` \| `"table"` \| `"card"`, `language` (code only), `columns` (table only, 1–16 dotted paths; rows are the output array or `output.items`), `card` (card only, see Tool cards below). Bad shape is `invalid-tools`. An exact `match` beats a wildcard from any extension; among equals the first extension wins. Only an enabled, fully approved extension's rules apply. With Code Mode, a finished script that made one call is matched under the tool's direct name (`example.findings` in the script is `example_findings`) and shows as that tool's row, with `output` being what the script returned; a running script, a script with several calls, and a failed call or a failed script keep the script row |
 | `providerLogos`       | Optional map of 1–256 OpenCode provider IDs (`/^[a-z0-9][a-z0-9._-]{0,63}$/`, the ID OpenCode reports; IDs the app draws with the same bundled logo follow it, like `claude` for `anthropic`) to a package `.svg` or `.png`, up to 1 MiB each. An alias is another key with the same file. Bad shape is `invalid-provider-logos`; a missing, empty or larger file fails install as `invalid-manifest`. Order for one provider: uploaded logo, chosen icon, extension logo, bundled logo, models.dev logo, generic mark. The first enabled, fully approved extension wins a provider. The image keeps its colours; `currentColor` in an SVG follows the theme. No capability and no page needed. Web, desktop and the phone: VS Code loads no extensions |
 | `fileEditors`         | Optional, 1–8 editors: unique kebab-case `id`, `title` 1–60 chars, `match` 1–16 file-name patterns (no `/`, not only wildcards), `entry` package `.html` with built scripts, optional `content` `"text"` (default) or `"binary"` (`invalid-file-editors`). See File editors above |
 | `filesystem`          | Optional, 1–16 globs, each 1–256 chars, starting with `/` or `~/`; `**` spans folders, `*` / `?` stay in one segment; no `..`, empty segment, or backslash (`invalid-filesystem`). Declaring it adds the `filesystem` capability and the dialog lists the globs |
+| `urlSchemes`          | Optional, 1–8 unique lowercase URL schemes without `:`, like `"slack"` or `"zoommtg"`: a letter, then 1–31 letters, digits, `+`, `.` or `-` (`invalid-url-schemes`). Schemes a browser or OpenChamber handles itself or that run code (`http`, `https`, `mailto`, `tel`, `file`, `javascript`, `data`, `blob`, `ws`, `intent`, `openchamber` and the like) are refused. Declaring it adds the `urlSchemes` capability, the dialog lists the schemes, and an update that adds one asks again. `host.openUrl` then opens links in those schemes in the app the system has for them |
 | `integration`         | Optional. Exactly one of `oauth`, `token`, or `host` (`provider: "linear"` only)                                                                                                     |
 | `service`               | Optional. `entry` must be a built `.js` file on disk. `provides: ["browser"]` makes it the agent's browser when the user selects it; `provides: ["source-control"]` makes it a Git host and needs `sourceControl`; `provides: ["notifications"]` makes it a notification channel and needs `notifications`; `provides: ["tracker"]` makes it a work item tracker next to Linear and needs `tracker` (a service is a Git host or a tracker, never both); `provides: ["quota"]` makes it a usage provider next to the built-in ones and needs `quota`; `surface: true` gives it a host-drawn live panel the user can take over (no `panel.entry` then). None of these needs a panel or background entry. See [GUEST_SERVICES.md](https://github.com/openchamber/openchamber/blob/main/packages/sdk/GUEST_SERVICES.md) |
 | `sessionEvents`         | Optional, needs `service`. `{ "events": [1 to 4 distinct of "turn-finished", "turn-failed", "permission-asked", "question-asked"], "content"?: true }`. OpenChamber posts each listed event, from every project, to the service at `POST /session-events`, with no window open; the service needs no panel or background entry for it. `content: true` adds the `transcript` capability (the reply, the question, the permission's detail). Bad shape or no `service` is `invalid-session-events`. Older hosts drop the key and send nothing, so set an `engines.openchamber` floor. See [GUEST_SERVICES.md](https://github.com/openchamber/openchamber/blob/main/packages/sdk/GUEST_SERVICES.md#session-events-contributessessionevents) |
@@ -616,6 +644,20 @@ Used by the OpenChamber host and by tools that validate packages. Guests rarely 
 Extra keys are dropped, not forwarded.
 
 In `package.json`, declare the floor inside `openchamber`. In a bare manifest, declare it at the root. OpenChamber checks a valid floor before validating the manifest during install and when applying an update. Update discovery still validates the full manifest first, so an update whose manifest this host refuses is not offered. A host below the floor returns `host-too-old`. Hosts that validate the manifest first can report `invalid-manifest` if they encounter fields they do not support.
+
+#### Tool input previews
+
+```json
+{
+  "match": "recipe_run",
+  "inputCode": { "field": "script", "language": "javascript" },
+  "hideInputPreview": true
+}
+```
+
+`inputCode.field` is the exact name of one top-level input field, 1 to 128 characters, and must contain a non-whitespace character. The name `__proto__` is reserved. `inputCode.language` is the highlighter language, trimmed to 1 to 32 characters. The code block preserves the selected string's whitespace. Missing, blank and non-string values produce no code block. Unsupported languages and `ansi` display plain code.
+
+`hideInputPreview: true` hides the default input preview even when no code block is shown. Omit it or use `false` to keep the usual preview. The two options affect display only and can be used with any `output` mode. Older hosts ignore both keys.
 
 #### Tool cards
 
@@ -635,7 +677,8 @@ In `package.json`, declare the floor inside `openchamber`. In a bare manifest, d
       { "label": "Assignee", "value": "{output.fields.assignee.displayName}" },
       { "label": "Priority", "value": "{output.fields.priority.name}" }
     ],
-    "link": { "label": "Open in Jira", "url": "{output.url}" }
+    "link": { "label": "Open in Jira", "url": "{output.url}" },
+    "open": { "label": "Open in panel", "item": "{output.key}" }
   }
 }
 ```
@@ -646,13 +689,16 @@ In `package.json`, declare the floor inside `openchamber`. In a bare manifest, d
 | `status` | Optional `{ value, tones? }`. `value` is a template like the above. `tones` maps up to 16 status texts (1–64 chars, matched exactly) to `"neutral"` \| `"info"` \| `"success"` \| `"warning"` \| `"error"`; a status without an entry is neutral |
 | `fields` | Optional, 1–8 of `{ label, value }`: `label` plain text 1–40, `value` a template |
 | `link` | Optional `{ label, url }`: `label` plain text 1–40. `url` is `{output.path}` alone (the output holds the address), or an `https://` address written around `{output.path}` placeholders, which may also read `{settings.<id>}`: a `contributes.integration.settings` field declared without `secret` |
+| `open` | Optional `{ label, item }`: `label` plain text 1–40, `item` a template like `title`. Needs `panel.entry`. The control opens the extension (its rail panel, or its dialog with `attach: "dialog"`) with a `GuestToolItem` whose `value` is the resolved `item`. Adds no capability |
 
 At least one of `label`, `title`, `status`, `fields`. Unknown keys are refused. `card` without `output: "card"`, or the reverse, is `invalid-tools`, and the message names the place (`contributes.tools[0].card.link.url: …`).
 
-- An object output is one card. An array, or an object with an `items` array, is a list: one row per item with its label, title, first field and status, the first 200 items, no link. In a row `{output.path}` reads the item.
+- An object output is one card. An array, or an object with an `items` array, is a list: one row per item with its label, title, first field, status and open control, the first 200 items, no link. In a row `{output.path}` reads the item, so each row opens its own item.
 - A path that is absent, or holds `null`, a blank string, an object or an array, is missing. A part with nothing resolved is hidden. When no label, title, status or field resolves, or the output is not JSON, the chat shows the output as it would without the rule.
 - The link shows only for an `https` address without a user name or password, at most 2,048 characters. In a written address every placeholder has to resolve and each value is percent-encoded, so a value cannot change the host or path the manifest wrote; a value that would be a `.` or `..` path step gives no link. In the host a placeholder stands between dots or at either end: `https://tracker.example{output.path}` is refused, and a placeholder that ends the host lets its value choose the host. `https://{settings.site}/browse/{output.key}` works when `site` is a bare host name; a full address, a port or a path in the setting gives no link.
-- `card` requires a release newer than 2.7.0. OpenChamber 2.7.0 and earlier can reject the tool rule before checking the floor.
+- The open control shows only where the panel can open: not on a phone when the extension has no `panel.mobile`, and for a rail panel not in the mini chat, not without a chat or project in view, and not in a folder outside the extension's folders. Apart from the phone, a dialog extension's control shows wherever the card does. It is absent when `item` resolves to nothing or to more than 2,048 characters; a value is never cut.
+- A rail panel gets the item through `onItem`, also when it is already open or detached in a window of its own. Build it with the SDK from the release that ships `card.open`: the host waits for that SDK to confirm the item and reports a failed open when no confirmation comes.
+- `card` requires a release newer than 2.7.0. OpenChamber 2.7.0 and earlier can reject the tool rule before checking the floor. `card.open` requires a release newer than 2.9.1, and 2.9.1 and earlier reject it the same way.
 
 ### 3.2 Parse / version helpers
 
@@ -686,7 +732,7 @@ At least one of `label`, `title`, `status`, `fields`. Unknown keys are refused. 
 | `hostMessageSchema` / `guestMessageSchema` (`@openchamber/sdk/schemas`)                                           | Zod schemas for `postMessage` data |
 | `clampAttachRequest` / `clampStartSessionRequest` / `clampPromptRequest`                                          | Enforce field max lengths          |
 | `isGuestRequestPath` / `isGuestRequestResult` / `isGuestServiceBytesResult` / `isStartSessionResult` / `isPromptResult` / `isServiceStatusResult` | Narrow result payloads             |
-| `isGuestAttachItem` / `isGuestMessageItem` / `isGuestSessionItem` / `isGuestLinkItem`                             | Narrow `ready.item`                |
+| `isGuestAttachItem` / `isGuestMessageItem` / `isGuestSessionItem` / `isGuestLinkItem` / `isGuestToolItem`         | Narrow `ready.item`                |
 | `clampBadgeCount` / `guestActionsNeedConversation`                                                                | Badge range; whether declared actions need `conversation` |
 | `isHostRequestErrorCode` / `resolveHostRequestErrorCode`                                                          | Error code validation              |
 
@@ -694,6 +740,8 @@ At least one of `label`, `title`, `status`, `fields`. Unknown keys are refused. 
 Constants: `OPENCHAMBER_SDK_CHANNEL`, `OPENCHAMBER_SDK_API_VERSION`, `HOST_LINEAR_API_ORIGIN`, `GUEST_*_MAX`, `GUEST_REQUEST_TIMEOUT_MS`, `GUEST_SERVICE_BYTES_TIMEOUT_MS`, `GUEST_ACTIONS_MAX`, `GUEST_COMMANDS_MAX`, `GUEST_COMMAND_NAME`, `GUEST_TOOLS_MAX`, `GUEST_TOOL_MATCH`, `GUEST_TOOL_OUTPUTS`, `HOST_REQUEST_ERROR_CODES`, `SERVICE_STATUS_VALUES`, `SESSION_LIFECYCLE_PHASES`, `START_SESSION_SENT`.
 
 Wire messages added for these: host → guest `resolve` (`{ id, payload: { command, args } }`), guest → host `resolve-result` (`{ id, payload: { item } | { error } }`, no `result` comes back) and `badge` (`{ count }`).
+
+The tracker calls share the guest → host `tracker` message (`{ op: 'list' | 'get' | 'filters', … }`) and answer with `{ op, result }`; `createGuestTrackerReadClient` (or `host.tracker` in a panel) sends them. Parse either side with `guestTrackerRequestSchema` / `guestTrackerResultSchema` from `@openchamber/sdk/schemas`.
 
 ---
 
@@ -719,7 +767,7 @@ A service with `provides: ["source-control"]` is a Git host next to GitHub, GitL
 
 A service with `provides: ["notifications"]` delivers the user's notifications next to the desktop and the phone, described by `contributes.notifications`. OpenChamber keeps the account the user connects in Settings → Integrations and forwards three calls to `POST /notifications` (`NOTIFICATIONS_PROVIDER_PATH`): `auth.probe`, `auth.verify` and `notify` (`NOTIFICATIONS_PROVIDER_METHODS`, deadlines in `notificationsProviderTimeoutMs`); parse the body with `readNotificationsProviderRequest` and answer `{ ok, data }` or `{ ok: false, error }` (`NotificationsProviderResult`). The service reaches the channel's server only through `createNotificationsOutbound({ env: process.env }).request(handle, request)`, which goes through OpenChamber's outbound proxy; OpenChamber adds the token and keeps the request on the account's origin. The notification shape is `GuestNotification`, its kinds `GUEST_NOTIFICATION_KINDS`; the host's answer schemas are `notificationsProviderSchemasV1` in `@openchamber/sdk/schemas`. Full contract in [GUEST_SERVICES.md](https://github.com/openchamber/openchamber/blob/main/packages/sdk/GUEST_SERVICES.md#notification-channel-provides-notifications); reference: `examples/notification-webhook`.
 
-A service with `provides: ["tracker"]` is a work item tracker next to Linear, described by `contributes.tracker`. OpenChamber keeps the accounts the user connects on the tracker's card under Extension accounts in Settings → Integrations (a pasted token, or a browser sign-in it runs itself with the client the user enters) and forwards nine calls to `POST /tracker` (`TRACKER_PROVIDER_PATH`): `auth.probe`, `auth.verify`, `items.list`, `items.get`, `items.updateState`, `items.liveSummaries`, `states.list`, `containers.list` and `comments.create` (`TRACKER_PROVIDER_METHODS`, deadlines in `trackerProviderTimeoutMs`); parse the body with `readTrackerProviderRequest` and answer `{ ok, data }` in the neutral item shapes (`TrackerProviderItemSummary`, `TrackerProviderItem`) or `{ ok: false, error }` (`TrackerProviderResult`). A query that is a link your templates claim, or an identifier of your declared shape, is read through `items.get` first; a bare word `items.get` answers null for reaches `items.list` as a search after all. The service reaches the tracker's server only through `createTrackerOutbound({ env: process.env }).request(handle, request)`, which goes through OpenChamber's outbound proxy; OpenChamber adds the credential and keeps the request on the account's origin, and a read's handle sends `GET` only (`isTrackerProviderWriteMethod`). The host's answer schemas are `trackerProviderSchemasV1` in `@openchamber/sdk/schemas`. Full contract in [GUEST_SERVICES.md](https://github.com/openchamber/openchamber/blob/main/packages/sdk/GUEST_SERVICES.md#tracker-provides-tracker); reference: `examples/tracker-provider`.
+A service with `provides: ["tracker"]` is a work item tracker next to Linear, described by `contributes.tracker`. OpenChamber keeps the accounts the user connects on the tracker's card under Extension accounts in Settings → Integrations (a pasted token, or a browser sign-in it runs itself with the client the user enters; with `auth.login` the service may hold its own sign-in instead and answer `auth.status`) and forwards up to eleven calls to `POST /tracker` (`TRACKER_PROVIDER_PATH`): `auth.probe`, `auth.verify`, `auth.status`, `items.list`, `items.get`, `items.updateState`, `items.liveSummaries`, `states.list`, `containers.list`, `filters.list` and `comments.create` (`TRACKER_PROVIDER_METHODS`, deadlines in `trackerProviderTimeoutMs`); parse the body with `readTrackerProviderRequest` and answer `{ ok, data }` in the neutral item shapes (`TrackerProviderItemSummary`, `TrackerProviderItem`) or `{ ok: false, error }` (`TrackerProviderResult`); an answer may carry `health` beside `data` (`{ state: 'ok' }` or `{ state: 'needs-attention', reason }`) to set what the account's card says, never its `status`. A query that is a link your templates claim, or an identifier of your declared shape, is read through `items.get` first; a bare word `items.get` answers null for reaches `items.list` as a search after all. The service reaches the tracker's server only through `createTrackerOutbound({ env: process.env }).request(handle, request)`, which goes through OpenChamber's outbound proxy; OpenChamber adds the credential and keeps the request on the account's origin, and a read's handle sends `GET` only (`isTrackerProviderWriteMethod`). The host's answer schemas are `trackerProviderSchemasV1` in `@openchamber/sdk/schemas`. Full contract in [GUEST_SERVICES.md](https://github.com/openchamber/openchamber/blob/main/packages/sdk/GUEST_SERVICES.md#tracker-provides-tracker); reference: `examples/tracker-provider`.
 
 A service with `provides: ["quota"]` is a usage provider next to the built-in ones, described by `contributes.quota`. OpenChamber lists it from the manifest, asks it for usage the way it asks a built-in, one `usage.read` per refresh at `POST /quota` (`QUOTA_PROVIDER_PATH`, deadline `QUOTA_PROVIDER_TIMEOUT_MS`), with `input.credentials` holding the credential OpenCode stores for each listed provider (`QuotaProviderCredential`) and nothing else; parse the body with `readQuotaProviderRequest` and answer `{ ok, data }` with the result a built-in computes (`QuotaProviderUsageData`: `ok`, `configured`, `error`, `planLabel`, `usage.windows` and `usage.models` of `QuotaProviderWindow`) or `{ ok: false, error }` (`QuotaProviderResult`). OpenChamber derives the remaining share and the formatted strings itself. The host's answer schema is `quotaProviderSchemasV1` in `@openchamber/sdk/schemas`. Full contract in [GUEST_SERVICES.md](https://github.com/openchamber/openchamber/blob/main/packages/sdk/GUEST_SERVICES.md#usage-provider-provides-quota); reference: `examples/quota-provider`.
 

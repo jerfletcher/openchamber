@@ -397,6 +397,26 @@ after the command token and at most one following line break are removed.
 Slicing preserves instructions and formatting in later paragraphs. Splitting
 and rejoining tokens would discard line breaks and collapse argument spacing.
 
+### How a parsed command is dispatched
+
+The runtime sends a parsed slash command through `session.command` directly.
+It does not read `/api/command` first: on a cold project that catalog is an
+intentionally non-blocking snapshot, so it can be empty while plugins are
+still loading, and an empty snapshot is not evidence that the command is
+missing. `session.command` waits for the project's plugins to finish
+activating on the server, then runs the command. The command route has awaited
+`Plugin.awaitActivation` since OpenCode 2.2.4, the oldest version this app
+supports; catalog reads are the routes that answer before plugins load.
+
+If the command is still missing after activation, the run keeps the old
+behavior: it writes a synthetic note to the session saying the command did not
+run, then sends the expanded task prompt (snippets and the check context
+included) as plain text. This path covers new-session tasks; tasks that reuse
+an existing session go through the message queue's own slash-command handling.
+The dispatch has no separate timeout. The run's existing watchdog bounds it,
+and aborting the HTTP request would not stop a plugin command that has already
+started executing.
+
 ## New-session selection
 
 A task either pins them (`execution.providerID`, `modelID`, `variant`, `agent`)
@@ -618,16 +638,6 @@ inherited fields and primitive property reads, without asserting a validated
 goal interface. Native errors use the control owner's unchecked field reader,
 which preserves inherited error properties and nullish fallback behavior.
 
-### Why command templates are narrowed at lookup
-
-The pinned client's command type omits `template`. Lookup reads an existing
-property, including an inherited property, and checks for a primitive string.
-A missing or non-string template retains the original prompt-objective fallback.
-The client still receives command arguments through its `name` and `text`
-fields. Goal introductions use `resume: false`, and goals persist through the
-OpenChamber metadata store. `createSessionGoal` already declares its raw
-input fields, including the budget and persistence callback, as unchecked.
-
 ### Why the runtime has local dependency declarations
 
 `dependencies.d.ts` declares only the Luxon methods used here because the
@@ -712,6 +722,13 @@ Runtime state (`lastRunAt`, `nextRunAt`, `lastStatus`, `lastError`, `lastSession
 it continues to live in the project config state store.
 
 ## Loop reconciliation rules
+
+Account sync imports personal loop markdown through `importFile`. The
+import checks the file revision under the same lock used by panel edits,
+then atomically replaces the file. The receiving machine puts a local hold
+on the file before publishing imported bytes; discovery leaves it disabled
+and checks cannot run until someone enables it here. The hold and
+repository loop approvals stay on the machine.
 
 `projectConfigRuntime.reconcileLoopTasks(projectID, loops)` runs inside the
 project write lock on every `syncProject` when the project path is known:

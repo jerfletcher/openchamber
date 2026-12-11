@@ -76,6 +76,7 @@ mock.module('vscode', () => ({
 mock.module('./opencodeConfig', () => ({
   readConfig: mock(() => ({})),
   readConfigLayers: mock(() => ({ userConfig: {}, projectConfig: {}, customConfig: {}, mergedConfig: {}, paths: {} })),
+  readConfigSources: mock(() => []),
   removeProviderConfig: mock(),
   getProviderSources: mock(),
   getStoredProviderConfig: mock(),
@@ -83,6 +84,7 @@ mock.module('./opencodeConfig', () => ({
 }));
 mock.module('./opencodeAuth', () => ({
   getProviderAuth: mock(),
+  readOpenCodeCredentials: mock(async () => ({})),
   removeProviderAuth: mock(),
 }));
 mock.module('./quotaProviders', () => ({
@@ -90,6 +92,7 @@ mock.module('./quotaProviders', () => ({
   fetchQuotaForProvider: mock(),
   listConfiguredQuotaProviders: mock(),
 }));
+
 mock.module('./opencodeGoQuota', () => ({ fetchOpenCodeGoUsage: mock() }));
 mock.module('./quotaCredentials', () => ({
   credentialStatus: mock(),

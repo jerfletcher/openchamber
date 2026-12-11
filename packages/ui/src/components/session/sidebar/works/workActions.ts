@@ -137,9 +137,8 @@ export async function finishWorktreeWork(input: {
   }
 }
 
-export async function finishSpaceWork(input: {
+export async function finishFolderWork(input: {
   sessions: readonly Session[];
-  spaceId: string;
   directory: string;
   projectId: string;
   alreadyDone?: ReadonlySet<string>;
@@ -150,6 +149,18 @@ export async function finishSpaceWork(input: {
     return { kind: 'failed', error: new Error(`Could not mark ${failed.length} session(s) done`), doneFailed: failed.length };
   }
   leaveWorkFolder(input.sessions, input.directory, input.projectId);
+  return { kind: 'done' };
+}
+
+export async function finishSpaceWork(input: {
+  sessions: readonly Session[];
+  spaceId: string;
+  directory: string;
+  projectId: string;
+  alreadyDone?: ReadonlySet<string>;
+}): Promise<Extract<FinishWorktreeWorkOutcome, { kind: 'done' | 'failed' | 'cancelled' }>> {
+  const finished = await finishFolderWork(input);
+  if (finished.kind !== 'done') return finished;
   const running = useSpacesStore.getState().journey?.get(input.spaceId)?.state === 'running';
   if (running && !isAgentWorkingInSpace(useGlobalSessionStatusStore.getState(), input.spaceId)) {
     void runSpaceAction(input.spaceId, 'stop');
@@ -178,7 +189,8 @@ export const finishBulkDoneWork = (
   alreadyDone: ReadonlySet<string>,
   archiveOnDone: boolean,
 ): Promise<FinishWorktreeWorkOutcome> | null => {
-  const project = useProjectsStore.getState().projects.find((entry) => entry.id === work.projectId);
+  const project = useProjectsStore.getState().projects.find((entry) => entry.id === work.projectId)
+    ?? (work.group.machine && work.group.worktree ? { id: work.projectId, path: work.group.worktree.projectDirectory } : null);
   if (!project) return null;
   const { group } = work;
   const sessions = collectWorkSessions(group.sessions);
@@ -186,9 +198,10 @@ export const finishBulkDoneWork = (
   if (worktree) {
     const title = bulkDoneWorkLabel(group);
     const archive = archiveOnDone && canArchiveWorktrees() && !isWorktreeRemoving(worktree.path);
-    return finishWorktreeWork({ sessions, worktree, project: { id: project.id, path: project.path }, title, archive, alreadyDone });
+    return finishWorktreeWork({ sessions, worktree, project: { id: project.id, path: worktree.projectDirectory }, title, archive, alreadyDone });
   }
   const directory = normalizePath(group.directory ?? null);
   if (group.space && directory) return finishSpaceWork({ sessions, spaceId: group.space.id, directory, projectId: project.id, alreadyDone });
+  if (group.machine && directory) return finishFolderWork({ sessions, directory, projectId: project.id, alreadyDone });
   return null;
 };

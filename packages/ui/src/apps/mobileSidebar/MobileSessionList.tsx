@@ -13,6 +13,7 @@ import { SessionSidebarDateHeading } from '@/components/session/sidebar/sessionS
 import type { SessionSidebarRow } from '@/components/session/sidebar/sessionSidebarRowModel';
 import { isGroupWork } from '@/components/session/sidebar/works/sidebarWorks';
 import { useI18n } from '@/lib/i18n';
+import { traitsOf } from '@/lib/locations/traits';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useChildStoreManager } from '@/sync/sync-context';
@@ -25,6 +26,7 @@ import { MobileShowControl } from './mobileRowParts';
 import { findCurrentRowIndex } from './mobileCurrentRow';
 import { MobileSidebarFocusChip } from './MobileSidebarFocusChip';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
+import { RemoteSessionRow } from '@/components/session/sidebar/sessions/RemoteSessionRow';
 import { SidebarConversationRow, SidebarSearchArchivedCaption, SidebarSearchShowMore, SidebarSearchMore } from '@/components/session/sidebar/SidebarConversationRow';
 
 const FLAT_TEXT_INSET_PX = 12;
@@ -88,7 +90,7 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
             actions.openNewSessionDraft({ selectedProjectId: project.id, directoryOverride: project.normalizedPath, lead: true });
             phone.close();
           }}
-          onRemove={() => actions.removeProject(project.id)}
+          onRemove={traitsOf(project.normalizedPath).foreignDisk ? undefined : () => actions.removeProject(project.id)}
         />;
       }
       case 'group-header':
@@ -111,6 +113,8 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
         return <MobileRunRow row={row} geometry={geometry} toggleParent={model.groupProps.toggleParent} />;
       case 'draft':
         return <MobileDraftRow row={row} geometry={geometry} />;
+      case 'remote-session':
+        return <RemoteSessionRow row={row} renderRow={renderRow} onOpened={phone.close} />;
       case 'show-control':
         return <MobileShowControl
           more={row.more}

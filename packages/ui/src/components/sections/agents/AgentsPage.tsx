@@ -1,11 +1,12 @@
 import React from 'react';
+import { captureDraftGuard } from '@/lib/settings/draft-guard';
 import { modelVariantNames } from '@/lib/modelVariants';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui';
-import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
+import { hasSettingsCheckout, useSettingsDirectory } from '@/hooks/useSettingsDirectory';
 import { selectAgentsForDirectory, useAgentsStore, type AgentConfig, type AgentEntityEnvelope, type AgentMutationResult, type AgentRequest, type AgentRequestBody, type AgentScope, type AgentWithExtras } from '@/stores/useAgentsStore';
 import { useShallow } from 'zustand/react/shallow';
 import { ModelSelector } from './ModelSelector';
@@ -30,7 +31,6 @@ import {
   SettingsChipGroup,
   SETTINGS_NUMBER_INPUT_CLASS,
   SETTINGS_ICON_BUTTON_CLASS,
-  SETTINGS_CUSTOM_TRIGGER_CLASS,
   SETTINGS_HELPER_CLASS,
 } from '@/components/sections/shared/SettingsSection';
 import {
@@ -378,15 +378,19 @@ export const AgentsPage: React.FC = () => {
     }
 
     setIsCreating(true);
+    const { runtimeActive, draftActive } = captureDraftGuard(agentDraft, () => useAgentsStore.getState().agentDraft);
     try {
       const result = await createAgent(buildConfig(agentName, baselinesRef.current.get(selectionKey)), settingsDirectory);
+      if (!draftActive()) return;
       if (result.ok) {
         setAgentDraft(null);
+        if (useAgentsStore.getState().selectedAgentName === selectedAgentName) setSelectedAgent(agentName);
         toast.success(t('settings.agents.page.toast.created'));
       } else {
         toast.error(t('settings.agents.page.toast.createFailed'));
       }
     } catch (error) {
+      if (!runtimeActive()) return;
       console.error('Error creating agent:', error);
       const message = error instanceof Error && error.message ? error.message : t('settings.agents.page.toast.saveUnexpectedError');
       toast.error(message);
@@ -460,7 +464,7 @@ export const AgentsPage: React.FC = () => {
                     <span>{t('settings.common.scope.global')}</span>
                   </div>
                 </SelectItem>
-                <SelectItem value="project">
+                <SelectItem value="project" disabled={!hasSettingsCheckout(settingsDirectory)}>
                   <div className="flex items-center gap-2">
                     <Icon name="folder" className="h-3.5 w-3.5" />
                     <span>{t('settings.common.scope.project')}</span>
@@ -535,7 +539,7 @@ export const AgentsPage: React.FC = () => {
         >
           <ModelSelector
             disabled={!formReady}
-            directory={settingsDirectory ?? undefined}
+            directory={settingsDirectory}
             providerId={parseModelIdentifier(model)?.providerId ?? ''}
             modelId={parseModelIdentifier(model)?.modelId ?? ''}
             variant={variant}
@@ -552,7 +556,6 @@ export const AgentsPage: React.FC = () => {
               setVariant('');
               requestSave();
             }}
-            className={SETTINGS_CUSTOM_TRIGGER_CLASS}
           />
         </SettingsFieldRow>
 
@@ -607,7 +610,7 @@ export const AgentsPage: React.FC = () => {
           <NumberInput
             value={temperature}
             fallbackValue={0.7}
-            onValueChange={setTemperature}
+            onValueChange={(next) => { setTemperature(next); requestSave(); }}
             onClear={() => {
               setTemperature(undefined);
               requestSave();
@@ -651,7 +654,7 @@ export const AgentsPage: React.FC = () => {
           <NumberInput
             value={topP}
             fallbackValue={0.9}
-            onValueChange={setTopP}
+            onValueChange={(next) => { setTopP(next); requestSave(); }}
             onClear={() => {
               setTopP(undefined);
               requestSave();
@@ -690,7 +693,7 @@ export const AgentsPage: React.FC = () => {
           <NumberInput
             value={steps}
             fallbackValue={20}
-            onValueChange={setSteps}
+            onValueChange={(next) => { setSteps(next); requestSave(); }}
             onClear={() => {
               setSteps(undefined);
               requestSave();

@@ -2,10 +2,9 @@ import { recordRuntimeRequestDirectory } from './directoryRequests';
 import { getActiveRelayTunnel } from './relay/runtime-tunnel';
 import { TUNNEL_PARSE_BASE } from './relay/tunnel-payloads';
 import { buildRuntimeAuthHeaders, getRuntimeExtraHeadersSync } from './runtime-auth';
-import { isCapacitorApp } from './platform';
 import { observeRuntimeAuthResponse } from './runtime-auth-expiry';
 import { getRuntimeUrlResolver, type RuntimeUrlQuery } from './runtime-url';
-import { spaceDirectoryHeaders } from './spaces/space-route';
+import { remoteDirectoryHeaders } from './locations/location';
 
 export interface RuntimeFetchOptions extends RequestInit {
   query?: RuntimeUrlQuery;
@@ -71,14 +70,14 @@ const hasDirectoryHeader = (headers: HeadersInit | undefined): boolean => {
   return false;
 };
 
-const withSpaceDirectory = (input: string | URL | Request, init: RequestInit, directory: string | null | undefined): RequestInit => {
-  const spaceHeaders = spaceDirectoryHeaders(directory);
-  if (spaceHeaders === null || hasDirectoryHeader(init.headers)) return init;
+const withRemoteDirectory = (input: string | URL | Request, init: RequestInit, directory: string | null | undefined): RequestInit => {
+  const remoteHeaders = remoteDirectoryHeaders(directory);
+  if (remoteHeaders === null || hasDirectoryHeader(init.headers)) return init;
   if (input instanceof Request && input.headers.has('x-opencode-directory')) return init;
   const own: [string, string][] = !init.headers ? []
     : init.headers instanceof Headers ? Array.from(init.headers.entries())
     : Array.isArray(init.headers) ? init.headers : Object.entries(init.headers);
-  return { ...init, headers: [...own, ...Object.entries(spaceHeaders)] };
+  return { ...init, headers: [...own, ...Object.entries(remoteHeaders)] };
 };
 
 const activeRuntimeServiceRoot = (): string | null => {
@@ -155,8 +154,8 @@ const shouldAttachRuntimeAuth = (input: string | URL | Request): boolean => {
   }
 };
 
-const mobileRedirectPolicy = (input: string | URL | Request, init?: RequestInit): RequestInit | undefined =>
-  Object.keys(getRuntimeExtraHeadersSync()).length > 0 && isCapacitorApp() && shouldAttachRuntimeAuth(input)
+const credentialRedirectPolicy = (input: string | URL | Request, init?: RequestInit): RequestInit | undefined =>
+  Object.keys(getRuntimeExtraHeadersSync()).length > 0 && shouldAttachRuntimeAuth(input)
     ? { ...init, redirect: 'error' }
     : init;
 
@@ -270,7 +269,7 @@ const coalesceReadKey = (method: string, url: string, hasSignal: boolean, header
   if (url.includes('/event')) return null;
   if (url.includes('/api/config/settings')) return null;
   if (!COALESCE_READ_PATH.test(url)) return null;
-  return `GET ${url}\u0000${headers.get('x-opencode-directory') ?? ''}`;
+  return `GET ${url}\u0000${headers.get('x-opencode-directory') ?? ''}\u0000${headers.get('x-openchamber-settings-global') ?? ''}`;
 };
 
 type RuntimeRequestObserver = (request: { method: string; url: string; status: number | null; durationMs: number }) => void;
@@ -283,7 +282,7 @@ export const setRuntimeRequestObserver = (observer: RuntimeRequestObserver | nul
 export const runtimeFetch = async (rawInput: string | URL | Request, init: RuntimeFetchOptions = {}): Promise<Response> => {
   const { query, directory, ...ownInit } = init;
   const input = rawInput;
-  const requestInit = withSpaceDirectory(input, ownInit, directory);
+  const requestInit = withRemoteDirectory(input, ownInit, directory);
 
   const relay = getActiveRelayTunnel();
   const relayPath = relay ? extractRelayPath(input, query) : null;
@@ -310,7 +309,7 @@ export const runtimeFetch = async (rawInput: string | URL | Request, init: Runti
       : resolvedInput instanceof URL ? resolvedInput.toString()
       : String(resolvedInput);
     addRuntimeProxyHeaders(resolvedUrl, headers);
-    const networkInit = mobileRedirectPolicy(resolvedInput, { ...requestInit, headers });
+    const networkInit = credentialRedirectPolicy(resolvedInput, { ...requestInit, headers });
     doFetch = resolvedInput instanceof Request
       ? () => fetch(new Request(resolvedInput, networkInit))
       : () => fetch(resolvedInput, networkInit);
@@ -374,7 +373,7 @@ export const installRuntimeFetchBridge = (): void => {
   const originalFetch = window.fetch.bind(window);
   fetchBypassingRuntimeBridgeImpl = originalFetch;
   const nativeFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
-    originalFetch(input, mobileRedirectPolicy(input, init));
+    originalFetch(input, credentialRedirectPolicy(input, init));
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const relayResponse = await tryRelayFetch(input, init ?? {});
     if (relayResponse) return relayResponse;

@@ -88,7 +88,7 @@ function sanitizeInstallScope(scope: string) {
   return 'web';
 }
 
-function getOrCreateInstallId(scope = 'web') {
+export function getOrCreateInstallId(scope = 'web') {
   const configDir = getOpenChamberConfigDir();
   const normalizedScope = sanitizeInstallScope(scope);
   const idPath = path.join(configDir, `install-id-${normalizedScope}`);
@@ -510,7 +510,7 @@ export function isUnmanagedInstall() {
 }
 
 export function detectPackageManager() {
-  return detectPackageManagerDetails().packageManager;
+  return (cachedDetection ?? detectPackageManagerDetails()).packageManager;
 }
 
 function detectPackageManagerFromInstallPath(pkgPath: string) {

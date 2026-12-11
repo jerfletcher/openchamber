@@ -29,7 +29,7 @@ It is not a one-time mount callback. Mount your UI and register subscriptions on
 | `directory` | current project directory, or `null` |
 | `session` | `{ id, title, busy }` or `null`. Title falls back to the session id. `busy` is the live status. `model` and `agent` (the OpenCode agent) appear when the session has them. |
 | `surface` | `panel` on the rail, `dialog` in the attach window, `page` full-screen, `status` in the Work Status panel, `file` as a file editor in Files, `block` in a UI block in the chat |
-| `item` | what this surface was opened for, or `null`: the attached item the user clicked (the same fields you passed to `attach`, including `data`), a message (`kind: "message"`), or a session (`kind: "session"`) from one of your declared actions. See [Actions](/sdk/#actions-commands-and-the-badge). |
+| `item` | what this surface was opened for, or `null`: the attached item the user clicked (the same fields you passed to `attach`, including `data`), a message (`kind: "message"`), or a session (`kind: "session"`) from one of your declared actions. A link you claim with `contributes.links` gives `kind: "link"`, and the open button of one of your tool cards gives `kind: "tool"`. See [Actions](/sdk/#actions-commands-and-the-badge). |
 | `connection` | `{ connected, account }` for your integration |
 | `settings` | values of the fields you declared in `integration.settings` |
 | `device` | `{ formFactor, pointer, insets, keyboard }`: `phone`, `tablet` or `desktop`; `coarse` or `fine`; the safe-area insets in px; the px the on-screen keyboard covers. Sent again when one changes, such as a rotation or the keyboard. Older hosts leave it out. See [On the phone](/sdk/#on-the-phone). |
@@ -47,7 +47,7 @@ Access tokens never appear here or in a `request` result.
 | Call | What it does |
 | --- | --- |
 | `toast({ kind, message })` | show a toast in the app. `kind` is `info`, `success`, or `error`. |
-| `openUrl(url)` | open a URL; in the desktop app a local address opens in the browser panel beside the chat |
+| `openUrl(url)` | open a URL where the same link in a chat message opens. With a project open, an issue or pull request link from GitHub, GitLab or another forge opens in the Tracker beside the chat, or on the phone on the Issues and PRs board, while the user's "Open issues and pull requests in OpenChamber" setting is on. In the desktop app a local address opens in the browser panel beside the chat. |
 | `openSurface(surfaceId, options?)` | open a built-in panel or your own extension panel, optionally at a [destination](#panel-destinations) |
 | `writeClipboard(text)` | copy text. 1 to 32000 characters. |
 | `compose({ text, mode? })` | put text in the chat box without sending. `mode` is `append` (default) or `replace`. 1 to 16000 characters after trim. |
@@ -70,7 +70,8 @@ Access tokens never appear here or in a `request` result.
 | `onResolve(handler)` | register the handler for your slash commands. It gets `{ command, args }` and returns an attach item or `null`. |
 | `setBadge(count)` | mark your rail icon with a dot and put the count (0 to 999) in its tooltip, or `null` to clear it |
 | `openCommit(sha)` | open the Diff view on that commit of the current project. `sha` is 7 to 64 hex characters; OpenChamber reads the commit itself. |
-| `openWalkthrough({ base })` | open Walkthrough on This branch of the current project, compared with `base`: `main`, `origin/main`, or a full ref. The base becomes the branch's chosen base; the user can still change it and clicks Generate themselves. A base the repository does not have rejects with `NOT_FOUND` and changes nothing. The phone, Mini Chat and VS Code reject with `UNSUPPORTED`. |
+| `openWalkthrough({ base })` | open Walkthrough on This branch of the current project, compared with `base`: `main`, `origin/main`, or a full ref. The base becomes the branch's chosen base; the user can still change it and clicks **Generate walkthrough** themselves. A base the repository does not have rejects with `NOT_FOUND` and changes nothing. The phone, Mini Chat and VS Code reject with `UNSUPPORTED`. |
+| `pickModel({ current })` | show OpenChamber's own model picker and get the model the user chose, as `{ providerID, modelID }`, or `null` if they closed it |
 | `setHeight(px)` | set the height of your Work Status section. OpenChamber keeps it between 24 and 480 pixels; taller content scrolls inside your page. Other places ignore it. |
 | `onFileOpen(listener)` | file editors: get the file to edit, `{ path, name, readOnly }` plus `encoding: "text"` with `content`, or `encoding: "binary"` with `bytes`. Also makes Cmd/Ctrl+S in your page save. |
 | `onFileSnapshot(handler)` | file editors: return `{ content, version }` (or `{ bytes, version }` for a binary editor), the whole edited file. OpenChamber calls it to save and before switching to the source view or fullscreen. |
@@ -210,6 +211,25 @@ The snapshot is `{ kind: "shells", scope, shells, ended }`, with `scope` echoing
 
 OpenCode keeps an ended command's output for its latest 25 ended commands per directory. A stopped command loses its output right away. Reading a shell OpenChamber never saw, or output OpenCode no longer has, is `NOT_FOUND`. So is stopping a shell that is not running. An unapproved `shells` capability is `NOT_GRANTED`.
 
+## Project knowledge
+
+Declare `knowledge` in `contributes.capabilities`. The approval dialog says: "See the plans and todos in Project knowledge for every project you've added, including personal plans, and open a plan. Notes and agent memory stay private. Nothing can be changed." Use a `projectId` from `listProjects()`. Absolute file paths and the Chats knowledge root also stay private.
+
+| Method | Result |
+| --- | --- |
+| `listKnowledge(projectId, options?)` | A snapshot with up to 200 plans and 200 todos. Pass `plansOffset` or `todosOffset` to read later pages |
+| `onKnowledge(projectId, listener)` | The first page and changes to that snapshot. Await registration for the unsubscribe function. Shares the limit of 32 subscriptions per frame |
+| `readKnowledgePlan(projectId, planId)` | `{ id, title, body }`. A plan file over 800,000 bytes can still appear in the list. Reading or opening it returns `FILE_TOO_LARGE` |
+| `openKnowledgePlan(projectId, planId)` | Shows a specific plan in Notes. The project must already be the one Notes shows for the frame. Use `openSurface('notes', { tab: 'plans' })` to open the tab alone |
+
+Offsets are non-negative safe integers starting at 0 in each list's current order. Changes can shift entries between requests. Watch `onKnowledge` and compare `plansTotal` and `todosTotal` while paging. The totals count available entries before paging. `complete` is `true` only if the snapshot is ready, includes both full lists, and has no shared plans folder error.
+
+The list waits for a fresh read. `loading` marks a subscription's first load. Refreshing loaded data keeps it `ready`. `error` may retain earlier data. Plan step counts can lag after file-tool edits until the next Project knowledge change, window focus, or reconnect.
+
+Plans listed directly from the shared folder include their file name in the ID, for example `shared:roadmap.md`. A plan's `sessionId` is the session the plan was last sent to, or `null`.
+
+Without approval, calls return `NOT_GRANTED`. An unregistered project or a missing plan or file is `NOT_FOUND`. Opening a plan in another registered project returns `HOST_REJECTED`; open a session in that project first. Opening without a directory is `NO_DIRECTORY`. Electron Mini Chat supports reads but returns `UNSUPPORTED` for opening a plan. VS Code does not load extensions.
+
 ## Microphone
 
 With the `microphone` capability, `openMicrophone()` gives your panel the user's microphone as a `MediaStream`. Your frame can't call `getUserMedia` itself, since the browser refuses it to a sandboxed frame, so OpenChamber captures the audio and streams it in.
@@ -226,6 +246,17 @@ button.addEventListener("click", async () => {
 Open it from a click inside your frame: the audio starts only from the user's gesture. Check `features.microphone` in `onReady` first; older hosts and hidden background frames answer `UNSUPPORTED`. One microphone is open per frame, so a second call while it's open is `HOST_REJECTED`. A refusal by the user or the system is `DENIED`, no input device is `NOT_FOUND`, and an unapproved capability is `NOT_GRANTED`.
 
 `close()` stops the capture and ends the track. `onEnded` tells you when OpenChamber stopped it on its own: `revoked` when the user withdrew the capability or paused the extension, `device-lost` when the device went away. Reloading or removing the frame stops it too. The stream is mono, with echo cancellation, noise suppression and auto gain on.
+
+## Model picker
+
+`pickModel()` opens the model picker from the chat input, with its search, Favorites, Recent and provider groups. Your extension gets the model the user chose and nothing else: no model list, no provider settings, no keys. It needs no capability.
+
+```ts
+const model = await host.pickModel({ current: saved });
+if (model) save(model.providerID, model.modelID);
+```
+
+The call resolves with `null` when the user closes the picker, and it waits for them for up to 24 hours. `current` marks the model you already have as selected. Call it from a click inside your frame; without one the call is `HOST_REJECTED`. Check `features.modelPicker` in `onReady` first; older versions of OpenChamber answer `UNSUPPORTED`. One picker is open at a time, so a second call while it's open is `HOST_REJECTED`.
 
 ## Persistent extension data
 
@@ -474,9 +505,9 @@ A service can be a work item tracker next to Linear: declare `provides: ["tracke
 }
 ```
 
-The user connects accounts on the tracker's card under Extension accounts: a token, or a browser sign-in when you declare `auth.oauth` (OpenChamber runs the sign-in with the client id the user enters and keeps the tokens). Your service never sees a credential. `urls.item` are templates for an item's address, with `{id}` for the identifier (also as `?name={id}` when it travels in the query); OpenChamber compiles them so pasted links become linked items. `identifier` says what the key looks like: `key-number` (`PROJ-42`), `number`, or `short-code`.
+The user connects accounts on the tracker's card under Extension accounts: a token, or a browser sign-in when you declare `auth.oauth` (OpenChamber runs the sign-in with the client id the user enters and keeps the tokens). Your service never sees those credentials. When your service already holds its own sign-in, such as a token the user gave your panel or a CLI login, declare `auth.login: { kind: "service", hint }`: the card shows the account your service reports, or `hint` while it reports none, and OpenChamber stores nothing for it. `urls.item` are templates for an item's address, with `{id}` for the identifier (also as `?name={id}` when it travels in the query); OpenChamber compiles them so pasted links become linked items. `identifier` says what the key looks like: `key-number` (`PROJ-42`), `number`, or `short-code`.
 
-OpenChamber forwards nine calls to `POST /tracker`: `auth.probe` and `auth.verify`, the reads `items.list`, `items.get`, `items.liveSummaries`, `states.list` and `containers.list`, and the writes `items.updateState` and `comments.create`. Read each with `readTrackerProviderRequest`, answer in the neutral item shapes, and reach the tracker's server only through the outbound helper, which posts your request to OpenChamber with the call's handle; OpenChamber adds the credential and keeps the request on the account's server. A read's handle sends `GET` only.
+OpenChamber forwards ten calls to `POST /tracker`: `auth.probe`, `auth.verify` and `auth.status` (sent only with `auth.login`), the reads `items.list`, `items.get`, `items.liveSummaries`, `states.list` and `containers.list`, and the writes `items.updateState` and `comments.create`. Read each with `readTrackerProviderRequest`, answer in the neutral item shapes, and reach the tracker's server only through the outbound helper, which posts your request to OpenChamber with the call's handle; OpenChamber adds the credential and keeps the request on the account's server. A read's handle sends `GET` only. A call made with your service's own sign-in gets a handle the outbound helper refuses: reach the server with your own credential.
 
 ```ts
 import { TRACKER_PROVIDER_PATH, createTrackerOutbound, readTrackerProviderRequest } from "@openchamber/sdk";

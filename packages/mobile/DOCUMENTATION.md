@@ -55,7 +55,9 @@ and not in Settings (`lib/mobileWorkspaceTabs.ts`).
 - A loopback URL resolves to an app-owned TCP listener on `127.0.0.1`, one per
   remote port. Each accepted connection is carried by the renderer over the
   authenticated `/api/dev-tunnel` WebSocket, through the relay when the
-  connection is a relay one. A relay runtime counts as remote whatever base URL
+  connection is a relay one. A space's or another machine's dev server is the
+  same tunnel with that upstream's root as `directory` in its path
+  (`/spaces/<id>`, `/nodes/<id>`), one listener per upstream and port. A relay runtime counts as remote whatever base URL
   it names: on the phone it is the shell's own `https://localhost`.
 - Native code moves opaque bytes only (Android `MobileDevTunnelPlugin`,
   ServerSocket; iOS `MobileDevTunnel.swift`, NWListener). Nothing rewrites the
@@ -100,6 +102,37 @@ A cross-origin frame reports full loads at most, never `pushState`, so a
 count misses every navigation of a single-page app and over-counts a reload.
 An over-count walks back into the app's own routes. The WebView's history
 holds every navigation, and the guard marks where the page's part of it starts.
+
+# Sealed push for account devices (v2)
+
+A push sealed to an OpenChamber account device arrives as `enc` = `v2.` + base64 of `ephemeralPublicKey (65, uncompressed P-256) || nonce (12) || ciphertext || tag (16)`. The AES-256-GCM key is HKDF-SHA256 over ECDH between the ephemeral key and the phone's static P-256 key (empty salt, info `openchamber-push-v2`, 32 bytes); the additional data is `instanceId.deviceId`, with `instanceId` from the push. The plaintext is `{ title, body, url?, sessionId? }` and is shown exactly as v1's; a sealed `sessionId` fills the push's `sessionId` only when the push has none. The server side is `sealPushContentV2` in `packages/web/server/lib/notifications/push-seal.ts`. v1 (`v1.`, a shared 32-byte key) is unchanged and keeps its own key.
+
+## Ownership
+
+- iOS: `AppDelegate.swift` makes the key once (`pushSealPrivateKeyV2`) and keeps its `rawRepresentation` in the App Group defaults under `pushSealKeyV2`, next to v1's `pushSealKey`. The public JWK reaches the web layer as the document-start global `__OPENCHAMBER_PUSH_SEAL_JWK__` (JSON text, empty when the App Group is unavailable). `PushSealDevices.set` (`PushSealDevices.swift`) writes the account device ids as a JSON array under `pushSealDeviceIdsV2`. `NotificationService.openSealedV2` opens the push.
+- Android: `PushSealKeyV2.java` makes a `secp256r1` pair once and keeps it in the private preferences `openchamber_push` (private key PKCS#8 under `pushSealKeyV2`, public key X.509 under `pushSealPublicKeyV2`, because Java cannot derive the public point from the private key alone). `PushKey.sealPublicJwk` and `PushKey.setSealDeviceIds` (`PushKeyPlugin.java`) expose the JWK and store the device ids (`pushSealDeviceIdsV2`). `SealedPushMessagingService` opens `v2.` with it.
+- Web layer: `packages/ui/src/apps/mobilePushSealKey.ts` (`readPushSealPublicJwk`, `writePushSealDeviceIds`).
+
+## Account enrolment push
+
+When another device asks to join the account, the account backend itself sends a `v2.` push to the account's enrolled phones: data `{ enc, kind: "enrolment", tag: "enrolment.<id>" }` with no `instanceId`, and a visible fallback alert ("OpenChamber" / "New activity"). Its additional data is `account.<deviceId>` instead of `<instanceId>.<deviceId>`, tried for each stored device id as for a host push; `kind: "enrolment"` is what selects the `account` scope, and only a `v2.` seal is accepted for it. The sealed content is `{ kind: "enrolment", enrolmentId, deviceName, deviceKind, title, body }`.
+
+- The phone builds the text from `deviceName` and does not show the sealed English strings: "Add this new device?" / "Add <deviceName> to your account?". Android takes both from string resources (`enrolment_push_title`, `enrolment_push_body`), translated like the rest of its strings. The iOS notification service extension has no localization of its own, so it shows the English text.
+- A tap opens `openchamber://settings/account`: the phone puts it in the notification's `url` (userInfo on iOS, the tap intent's extras on Android), as a host push's sealed link, and `notificationTapIntent` routes it to the Account settings page.
+- A push that cannot be opened, whose sealed `kind` is not `enrolment`, or whose `deviceName` is empty keeps the fallback text and opens the app without a target.
+- On Android the push must arrive as a data message, as host pushes do: a message with a notification block is shown by the system and never reaches `SealedPushMessagingService`. Without a sealed text it shows the data's `title`, else "OpenChamber", with an empty body.
+
+## Invariants
+
+- The extension and the messaging service try each stored device id as additional data; a push for an id this phone did not store, or from another instance, stays generic.
+- A sender point off the curve is refused: CryptoKit's `x963Representation` initializer throws, and Android checks the curve equation before building the key.
+- Any failure leaves the generic text the relay sent.
+
+## Decisions
+
+### Why the v2 key lives in App Group defaults and app preferences, not the Keychain or Keystore
+
+It has the same protection as the v1 key next to it. On iOS the notification service extension runs in its own process and reads the App Group, as it already does for v1. On Android, ECDH with a Keystore key needs API 31 and the app's minimum is 24, so the key stays in app-private preferences like v1's. The device-id list is not secret; it sits beside the key so the extension and the messaging service can read it without the app running.
 
 # Checking push handling without a device
 
@@ -209,7 +242,8 @@ The app icon's long-press menu is declared natively on each shell: static `UIApp
 
 ## Invariants
 
-- No `openchamber://` link, notification tap or intent another app can send starts or confirms a recording. Only the Dictate quick action does, through the native `ShortcutRequests` channel.
+- No `openchamber://` link, notification tap or intent another app can send starts or confirms a recording. Only the Dictate quick action does, through the native `ShortcutRequests` channel. On Android the digital-assistant gesture reaches the same channel through the Dictate alias.
+- The assistant gesture does nothing while the keyguard is up: the activity would open behind it and record to nobody.
 - A Dictate request is delivered once: a restored or Recents-relaunched Android activity, and Capacitor's replay of the launch intent into `onNewIntent`, do not deliver it again.
 
 ## Decisions
@@ -218,6 +252,18 @@ The app icon's long-press menu is declared natively on each shell: static `UIApp
 
 Any app or web page can open an `openchamber://` link, and a link that starts the microphone would let it record the user, so Dictate carries no link. iOS delivers a quick action only from SpringBoard: `SceneDelegate` recognizes the Dictate item by its type and puts it in the `ShortcutRequests` inbox (`ShortcutRequests.swift`), the channel Siri and Shortcuts requests already use. On Android the shortcut targets the unexported `DictateShortcut` activity alias of `MainActivity`; another app cannot start an unexported component, while the launcher starts shortcuts as this app and may. `MainActivity` checks the intent's component (`DictateShortcut.java`) and hands the request to `ShortcutRequestsPlugin.java`. The page (`packages/ui/src/lib/nativeShortcutRequests.ts`) brings chat to the front and opens a new draft whose composer starts recording.
 
+### Why the Android assistant gesture is a voice-interaction service and not an `ACTION_ASSIST` activity
+
+Pressing and holding the power button starts the digital assistant the user picked, and OpenChamber can be that assistant. An app becomes selectable either with an exported activity that handles `ACTION_ASSIST` or with a `VoiceInteractionService`. Any installed app can start an exported activity with any action, so an `ACTION_ASSIST` filter on `MainActivity` would let another app start the microphone. The service and its session service require `BIND_VOICE_INTERACTION`, which only the system holds, so only the gesture reaches `AssistantDictateSessionService`. The session shows no UI: it starts the unexported Dictate alias from inside the app and finishes, so the gesture and the quick action are one path. Android refuses voice-interaction metadata without a recognition service, so `AssistantRecognitionService` exists and refuses every request; transcription happens on the OpenChamber server. Its `selectableAsDefault="false"` keeps the system from falling back to it as the phone's speech recognizer.
+
+### Why the assistant needs Android 12
+
+Up to Android 11, choosing an assistant also made its recognition service the phone's default speech recognizer, and every app that asks the platform for speech recognition would get OpenChamber's refusal. Android 12 stopped doing that, so the three assistant services are enabled from API 31 only (`values-v31/bools.xml`).
+
+### Why the service turns off assist context
+
+By default every press has the system capture the foreground app's view text and a screenshot and deliver them to the assistant. The session only opens the app, so `AssistantDictateService.onReady` disables both and no other app's content crosses into this process.
+
 ### Why the Android title lives in `values-*/strings.xml`
 
 `shortcuts.xml` points `android:shortcutShortLabel` at `@string/shortcut_new_session`, `@string/shortcut_waiting` and `@string/shortcut_dictate`, so the launcher reads the title from the app's resources and Android resolves it per device language without the app running. The keys therefore exist in the default `values/strings.xml` and in every shipped `values-*` file, New session carrying the same wording as that locale's `tile_new_session` (the quick-settings tile) so the two home-screen-adjacent surfaces say one thing, and Waiting on me the wording of the sidebar's *Waiting on me* section template, which is what the list it opens shows. The file lists are not identical by name across the shells: iOS spells Hebrew `he` where the Android resources use `iw`.
@@ -225,3 +271,24 @@ Any app or web page can open an `openchamber://` link, and a link that starts th
 ### Why the iOS title is an InfoPlist.strings key and not the Swift table the share extension uses
 
 SpringBoard builds the menu before the app runs, so only iOS can translate the title, and it does so by looking the plist value up in the phone's `InfoPlist.strings`. A title built at runtime would replace the static item the system already registered and would stay English until the first launch. Each shipped language therefore has a `<lang>.lproj/InfoPlist.strings`, and `SHORTCUT_NEW_SESSION_TITLE`, `SHORTCUT_WAITING_TITLE` and `SHORTCUT_DICTATE_TITLE` in the plist are the keys they answer. The share extension's lines are runtime copy rather than plist values, which is why those stay in Swift (`ShareStrings.swift`). Xcode spells Hebrew `he` where the Android resources use `iw`; both are the same language.
+
+## Account keys (`AccountKey` plugin)
+
+### Ownership
+
+`AccountKey` (iOS `App/AccountKey.swift`, Android `AccountKeyPlugin.java` with `AccountKeyFormats.java`) keeps the phone's two account-storage key pairs and the key state the web layer writes (`packages/ui/src/lib/account/phoneKeys.ts`). The ceremonies and the runtime are `@openchamber/account-core`; the plugin only makes keys, agrees, signs and stores. An alias is `<accountId>.<deviceId>`, so a sign-out that gives the phone a new device id never meets old keys.
+
+### Invariants
+
+- iOS: keys in the Secure Enclave on a device and as Keychain keys on the simulator (it has no enclave), accessible after first unlock, this device only, labelled `openchamber.accountkey`; the state is a Keychain generic password in the service `com.openchamber.app.accountkey.state`. Keychain items outlive an uninstall, so the first launch of a fresh install (no `openchamber.accountkey.installed` marker in `UserDefaults`) deletes them.
+- Android: the signing pair is always a Keystore key. Key agreement inside the Keystore needs API 31, so on API 24 to 30 the ECDH pair is a software key whose private part is sealed by a Keystore AES-GCM key; StrongBox is tried first and used only when its self-test passes. A stored key is used where it was made: a phone updated from API 30 to 31 keeps reading its software key, and only new keys go into the Keystore.
+- Android, API 31 and later: a Keystore ECDH key can still be software-backed. A phone whose TEE cannot do key agreement (seen on a Redmi M2007J20CG, API 31: securityLevel 0, `isInsideSecureHardware` false) keeps the ECDH key in the Keystore's software implementation: not extractable by the app, but without hardware protection. The signing key and the AES wrapping key were in the TEE on the same phone.
+- Public keys cross the bridge as raw 65-byte points in standard base64, signatures as 64-byte P1363, shared secrets as the raw X coordinate.
+
+### Testing on the simulator
+
+The stock simulator build is unsigned, and the Keychain refuses it with -34018. Build it ad-hoc signed (`CODE_SIGN_IDENTITY=-`, `CODE_SIGNING_ALLOWED=YES`, no team) into its own `-derivedDataPath`: a shared DerivedData lets another worktree's build replace the app. Target the simulator by UDID, never `booted`, when more than one is running. The scanner is stripped from simulator builds; an add-device or join-account QR is "scanned" with `xcrun simctl openurl <udid> '<openchamber://… link>'`, which opens the app the way the system camera does.
+
+### Why a Capacitor plugin is never the value a promise resolves to
+
+A Capacitor plugin object is a proxy that answers every property, `then` included, so a promise that resolves to the plugin itself treats it as a thenable, calls its `then` and never settles. Code that loads a plugin lazily destructures it inside the `then` callback or wraps it (`{ plugin }`) before returning it (`packages/ui/src/lib/account/phoneNotifications.ts`).

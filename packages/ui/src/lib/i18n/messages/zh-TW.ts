@@ -1,6 +1,7 @@
 import type { I18nKey } from './en';
 import { settingsDict } from './zh-TW.settings';
 import { linearIssuePickerI18n } from './linear-issue-picker.i18n';
+import { machineWorkI18n } from './machine-work.i18n';
 import { referencePickerI18n } from './reference-picker.i18n';
 import { repositoryDiscussionsI18n } from './repository-discussions.i18n';
 import { sessionMenuHintsI18n } from './session-menu-hints.i18n';
@@ -11,18 +12,22 @@ import { pluginPanelI18n } from './plugin-panel.i18n';
 import { surfacePanelI18n } from './surface-panel.i18n';
 import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
+import { fileDownloadsI18n } from './file-downloads.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
+import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -31,13 +36,17 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
+import { workStatusAccountsI18n } from './work-status-accounts.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
+import { usageAccountSourceI18n } from './usage-account-source.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
 import { consoleBudgetsI18n } from './console-budgets.i18n';
 import { imageToolI18n } from './image-tool.i18n';
 import { sharePagesI18n } from './share-pages.i18n';
 import { receivedPagesI18n } from './received-pages.i18n';
+import { accountPagesI18n } from './account-pages.i18n';
 import { memoryDreamingI18n } from './memory-dreaming.i18n';
 import { usageToolI18n } from './usage-tool.i18n';
 import { externalOpenCodePluginI18n } from './external-opencode-plugin.i18n';
@@ -50,10 +59,15 @@ import { androidWidgetsI18n } from './android-widgets.i18n';
 import { selectionApprovalI18n } from './selection-approval.i18n';
 import { snippetsI18n } from './snippets.i18n';
 import { sidebarWorkI18n } from './sidebar-work.i18n';
+import { machinesInWindowI18n } from './machines-in-window.i18n';
+import { machineDelegationI18n } from './machine-delegation.i18n';
+import { machineSatellitesI18n } from './machine-satellites.i18n';
+import { machinesUnifiedI18n } from './machines-unified.i18n';
 import { sidebarSectionsI18n } from './sidebar-sections.i18n';
 import { worktreeArchiveI18n } from './worktree-archive.i18n';
 import { operatorChildrenI18n } from './operator-children.i18n';
 import { leadI18n } from './lead.i18n';
+import { syncedItemsI18n } from './synced-items.i18n';
 import { omniSearchI18n } from './omni-search.i18n';
 import { overviewI18n } from './overview.i18n';
 import { isolatedSpacesI18n } from './isolated-spaces.i18n';
@@ -96,6 +110,12 @@ import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
 export const dict: Record<I18nKey, string> = {
+  'agents.builtin.build': '開發',
+  'agents.builtin.plan': '規劃',
+  'agents.builtin.general': '通用',
+  'agents.builtin.explore': '探索',
+  'settings.appearance.font.system': '系統字型',
+  'settings.appearance.font.systemMono': '系統等寬字型',
   'quota.family.zen': 'Zen 模型',
   'quota.value.requests': '請求數：{count}',
   'quota.value.spent': '已花費 {spent}',
@@ -217,6 +237,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.publish.cancelled': '已取消 push，沒有傳送任何內容。',
   'gitView.publish.succeeded': '已 push',
   ...linearIssuePickerI18n['zh-TW'],
+  ...machineWorkI18n['zh-TW'],
   ...referencePickerI18n['zh-TW'],
   ...repositoryDiscussionsI18n['zh-TW'],
   ...sessionMenuHintsI18n['zh-TW'],
@@ -227,18 +248,22 @@ export const dict: Record<I18nKey, string> = {
   ...surfacePanelI18n['zh-TW'],
   ...fileArtifactsI18n['zh-TW'],
   ...fileContentSearchI18n['zh-TW'],
+  ...fileDownloadsI18n['zh-TW'],
   ...fileEditorAidsI18n['zh-TW'],
   ...htmlRenderI18n['zh-TW'],
+  ...mcpAppsI18n['zh-TW'],
   ...browserAuthI18n['zh-TW'],
+  ...accountLoginI18n['zh-TW'],
   ...documentToolbarI18n['zh-TW'],
   ...uiBlocksI18n['zh-TW'],
-  ...updateDialogCanaryI18n['zh-TW'], ...updateIdleI18n['zh-TW'],
+  ...updateDialogCanaryI18n['zh-TW'], ...updateIdleI18n['zh-TW'], ...connectLinkHeadersI18n['zh-TW'], ...machineUpdateI18n['zh-TW'],
   ...aboutReleaseNotesI18n['zh-TW'],
   ...themePackageI18n['zh-TW'],
   ...connectionUnavailableI18n['zh-TW'],
   ...partLoadFailedI18n['zh-TW'],
   ...updateCheckErrorsI18n['zh-TW'],
   ...secretRequestI18n['zh-TW'],
+  ...folderGoneI18n['zh-TW'],
   ...questionsInChatI18n['zh-TW'],
   ...sessionNoticesI18n['zh-TW'],
   ...settingsHintsI18n['zh-TW'],
@@ -247,13 +272,17 @@ export const dict: Record<I18nKey, string> = {
   ...sessionWarmingI18n['zh-TW'],
   ...sessionCostI18n['zh-TW'],
   ...connectionHeartbeatI18n['zh-TW'],
+  ...machineUsageI18n['zh-TW'],
   ...openCodeProxyI18n['zh-TW'],
+  ...workStatusAccountsI18n['zh-TW'],
   ...compactionSettingsI18n['zh-TW'],
+  ...usageAccountSourceI18n['zh-TW'],
   ...heapSnapshotI18n['zh-TW'],
   ...consoleBudgetsI18n['zh-TW'],
   ...imageToolI18n['zh-TW'],
   ...sharePagesI18n['zh-TW'],
   ...receivedPagesI18n['zh-TW'],
+  ...accountPagesI18n['zh-TW'],
   ...memoryDreamingI18n['zh-TW'],
   ...usageToolI18n['zh-TW'],
   ...externalOpenCodePluginI18n['zh-TW'],
@@ -265,10 +294,15 @@ export const dict: Record<I18nKey, string> = {
   ...androidWidgetsI18n['zh-TW'],
   ...snippetsI18n['zh-TW'],
   ...sidebarWorkI18n['zh-TW'],
+  ...machinesInWindowI18n['zh-TW'],
+  ...machineDelegationI18n['zh-TW'],
+  ...machineSatellitesI18n['zh-TW'],
+  ...machinesUnifiedI18n['zh-TW'],
   ...sidebarSectionsI18n['zh-TW'],
   ...worktreeArchiveI18n['zh-TW'],
   ...operatorChildrenI18n['zh-TW'],
   ...leadI18n['zh-TW'],
+  ...syncedItemsI18n['zh-TW'],
   ...omniSearchI18n['zh-TW'],
   ...overviewI18n['zh-TW'],
   ...isolatedSpacesI18n['zh-TW'],
@@ -365,7 +399,9 @@ export const dict: Record<I18nKey, string> = {
   'common.language.turkish': '土耳其語',
   'common.language.arabic': '阿拉伯語',
   'common.language.hebrew': '希伯來語',
+  'common.language.italian': '義大利語',
   'common.language.dutch': '荷蘭語',
+  'common.language.galician': '加利西亞語',
   'common.revealPath.finder': '在 Finder 中顯示',
   'common.revealPath.fileExplorer': '在檔案總管中開啟',
   'common.revealPath.fileManager': '在檔案管理員中開啟',
@@ -397,9 +433,9 @@ export const dict: Record<I18nKey, string> = {
   'mobile.connect.notice.unreachable': '無法連線至 {label}。請確認伺服器正在執行。',
   'mobile.connect.notice.relayLimit': "Relay 拒絕了與 {label} 的連線：裝置或重新連線次數過多。請在另一台裝置上關閉 OpenChamber，或等待一分鐘，然後點按 {label} 重試。",
   'mobile.connect.notice.authExpired': '對 {label} 的存取已過期或被撤銷。請重新登入。',
-  'mobile.connect.recovery.description': '無法連線至已儲存的伺服器。請確認它正在執行，或選擇其他執行個體。',
+  'mobile.connect.recovery.description': '無法連線至已儲存的伺服器。請確認它正在執行，或選擇其他機器。',
   'mobile.connect.scanQr': '掃描 QR code',
-  'mobile.connect.welcome.scanHint': '在電腦上開啟「新增裝置」顯示 QR 代碼，然後在這裡掃描。',
+  'mobile.connect.welcome.scanHint': '在電腦上開啟「{computer}」，選擇「{phone}」。建立 QR 代碼後在這裡掃描。',
   'mobile.connect.advanced': '進階',
   'mobile.connect.manual.toggle': '透過位址連線',
   'mobile.connect.scan.permissionDenied': '相機存取已關閉。請在「設定」中開啟以掃描 QR code。',
@@ -408,7 +444,6 @@ export const dict: Record<I18nKey, string> = {
   'mobile.connect.scan.unsupported': 'QR code 掃描僅在已安裝的行動應用程式中可用。',
   'mobile.connect.firstRun.title': '你的代理，隨時隨地。',
   'mobile.connect.firstRun.description': '連線到電腦上執行的 OpenChamber。',
-  'mobile.connect.firstRun.scanHint': '來自「新增裝置」',
   'mobile.connect.firstRun.addressHint': 'URL 和權杖',
   'mobile.connect.lastConnected': '上次連線',
   'mobile.connect.saved.other': '其他',
@@ -421,16 +456,16 @@ export const dict: Record<I18nKey, string> = {
   'mobile.connect.error.relayLimit': "Relay 拒絕了連線：裝置或重新連線次數過多。請在另一台裝置上關閉 OpenChamber，或等待一分鐘後重試。",
   'mobile.connect.error.authRequired': '此伺服器需要密碼或用戶端權杖。',
   'mobile.connect.error.passwordFailed': '無法解鎖該伺服器。請檢查密碼。',
-  'mobile.instances.addTitle': '新增執行個體',
+  'mobile.instances.addTitle': '新增機器',
   'mobile.instances.addManual': '透過位址新增',
-  'mobile.instances.editTitle': '編輯執行個體',
+  'mobile.instances.editTitle': '編輯機器',
   'mobile.instances.edit': '編輯',
   'mobile.instances.delete': '刪除',
   'mobile.instances.confirmDeleteAria': '確認刪除 {label}',
   'mobile.instances.cancelEdit': '取消',
   'mobile.instances.label.label': '名稱',
   'mobile.instances.label.placeholder': '選填顯示名稱',
-  'mobile.instances.saveNew': '儲存執行個體',
+  'mobile.instances.saveNew': '儲存機器',
   'mobile.instances.status.connectedDirect': '已連線 · 區域網路',
   'mobile.instances.status.connectedRelay': '已連線 · 私人中繼',
   'mobile.instances.saveEdit': '儲存變更',
@@ -452,7 +487,7 @@ export const dict: Record<I18nKey, string> = {
   'mobile.menu.files': '檔案',
   'mobile.menu.git': 'Git',
   'mobile.menu.terminal': '終端機',
-  'mobile.menu.instances': '執行個體',
+  'mobile.menu.instances': '機器',
   'mobile.menu.update': '更新',
   'mobile.menu.settings': '設定',
   'mobile.sessions.newChatCta': '在 {project} 中新增聊天',
@@ -543,21 +578,21 @@ export const dict: Record<I18nKey, string> = {
   'mobile.changes.diffDetail.imageUnavailable': '行動版變更尚不支援圖片 diff。',
   'mobile.settings.placeholder.title': '設定',
   'mobile.settings.placeholder.description': '行動版連線與應用程式設定會顯示在這裡。',
-  'header.services.remoteUpdate.title': '遠端實例更新',
+  'header.services.remoteUpdate.title': '機器更新',
   'header.sourceControl.connectedWithLogin': '{provider}：{login}',
   'header.sourceControl.connected': '{provider} 已連線',
   'header.sourceControl.avatarWithLogin': '{login} 頭像',
   'header.sourceControl.avatar': '{provider} 頭像',
   'header.sourceControl.accountsTitle': '{provider} 帳戶',
   'header.services.remoteUpdate.checking': '正在檢查更新...',
-  'header.services.remoteUpdate.upToDate': '此實例已是最新。',
-  'header.services.remoteUpdate.available': '此實例可更新到版本 {version}。',
-  'header.services.remoteUpdate.error': '無法檢查遠端實例更新',
+  'header.services.remoteUpdate.upToDate': '此機器已是最新。',
+  'header.services.remoteUpdate.available': '此機器可更新到版本 {version}。',
+  'header.services.remoteUpdate.error': '無法檢查機器更新',
   'header.services.remoteUpdate.actions.open': '更新',
   'desktopHostSwitcher.status.checking': '檢查中',
   'desktopHostSwitcher.status.updateRecommended': '建議更新',
   'desktopHostSwitcher.status.incompatible': '不相容',
-  'onboarding.remoteConnection.probe.updateRecommendedMessage': '此實例正在執行不同版本的 OpenChamber。你可以連線；如果功能異常，請更新兩端應用程式。',
+  'onboarding.remoteConnection.probe.updateRecommendedMessage': '此機器正在執行不同版本的 OpenChamber。你可以連線；如果功能異常，請更新兩端應用程式。',
   'onboarding.remoteConnection.probe.incompatibleMessage': '伺服器正在執行 OpenChamber，但與此應用程式版本不相容。請更新伺服器上的 OpenChamber 後重試。',
   'onboarding.desktopRecovery.remoteIncompatible.title': '需要更新伺服器',
   'onboarding.desktopRecovery.remoteIncompatible.description': '「{host}」上的 OpenChamber 伺服器與此應用程式版本不相容。請更新伺服器上的 OpenChamber 後重試。',
@@ -571,7 +606,7 @@ export const dict: Record<I18nKey, string> = {
   'layout.rightSidebar.git': 'Git',
   'layout.rightSidebar.files': '檔案',
   'layout.rightSidebar.context': '上下文',
-  'layout.services.instance': '實例',
+  'layout.services.instance': '機器',
   'layout.services.usage': '用量',
   'sessions.sidebar.header.actions.closeSessions': '關閉會話',
   'sessions.sidebar.header.actions.addProject': '新增專案',
@@ -1007,6 +1042,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.sidebar.group.issue.status.open': 'Issue 已開啟',
   'sessions.sidebar.group.issue.status.completed': '已完成',
   'sessions.sidebar.group.issue.status.notPlanned': '不計畫處理',
+  'sessions.sidebar.group.issue.status.duplicate': '重複',
   'sessions.sidebar.group.pr.status.draft': '草稿 PR',
   'sessions.sidebar.group.mr.status.draft': '草稿 MR',
   'sessions.sidebar.group.pr.status.closed': '已關閉',
@@ -2106,7 +2142,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.extensionWait.actions.stop': '停止等待',
   'chat.extensionWait.toast.stopFailed': '無法連線至伺服器以停止等待。請再試一次。',
   'chat.draftDirtyNotice.tooltip': '此分支有未提交的變更。\n新的工作階段可能會與這些變更衝突。你可以考慮先提交變更，或使用其他工作樹。',
-  'chat.draftDirtyNotice.indicatorAria': '此目錄有未提交的變更',
+  'chat.draftDirtyNotice.label': '未提交的變更',
+  'chat.draftDirtyNotice.shortLabel': '未提交',
   'diffView.hunk.label': '程式碼區塊',
   'diffView.hunk.stage': '暫存',
   'diffView.hunk.unstage': '取消暫存',
@@ -2204,7 +2241,7 @@ export const dict: Record<I18nKey, string> = {
   'inlineComment.actions.deleteComment': '刪除留言',
   'inlineComment.toast.selectSessionToSave': '請選擇會話以儲存留言',
   'inlineComment.toast.noRoom': '無法儲存留言：未傳送的留言已占滿可用空間。請在此會話或其他會話中傳送或刪除部分留言，然後再試一次。',
-  'header.services.openWithCurrent': '開啟實例、用量和 MCP（目前：{current}）',
+  'header.services.openWithCurrent': '開啟機器、用量和 MCP（目前：{current}）',
   'header.services.open': '開啟服務、用量和 MCP',
   'header.services.title': '服務',
   'header.services.viewAria': '查看服務',
@@ -2241,6 +2278,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.goal.dialog.evaluationModelLabel': '評估模型',
   'chat.goal.status.active': '進行中',
   'chat.goal.status.evaluating': '評估中…',
+  'chat.goal.status.waitingForSubagents': '等待子代理程式…',
   'chat.goal.status.paused': '已暫停',
   'chat.goal.status.blocked': '已受阻',
   'chat.goal.status.budgetLimited': '已達預算',
@@ -2548,6 +2586,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.promptNavigator.aria': '提示詞導覽',
   'chat.promptNavigator.currentPrompt': '目前提示',
   'chat.promptNavigator.loadMore': '載入更多提示',
+  'chat.promptNavigator.searchPlaceholder': '搜尋提示詞...',
+  'chat.promptNavigator.emptySearch': '沒有符合的提示詞',
   'chat.timeline.relative.justNow': '剛剛',
   'chat.timeline.relative.minutesAgo': '{count} 分鐘前',
   'chat.timeline.relative.hoursAgo': '{count} 小時前',
@@ -2707,7 +2747,6 @@ export const dict: Record<I18nKey, string> = {
   'chat.textSelection.toast.addToNotesFailed': '加入筆記失敗',
   'chat.textSelection.toast.addToNotesSuccess': '已將選取文字加入筆記',
   'chat.textSelection.toast.addToNotesSummaryFailed': '無法總結所選內容，已將所選文字加入筆記',
-  'chat.textSelection.actions.addToInput': '引用',
   'chat.textSelection.actions.read': '朗讀',
   'chat.textSelection.actions.stopReading': '停止',
   'chat.textSelection.actions.comment': '留言',
@@ -2719,7 +2758,6 @@ export const dict: Record<I18nKey, string> = {
   'chat.textSelection.comment.save': '儲存留言',
   'chat.textSelection.comment.attachFailed': '無法附加評論。請縮短評論或移除其他已附加的上下文，然後重試。',
   'chat.textSelection.actions.addToNotes': '加入筆記',
-  'chat.textSelection.title.addToCurrentChat': '加入目前聊天',
   'chat.textSelection.title.saveInsightToNotes': '將選取文字儲存到筆記',
   'chat.messageBody.actions.revertAria': '收回到這條訊息',
   'chat.messageBody.actions.revert': '從此處收回',
@@ -2757,7 +2795,6 @@ export const dict: Record<I18nKey, string> = {
   'chat.messageBody.actions.startNewSession': '基於此回答開始新會話',
   'chat.messageBody.actions.startNewMultiRun': '基於此回答開始新的 Multi-run',
   'chat.messageBody.actions.branchMenu': '從此回答繼續',
-  'chat.messageBody.footer.reasoningTooltip': '推理：{effort}',
   'chat.messageBody.forkDialog.instructions.label': '說明',
   'chat.messageBody.forkDialog.instructions.placeholder': '為新工作階段新增說明…',
   'chat.messageBody.forkDialog.createWorktree': '建立 worktree',
@@ -2783,12 +2820,15 @@ export const dict: Record<I18nKey, string> = {
   'chat.messageBody.toast.generateImageFailed': '生成圖片失敗',
   'chat.chatInput.actions.commands': '命令',
   'chat.chatInput.actions.attachFiles': '附加檔案',
+  'chat.chatInput.actions.takePhoto': '拍照',
   'chat.chatInput.actions.addAttachment': '加入附件',
   'chat.chatInput.actions.modelAgentSettings': '模型與 Agent 設定',
   'chat.chatInput.actions.sendMessageAria': '傳送訊息',
   'chat.chatInput.actions.queueMessageAria': '將訊息加入佇列',
   'chat.chatInput.actions.stopGeneratingAria': '停止生成',
   'chat.chatInput.placeholder.shell': '輸入 shell 命令...',
+  'chat.chatInput.agentStatus.nextMessage': '下一則訊息會傳給 {agent}',
+  'chat.chatInput.agentStatus.selected': '已選代理：{agent}',
   'chat.chatInput.placeholder.chat': '規劃、建構或提問。@ 提及，$ 技能，/ 命令',
   'chat.chatInput.placeholder.chatCompact': '規劃、建構或提問',
   'chat.chatInput.placeholder.selectSession': '選擇或建立會話以開始聊天',
@@ -2827,6 +2867,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.toast.skillLoadFailed': '無法從 MCP 伺服器載入 skill "{skill}"。請在設定中確認伺服器已連線，然後重新傳送。',
   'chat.chatInput.toast.noModelSelected': '傳送前請先選擇提供者與模型。',
   'chat.chatInput.toast.clipboardAttachFailed': '從剪貼簿附加圖片失敗',
+  'chat.chatInput.toast.photoAttachFailed': '無法讀取照片',
   'chat.chatInput.toast.clipboardTextAttachFailed': '無法將貼上的文字附加為檔案',
   'chat.chatInput.largeTextPaste.title': '偵測到大段文字',
   'chat.chatInput.largeTextPaste.attach': '附加為檔案',
@@ -2863,6 +2904,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.draftPicker.searchBranches': '搜尋分支...',
   'chat.chatInput.draftPicker.noProjectsFound': '找不到專案。',
   'chat.chatInput.draftPicker.addProject': '新增專案…',
+  'chat.chatInput.draftPicker.noBranchesFound': '找不到分支或工作樹。',
   'chat.chatInput.worktrees': 'Worktree',
   'chat.chatInput.worktreeQuick': '快速 worktree',
   'chat.chatInput.worktreeCustom': '新增 worktree…',
@@ -3177,9 +3219,9 @@ export const dict: Record<I18nKey, string> = {
   'openInApp.actions.refreshApps': '重新整理應用程式',
   'openInApp.toast.pathCopied': '路徑已複製到剪貼簿',
   'openInApp.toast.sshOpenFailed': '無法開啟 {app}。請確認這台電腦上已安裝它。',
-  'openInApp.toast.sshInstanceChanged': '在 {app} 開啟之前，此視窗已切換到另一個實例。請再試一次。',
-  'openInApp.toast.sshSettingsMismatch': '{app} 無法以此實例的方式連線：它的 SSH 指令設定了 {settings}，而 {app} 不會讀取這些設定。請把它們移到 ~/.ssh/config 中該主機的項目裡。',
-  'openInApp.toast.sshUnresolved': '無法讀取此實例的 SSH 設定，因此未開啟 {app}。請檢查它的 SSH 指令。',
+  'openInApp.toast.sshInstanceChanged': '在 {app} 開啟之前，此視窗已切換到另一台機器。請再試一次。',
+  'openInApp.toast.sshSettingsMismatch': '{app} 無法以此機器的方式連線：它的 SSH 指令設定了 {settings}，而 {app} 不會讀取這些設定。請把它們移到 ~/.ssh/config 中該主機的項目裡。',
+  'openInApp.toast.sshUnresolved': '無法讀取此機器的 SSH 設定，因此未開啟 {app}。請檢查它的 SSH 指令。',
   'openInApp.toast.sshUnsupported': '{app} 無法透過 SSH 開啟此專案。',
   'projectActions.actions.addActionAria': '新增操作',
   'projectActions.actions.addAction': '新增操作',
@@ -3260,7 +3302,7 @@ export const dict: Record<I18nKey, string> = {
   'sessionAuth.password.placeholder': '輸入密碼',
   'sessionAuth.toast.passkeyAdded': 'Passkey 已新增',
   'sessionAuth.toast.passkeySetupCanceled': 'Passkey 設定已取消',
-  'desktopHostSwitcher.title': '實例',
+  'desktopHostSwitcher.title': '機器',
   'desktopHostSwitcher.description': '在 Local 與遠端 OpenChamber 伺服器之間切換',
   'desktopHostSwitcher.header.current': '目前',
   'desktopHostSwitcher.header.default': '預設',
@@ -3273,7 +3315,7 @@ export const dict: Record<I18nKey, string> = {
   'desktopHostSwitcher.status.relayLimit': "已達 Relay 限制",
   'desktopHostSwitcher.status.unknown': '未知',
   'desktopHostSwitcher.status.ping': ' · {ms}ms 延遲',
-  'desktopHostSwitcher.statusAria': '實例狀態',
+  'desktopHostSwitcher.statusAria': '機器狀態',
   'desktopHostSwitcher.sshPhase.ready': '已就緒',
   'desktopHostSwitcher.sshPhase.error': '錯誤',
   'desktopHostSwitcher.sshPhase.reconnecting': '重連中',
@@ -3287,38 +3329,38 @@ export const dict: Record<I18nKey, string> = {
   'desktopHostSwitcher.sshPhase.startingServer': '啟動服務中',
   'desktopHostSwitcher.sshPhase.forwardingPorts': '通訊埠轉發中',
   'desktopHostSwitcher.sshPhase.idle': '閒置',
-  'desktopHostSwitcher.ssh.needInstancesHint': '需要 SSH 實例？請在設定中管理。',
-  'desktopHostSwitcher.ssh.instanceFallback': 'SSH 實例',
+  'desktopHostSwitcher.ssh.needInstancesHint': '需要 SSH 機器？請在設定中管理。',
+  'desktopHostSwitcher.ssh.instanceFallback': 'SSH 機器',
   'desktopHostSwitcher.ssh.connectingTo': '正在連線到 {host}',
   'desktopHostSwitcher.actions.refresh': '重新整理',
-  'desktopHostSwitcher.actions.refreshInstancesAria': '重新整理實例',
+  'desktopHostSwitcher.actions.refreshInstancesAria': '重新整理機器',
   'desktopHostSwitcher.actions.remoteSsh': '遠端 SSH',
-  'desktopHostSwitcher.actions.instanceActionsAria': '實例操作',
+  'desktopHostSwitcher.actions.instanceActionsAria': '機器操作',
   'desktopHostSwitcher.actions.edit': '編輯',
   'desktopHostSwitcher.actions.delete': '刪除',
   'desktopHostSwitcher.actions.connect': '連線',
-  'desktopHostSwitcher.actions.defaultInstanceAria': '預設實例',
+  'desktopHostSwitcher.actions.defaultInstanceAria': '預設機器',
   'desktopHostSwitcher.actions.setAsDefaultAria': '設為預設',
   'desktopHostSwitcher.actions.setAsDefault': '設為預設',
   'desktopHostSwitcher.actions.openInNewWindowAria': '在新視窗開啟',
   'desktopHostSwitcher.actions.openInNewWindow': '在新視窗開啟',
-  'desktopHostSwitcher.actions.addInstance': '新增實例',
+  'desktopHostSwitcher.actions.addInstance': '新增機器',
   'desktopHostSwitcher.actions.cancel': '取消',
   'desktopHostSwitcher.actions.save': '儲存',
   'desktopHostSwitcher.actions.add': '新增',
   'desktopHostSwitcher.actions.switchToLocal': '切換到 Local',
   'desktopHostSwitcher.actions.retry': '重試',
-  'desktopHostSwitcher.actions.switchInstanceAria': '切換實例',
-  'desktopHostSwitcher.actions.switchInstance': '切換實例',
+  'desktopHostSwitcher.actions.switchInstanceAria': '切換機器',
+  'desktopHostSwitcher.actions.switchInstance': '切換機器',
   'desktopHostSwitcher.actions.switchToAria': '切換到 {instance}',
   'desktopHostSwitcher.field.labelPlaceholder': '標籤',
   'desktopHostSwitcher.field.labelOptionalPlaceholder': '標籤（可選）',
   'desktopHostSwitcher.field.urlPlaceholder': 'https://host:port',
-  'desktopHostSwitcher.state.limitedOnPage': '此頁面上的實例切換器功能受限。可使用 Local 恢復。',
+  'desktopHostSwitcher.state.limitedOnPage': '此頁面上的機器切換器功能受限。可使用 Local 恢復。',
   'desktopHostSwitcher.state.loading': '載入中...',
-  'desktopHostSwitcher.state.instanceUnreachable': '實例無法連線',
-  'desktopHostSwitcher.edit.title': '編輯實例',
-  'desktopHostSwitcher.add.title': '新增實例',
+  'desktopHostSwitcher.state.instanceUnreachable': '無法連線到機器',
+  'desktopHostSwitcher.edit.title': '編輯機器',
+  'desktopHostSwitcher.add.title': '新增機器',
   'desktopHostSwitcher.error.failedToSave': '儲存失敗',
   'desktopHostSwitcher.error.failedToLoad': '載入失敗',
   'desktopHostSwitcher.error.invalidUrl': '無效 URL（必須是 http/https）',
@@ -3328,17 +3370,17 @@ export const dict: Record<I18nKey, string> = {
   'desktopHostSwitcher.error.failedToOpenNewWindow': '在新視窗開啟失敗',
   'desktopHostSwitcher.instance.local': 'Local',
   'tray.instance.local': '本機 OpenChamber',
-  'tray.instance.fallback': '執行個體',
-  'desktopHostSwitcher.instance.fallback': '實例',
-  'desktopHostSwitcher.startup.title': '預設 SSH 實例無法使用',
+  'tray.instance.fallback': '機器',
+  'desktopHostSwitcher.instance.fallback': '機器',
+  'desktopHostSwitcher.startup.title': '預設 SSH 機器無法使用',
   'desktopHostSwitcher.startup.connectingTo': '正在連線到 {host}...',
-  'desktopHostSwitcher.startup.failed': '連線預設 SSH 實例失敗。',
-  'desktopHostSwitcher.toast.sshConnected': 'SSH 實例「{host}」已連線',
-  'desktopHostSwitcher.toast.sshFailedToConnect': 'SSH 實例「{host}」連線失敗',
-  'desktopHostSwitcher.toast.instanceUnreachable': '實例「{host}」無法連線',
+  'desktopHostSwitcher.startup.failed': '連線預設 SSH 機器失敗。',
+  'desktopHostSwitcher.toast.sshConnected': 'SSH 機器「{host}」已連線',
+  'desktopHostSwitcher.toast.sshFailedToConnect': 'SSH 機器「{host}」連線失敗',
+  'desktopHostSwitcher.toast.instanceUnreachable': '無法連線到機器「{host}」',
   'desktopHostSwitcher.toast.relayLimit': "Relay 拒絕了與「{host}」的連線：裝置或重新連線次數過多。請在另一台裝置上關閉 OpenChamber，或等待一分鐘後重試。",
   'relayConnection.limitReached.title': "Relay 拒絕了連線",
-  'relayConnection.limitReached.description': "此實例的裝置或重新連線次數過多。請在另一台裝置上關閉 OpenChamber，或等待一分鐘後重試。",
+  'relayConnection.limitReached.description': "此機器的裝置或重新連線次數過多。請在另一台裝置上關閉 OpenChamber，或等待一分鐘後重試。",
   'relayConnection.limitReached.retry': "重試",
   'miniChat.window.title': 'Mini Chat',
   'miniChat.header.newSession': '新會話',
@@ -3711,13 +3753,15 @@ export const dict: Record<I18nKey, string> = {
   'common.duration.secondsCompact': '{seconds}秒',
   'common.duration.minutesSecondsCompact': '{minutes}分{seconds}秒',
   'common.duration.hoursMinutesCompact': '{hours}小時{minutes}分',
+  'common.duration.daysHoursCompact': '{days}天{hours}小時',
   'contextFileOpen.failure.tooLarge': '{name} 過大，無法開啟',
   'contextFileOpen.failure.tooLargeDetail': '超過 {count} 行 · {size}',
   'contextFileOpen.failure.tooLargeSize': '超過 {limit} · {size}',
   'contextFileOpen.failure.missing': '找不到 {name}',
   'contextFileOpen.failure.unreadable': '無法開啟 {name}',
   'quota.window.5h': '5 小時',
-  'quota.window.7d': '7 天上限',
+  'quota.reset.inDuration': '{duration}後',
+  'quota.reset.lessThanMinute': '不到一分鐘',
   'quota.window.extraUsage': '額外用量',
   'quota.window.weekly': '每週',
   'quota.window.daily': '每日',
@@ -3788,6 +3832,21 @@ export const dict: Record<I18nKey, string> = {
   'chat.workStatus.action.openMr': '開啟合併請求',
   'chat.workStatus.action.openSubagent': '開啟 {name}',
   'chat.workStatus.section.usage': '用量',
+  'chat.workStatus.usage.limitReset.session': '可用的 5 小時重設',
+  'chat.workStatus.usage.limitReset.weekly': '可用的每週重設',
+  'chat.workStatus.usage.limitReset.model': '可用的 {model} 重設',
+  'chat.workStatus.usage.limitReset.general': '可用的額度重設',
+  'chat.workStatus.usage.limitReset.until': '至 {date}',
+  'chat.workStatus.usage.limitReset.use': '立即使用重設',
+  'chat.workStatus.usage.limitReset.confirm.title': '要使用額度重設嗎？',
+  'chat.workStatus.usage.limitReset.confirm.session': '{provider} 會立即將 5 小時額度恢復到全滿。這會消耗一次重設，且無法復原。',
+  'chat.workStatus.usage.limitReset.confirm.weekly': '{provider} 會立即將每週額度恢復到全滿。這會消耗一次重設，且無法復原。',
+  'chat.workStatus.usage.limitReset.confirm.model': '{provider} 會退還你在 {model} 上用掉的每週用量。這會消耗一次重設，且無法復原。',
+  'chat.workStatus.usage.limitReset.confirm.general': '{provider} 會立即將額度恢復到全滿。這會消耗一次重設，且無法復原。',
+  'chat.workStatus.usage.limitReset.confirm.action': '使用重設',
+  'chat.workStatus.usage.limitReset.used': '已使用額度重設',
+  'chat.workStatus.usage.limitReset.useFailed': '無法使用額度重設',
+  'chat.workStatus.usage.limitReset.unconfirmed': '無法確認額度重設',
   'chat.workStatus.section.telemetry': '輪次統計',
   'chat.workStatus.telemetry.previousTurn': '上一輪',
   'chat.workStatus.telemetry.previousTurnRate': '上一輪 · {rate}',
@@ -3861,7 +3920,7 @@ export const dict: Record<I18nKey, string> = {
   'header.workStatusPanel.show': '顯示工作狀態',
   'chat.workStatus.mcp.authorizeOpenFailed': '無法開啟授權頁面',
   'chat.workStatus.mcp.authorizeFailed': '授權失敗',
-  'header.services.tooltip.currentInstance': '目前執行個體：{current}（{toggle}）',
+  'header.services.tooltip.currentInstance': '目前機器：{current}（{toggle}）',
   'header.workStatusPanel.showOverlay': '在聊天上方顯示工作狀態',
   'settings.mcp.page.connection.title': '如何連線',
   'settings.mcp.page.connection.description': '貼上啟動指令，或代管伺服器的連結。',
@@ -4125,7 +4184,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.trustPaused.action': '檢視並信任',
   'chat.worktreeSetup.running': '正在設定 worktree：正在執行專案的設定命令…',
   'chat.draft.creatingSession': '正在建立會話…',
-  'desktopHostSwitcher.startup.fellBackToLocal': '未能建立連線，因此 OpenChamber 以 Local 啟動。待其可連線後，請在實例切換器中連線。',
+  'desktopHostSwitcher.startup.fellBackToLocal': '未能建立連線，因此 OpenChamber 以 Local 啟動。待其可連線後，請在機器切換器中連線。',
   'desktopSafeStart.title': 'OpenChamber 多次當機',
   'desktopSafeStart.description': '面板已關閉，資料夾已摺疊。',
   'chat.chatInput.contextPreview.cancelEdit': '取消編輯',

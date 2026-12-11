@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 const signalTypes = [
   'source-control-providers-changed',
   'tracker-providers-changed',
@@ -5,11 +7,16 @@ const signalTypes = [
   'quota-credentials-changed',
   'guests-changed',
   'guest-marks-changed',
-  'session-statuses-ready',
 ] as const;
 
-export type SignalEvent = { type: (typeof signalTypes)[number] };
+export type SignalEvent = { type: (typeof signalTypes)[number] } | { type: 'session-statuses-ready'; nodeId?: string } | { type: 'node-guests-changed'; nodeId: string };
 
 const signalEvents = new Map<string, SignalEvent>(signalTypes.map((type) => [`openchamber:${type}`, { type }]));
+const ofNode = z.object({ nodeId: z.string().regex(/^[0-9a-f]{12}$/) });
 
-export const signalEventFor = (envelopeType: string): SignalEvent | undefined => signalEvents.get(envelopeType);
+export const signalEventFor = (envelopeType: string, properties: unknown): SignalEvent | undefined => {
+  const nodeId = ofNode.safeParse(properties).data?.nodeId;
+  if (envelopeType === 'openchamber:session-statuses-ready') return { type: 'session-statuses-ready', nodeId };
+  if (envelopeType === 'openchamber:node-guests-changed') return nodeId ? { type: 'node-guests-changed', nodeId } : undefined;
+  return signalEvents.get(envelopeType);
+};

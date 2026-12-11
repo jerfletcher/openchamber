@@ -1,5 +1,6 @@
 import type { Message, Part } from "@/lib/opencode/model"
 import { olderMessagesCursor } from "@/lib/opencode/messageCursor"
+import { isPendingInboxMessage } from "./optimistic"
 
 export const INITIAL_USER_TURNS = 10
 export const MAX_MESSAGE_PAGE_SIZE = 200
@@ -24,9 +25,29 @@ const countUserMessages = (messages: Message[]): number => {
 
 export const hasInitialTurns = (messages: Message[]): boolean => countUserMessages(messages) >= INITIAL_USER_TURNS
 
+export const findHistoryTrimIndex = (messages: Message[], maxRecords: number): number => {
+  let prompts = 0
+  let cut = -1
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (!isUserMessage(messages[index]) || isPendingInboxMessage(messages[index])) continue
+    prompts += 1
+    if (prompts >= INITIAL_USER_TURNS || messages.length - index >= maxRecords) {
+      cut = index
+      break
+    }
+  }
+  while (cut > 0 && messages[cut - 1].role === "synthetic" && !isPendingInboxMessage(messages[cut - 1])) cut -= 1
+  return cut > 0 ? cut : -1
+}
+
+type WindowGoal = {
+  isSatisfied: (window: FetchedPage) => boolean
+  targetTurns: number
+}
+
 export async function extendWindow(
   firstPage: FetchedPage,
-  goal: { isSatisfied: (window: FetchedPage) => boolean; targetTurns: number },
+  goal: WindowGoal,
   maxRecords: number,
   fetchOlder: (limit: number, cursor: string) => Promise<FetchedPage>,
   isCurrent: () => boolean,
@@ -56,6 +77,27 @@ export async function extendWindow(
     }
   }
   return window
+}
+
+export const refreshWindowGoal = (
+  previousCoverage: { cursor: string | undefined; complete: boolean } | null,
+  joinIDs: ReadonlySet<string>,
+  firstCachedID: string | undefined,
+): WindowGoal => {
+  if (previousCoverage) {
+    return {
+      isSatisfied: (candidate) => candidate.session.some((message) => joinIDs.has(message.id)) || hasInitialTurns(candidate.session),
+      targetTurns: INITIAL_USER_TURNS,
+    }
+  }
+  if (firstCachedID) {
+    return {
+      isSatisfied: (candidate) => hasUserMessage(candidate.session)
+        && (candidate.session.some((message) => message.id === firstCachedID) || hasInitialTurns(candidate.session)),
+      targetTurns: INITIAL_USER_TURNS,
+    }
+  }
+  return { isSatisfied: (candidate) => hasUserMessage(candidate.session), targetTurns: 1 }
 }
 
 export function trimToColdWindow(page: FetchedPage, keepNewest: number): FetchedPage {

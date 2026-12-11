@@ -52,6 +52,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setSessionRecapEnabled'
   | 'setSessionSuggestionEnabled'
   | 'setSessionWorkEnabled'
+  | 'setSessionDoneHintEnabled'
   | 'setSessionWorkAutoDoneDays'
   | 'setSessionReviewOfferEnabled'
   | 'setSessionGoalEnabled'
@@ -81,6 +82,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setFileEditorWrapLines'
   | 'setConfirmFileTreeMove'
   | 'setLayoutAnimations'
+  | 'setSidebarEdgePeekEnabled'
   | 'setOpenLinksInBrowserPanel'
   | 'setLiveBrowserTabLimit'
   | 'setAgentBrowserSharesLogins'
@@ -103,6 +105,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setDiffHideWhitespace'
   | 'setWalkthroughTocWidth'
   | 'setGitChangesViewMode'
+  | 'setGitShowAllRepositories'
   | 'setLastGitPanelScope'
   | 'setToolJsonViewMode'
   | 'setInputBarOffset'
@@ -142,6 +145,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setShowSplitAssistantMessageActions'
   | 'setAllowPromptingSubagentSessions'
   | 'setSavePastedImagesAsFiles'
+  | 'setSnippetPickerEnabled'
   | 'setKeepModelOnAgentSwitch'
   | 'setReportUsage'
   | 'setShortcutOverride'
@@ -179,6 +183,10 @@ export const createPreferenceActions: UIStoreSlice<
 
   setSessionWorkEnabled: (value) => {
     set({ sessionWorkEnabled: value });
+  },
+
+  setSessionDoneHintEnabled: (value) => {
+    set({ sessionDoneHintEnabled: value });
   },
 
   setSessionWorkAutoDoneDays: (days) => {
@@ -318,6 +326,10 @@ export const createPreferenceActions: UIStoreSlice<
     set({ layoutAnimations: value });
   },
 
+  setSidebarEdgePeekEnabled: (value) => {
+    set({ sidebarEdgePeekEnabled: value });
+  },
+
   setOpenLinksInBrowserPanel: (value) => {
     set({ openLinksInBrowserPanel: value });
   },
@@ -414,6 +426,10 @@ export const createPreferenceActions: UIStoreSlice<
 
   setGitChangesViewMode: (mode) => {
     set({ gitChangesViewMode: mode });
+  },
+
+  setGitShowAllRepositories: (show) => {
+    set({ gitShowAllRepositories: show });
   },
 
   setLastGitPanelScope: (scope) => {
@@ -570,6 +586,10 @@ export const createPreferenceActions: UIStoreSlice<
 
   setSavePastedImagesAsFiles: (value) => {
     set({ savePastedImagesAsFiles: value });
+  },
+
+  setSnippetPickerEnabled: (value) => {
+    set({ snippetPickerEnabled: value });
   },
 
   setKeepModelOnAgentSwitch: (value) => {

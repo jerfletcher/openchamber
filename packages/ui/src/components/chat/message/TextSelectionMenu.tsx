@@ -17,6 +17,7 @@ import { summarizeSelectionForNotes } from '@/lib/smallModel';
 import { resolveProjectForSessionDirectory } from '@/lib/projectResolution';
 import { useSpaceProjectDirectory } from '@/lib/spaces/spaces-store';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
+import { useElementSize } from '@/hooks/useElementSize';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
@@ -32,6 +33,7 @@ import {
 import { appendWithLineBreaks } from '../composer/text';
 import { SelectionApprovalButton } from './SelectionApprovalButton';
 import { SelectionCommentInput } from './SelectionCommentInput';
+import { useSelectionCommentDictation } from '@/hooks/useSelectionCommentDictation';
 import { useSelectionCommentState } from './useSelectionCommentState';
 import { GUEST_ITEM_MESSAGE_TEXT_MAX } from '@openchamber/sdk';
 import { GuestIcon } from '@/components/layout/GuestRailIcon';
@@ -41,9 +43,6 @@ import { runGuestAction } from '@/lib/guests/run-action';
 import { rangeToMarkdown, trimSelectionValue, wrapMarkdownSelectionForChat } from './selectionMarkdown';
 import { resolveShadowSelectionRange } from './shadowSelection';
 import { registerActiveSelectionToolbar } from '@/lib/addSelectionToChat';
-import { TooltipLabelWithShortcut } from '@/components/ui/action-toolbar';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { formatShortcutForDisplay, getEffectiveShortcutCombo } from '@/lib/shortcuts';
 import { frameRectInApp, onFrameSelection } from './frameSelection';
 import { answerRootOfSelection, ownsSelection } from './selectionOwner';
 import { captureChatQuoteAnchor, findChatQuoteRoots, type ChatQuoteAnchor } from '@/lib/chatQuoteAnchor';
@@ -98,6 +97,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
   const [selectedAnchor, setSelectedAnchor] = React.useState<ChatQuoteAnchor | null>(null);
   const { commentMode, commentModeRef, commentText, setCommentMode, setCommentText, resetComment, isCommentProtected } = useSelectionCommentState();
   const pendingSelectionRef = React.useRef<SelectionPayload | null>(null);
+  const { dictationKey: commentDictationKey, adoptDictation, startDictationScope, closeDictation } = useSelectionCommentDictation(containerRef);
   const { commentRects, setCommentRects, updateCommentRects } = useCommentQuoteRects(pendingSelectionRef, commentMode);
 
   const commentImagePaste = useCommentImagePaste();
@@ -107,6 +107,12 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
   const [notesBusy, setIsAddingToNotes] = React.useState(false);
   const notesSelectionRef = React.useRef<SelectionPayload | null>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
+  const [measureMenu, menuSize] = useElementSize<HTMLDivElement>();
+  const setDesktopMenu = React.useCallback((menu: HTMLDivElement | null) => {
+    menuRef.current = menu;
+    const stop = measureMenu(menu);
+    return () => { menuRef.current = null; stop?.(); };
+  }, [measureMenu]);
   const menuWidthRef = React.useRef(DESKTOP_MENU_FALLBACK_WIDTH_PX);
   const menuHeightRef = React.useRef(DESKTOP_MENU_FALLBACK_HEIGHT_PX);
   const anchorRectRef = React.useRef<DOMRect | null>(null);
@@ -121,7 +127,6 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
   const setPendingInputText = useInputStore((state) => state.setPendingInputText);
   const requestBtwComposer = useInputStore((state) => state.requestBtwComposer);
   const isMobile = useUIStore((state) => state.isMobile);
-  const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
   const projects = useProjectsStore((state) => state.projects);
   const availableWorktreesByProject = useSessionUIStore((state) => state.availableWorktreesByProject);
   const effectiveDirectory = useEffectiveDirectory();
@@ -150,6 +155,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
   }, []);
 
   const hideMenu = React.useCallback(() => {
+    closeDictation();
     const ended = pendingSelectionRef.current;
     pendingSelectionRef.current = null;
     anchorRectRef.current = null;
@@ -176,7 +182,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     setSelectedAnchor(null);
     resetComment();
     isMenuVisibleRef.current = false;
-  }, [resetComment]);
+  }, [closeDictation, resetComment]);
 
   React.useEffect(() => hideMenu, [currentSessionId, newSessionDraftOpen, hideMenu]);
 
@@ -200,7 +206,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     const centerX = getDesktopClampedX(rect.left + rect.width / 2, window.innerWidth, menuWidthRef.current);
     return {
       x: Math.round(centerX - menuWidthRef.current / 2),
-      y: Math.round(placement === 'above' ? y - menuHeightRef.current : y),
+      y: Math.round(y),
       placement,
     };
   }, [containerRef]);
@@ -265,29 +271,12 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
   }, [addMarkdownToChat, getDesktopPosition, hideMenu, isMobile, position.show]);
 
   React.useLayoutEffect(() => {
-    if (!position.show || isMobile || !menuRef.current) {
-      return;
-    }
-
-    const measuredWidth = menuRef.current.offsetWidth;
-    const measuredHeight = menuRef.current.offsetHeight;
-    const widthChanged = Number.isFinite(measuredWidth) && measuredWidth > 0 && measuredWidth !== menuWidthRef.current;
-    const heightChanged = Number.isFinite(measuredHeight) && measuredHeight > 0 && measuredHeight !== menuHeightRef.current;
-    if (!widthChanged && !heightChanged) {
-      return;
-    }
-
-    if (widthChanged) {
-      menuWidthRef.current = measuredWidth;
-    }
-    if (heightChanged) {
-      menuHeightRef.current = measuredHeight;
-    }
+    if (!position.show || isMobile || !menuSize?.width || !menuSize.height) return;
+    menuWidthRef.current = Math.round(menuSize.width);
+    menuHeightRef.current = Math.round(menuSize.height);
     const rect = anchorRectRef.current;
-    if (rect) {
-      setPosition((prev) => ({ ...prev, ...getDesktopPosition(rect) }));
-    }
-  }, [commentMode, commentText, getDesktopPosition, isMobile, position.show]);
+    if (rect) setPosition((prev) => ({ ...prev, ...getDesktopPosition(rect) }));
+  }, [getDesktopPosition, isMobile, menuSize, position.show]);
 
   const followAnchor = React.useCallback(() => {
     const pending = pendingSelectionRef.current;
@@ -491,11 +480,6 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     });
   }, [commentModeRef, containerRef, frameSelections, hideMenu, isCommentProtected, readingKey, showMenu]);
 
-  const handleAddToChat = React.useCallback(() => {
-    if (!selectedTextMarkdown) return;
-    addMarkdownToChat(selectedTextMarkdown);
-  }, [addMarkdownToChat, selectedTextMarkdown]);
-
   const handleAskOpenChamber = React.useCallback(() => {
     if (!currentSessionId || !selectedTextMarkdown) return;
     requestBtwComposer({
@@ -538,11 +522,12 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     activeAddToChatCleanupRef.current = null;
     discardPastedImages();
     setSelectedAnchor(captureCommentAnchor());
+    startDictationScope();
     setCommentText(initialText);
     setCommentMode(true);
     updateCommentRects();
     window.getSelection()?.removeAllRanges();
-  }, [captureCommentAnchor, discardPastedImages, selectedTextMarkdown, setCommentMode, setCommentText, updateCommentRects]);
+  }, [captureCommentAnchor, discardPastedImages, selectedTextMarkdown, setCommentMode, setCommentText, startDictationScope, updateCommentRects]);
 
   const handleOpenComment = React.useCallback(() => openComment(''), [openComment]);
 
@@ -552,7 +537,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     messageId: readingKey,
     readDraft: () => (commentMode && selectedAnchor ? {
       plainText: selectedText, markdownText: selectedTextMarkdown, messageId: selectedMessageId,
-      anchor: selectedAnchor, commentText, pastedImages: snapshotPastedImages(),
+      anchor: selectedAnchor, commentText, pastedImages: snapshotPastedImages(), dictationKey: commentDictationKey,
     } : null),
     restore: (draft, range) => {
       pendingSelectionRef.current = { plainText: draft.plainText, markdownText: draft.markdownText, messageId: draft.messageId, rect: range.getBoundingClientRect(), range };
@@ -561,6 +546,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
       activeAddToChatCleanupRef.current?.();
       activeAddToChatCleanupRef.current = null;
       setSelectedAnchor(draft.anchor);
+      adoptDictation(draft.dictationKey);
       setCommentText(draft.commentText);
       setCommentMode(true);
       updateCommentRects();
@@ -731,6 +717,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     <SelectionCommentInput
       value={commentText}
       onChange={setCommentText}
+      fieldKey={commentDictationKey}
       onSubmit={handleAttachComment}
       onCancel={hideMenu}
       imagePaste={commentImagePaste}
@@ -758,7 +745,7 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
         }}
       >
         <div className="flex flex-col gap-2">
-          <div className={cn('gap-2', canReadAloud ? 'flex' : 'grid grid-cols-2')}>
+          <div className="flex gap-2">
             <button
               onClick={handleOpenMobileComment}
               className={cn(
@@ -774,27 +761,6 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
               <Icon name="chat-1" className="h-5 w-5 flex-shrink-0" />
               <span className="whitespace-normal hyphens-auto">{t('chat.textSelection.actions.comment')}</span>
             </button>
-
-            <Tooltip>
-            <TooltipTrigger asChild>
-            <button
-              onClick={handleAddToChat}
-              className={cn(
-                'flex flex-[1_0_auto] items-center gap-2 rounded-xl px-3 py-2.5 text-start',
-                'text-sm font-medium leading-tight',
-                'bg-[var(--primary-base)] text-[var(--primary-foreground)]',
-                'active:opacity-80',
-                'transition-opacity duration-150'
-              )}
-              aria-label={t('chat.textSelection.title.addToCurrentChat')}
-              type="button"
-            >
-              <Icon name="add" className="h-5 w-5 flex-shrink-0" />
-              <span className="whitespace-normal hyphens-auto">{t('chat.textSelection.actions.addToInput')}</span>
-            </button>
-            </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={6}><TooltipLabelWithShortcut label={t('chat.textSelection.title.addToCurrentChat')} shortcut={formatShortcutForDisplay(getEffectiveShortcutCombo('add_selection_to_chat', shortcutOverrides), '')} /></TooltipContent>
-            </Tooltip>
 
             {canReadAloud ? (
               <button
@@ -886,11 +852,11 @@ const TextSelectionMenuImpl: React.FC<TextSelectionMenuProps> = ({ containerRef,
     : null) ?? document.body;
   return createPortal(
     <div
-      ref={menuRef}
+      ref={setDesktopMenu}
       className="app-region-no-drag fixed z-50"
       style={{
         left: position.x,
-        top: position.y,
+        ...(position.placement === 'above' ? { bottom: `calc(100% - ${position.y}px)` } : { top: position.y }),
         visibility: anchorVisible ? undefined : 'hidden',
       }}
     >

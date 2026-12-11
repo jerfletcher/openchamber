@@ -1,7 +1,9 @@
 import React from 'react';
 
 import { useGuestScopeSync } from '@/hooks/useGuestScopeSync';
+import { useMachineGuestsSync } from '@/lib/guests/machine-store';
 import { useGuestDialogStore } from '@/lib/guests/dialog-store';
+import { useGuestModelPickStore } from '@/lib/guests/model-pick';
 import { useGuestResolveHostStore } from '@/lib/guests/run-command';
 import { useGuestActionHostStore } from '@/lib/guests/run-action';
 import { pluginModeFromId } from '@/lib/surfaces/modes';
@@ -10,8 +12,11 @@ import { LazyPluginPane } from './LazyPluginPane';
 
 const GuestAttachDialog = lazyWithChunkRecovery(() => import('./GuestAttachDialog').then((module) => ({ default: module.GuestAttachDialog })));
 
+const GuestModelPicker = lazyWithChunkRecovery(() => import('./GuestModelPicker').then((module) => ({ default: module.GuestModelPicker })));
+
 const GuestScopeSync: React.FC = () => {
   useGuestScopeSync();
+  useMachineGuestsSync();
   return null;
 };
 
@@ -20,6 +25,7 @@ export const GuestHosts: React.FC = () => {
   const closeDialog = useGuestDialogStore((state) => state.close);
   const resolveGuestId = useGuestResolveHostStore((state) => state.guestId);
   const actionRequests = useGuestActionHostStore((state) => state.requests);
+  const pickingModel = useGuestModelPickStore((state) => Boolean(state.request));
 
   return (
     <>
@@ -40,6 +46,11 @@ export const GuestHosts: React.FC = () => {
               if (!open) closeDialog();
             }}
           />
+        </React.Suspense>
+      ) : null}
+      {pickingModel ? (
+        <React.Suspense fallback={null}>
+          <GuestModelPicker />
         </React.Suspense>
       ) : null}
       {resolveGuestId ? (

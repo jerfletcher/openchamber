@@ -27,11 +27,11 @@ import { createExtensionProviders } from '../source-control/extension-providers.
 import { SOURCE_CONTROL_OUTBOUND_PATH, TRACKER_OUTBOUND_PATH } from '@openchamber/sdk';
 import { extensionsPersistPath } from '../guests/persist.js';
 import { createWorktreeInstanceDisposer, registerGitRoutes } from '../git/routes.js';
-import { registerDevServerRoutes } from '../dev-servers/routes.js';
+import { registerMachineActivityRoutes } from './machine-activity.js';
 import { registerMagicPromptRoutes } from '../magic-prompts/routes.js';
 import { registerSessionFoldersRoutes } from '../session-folders/routes.js';
 import type { SessionFoldersStore } from '../session-folders/store.js';
-import { registerSessionDraftRoutes } from '../session-drafts/routes.js';
+import { registerSessionDraftRoutes, type createSessionDraftsStore } from '../session-drafts/routes.js';
 import { registerProjectContextRoutes } from '../project-context/routes.js';
 import { registerProjectDirectoryRoutes, registerProjectSetupRoutes } from '../projects/routes.js';
 import { registerAgentMemoryRoutes } from '../agent-memory/routes.js';
@@ -46,12 +46,17 @@ import { registerRoutingPromptRewrite, registerRoutingRoutes } from '../routing/
 import { registerConfigEntityRoutes } from '../opencode/config-entity-routes.js';
 import { createFeatureFolderWatches } from './feature-folder-watches.js';
 import { registerSettingsUtilityRoutes } from './core-routes.js';
-import { registerThemeRoutes } from '../appearance/theme-routes.js';
-import type { ThemeRoutesRuntime } from '../appearance/theme-routes.js';
+import { registerModelVisibility } from '../settings/model-visibility.js';
+import { registerProviderAccountSwitch } from '../settings/provider-account-switch.js';
+import { registerProviderIcons } from '../appearance/provider-icon-routes.js';
+import { registerThemeRoutes, type ThemeRoutesRuntime } from '../appearance/theme-routes.js';
+import { identifyHubCaller } from '../nodes/wiring.js';
 import { registerProjectIconRoutes } from '../appearance/project-icon-routes.js';
-import { registerProviderLogoRoutes } from '../appearance/provider-logo-routes.js';
+import { registerAppearanceRoutes } from '../appearance/routes.js';
 import { registerScheduledTaskRoutes } from '../scheduled-tasks/routes.js';
 import { fillScheduledWorktreeBridge } from '../scheduled-tasks/worktree-bridge.js';
+import { shareWorktreeCreation } from '../node-self/satellite.js';
+import { configureSatelliteCredentials } from '../nodes/satellites-git.js';
 import { createTrackedItemsService } from '../tracked-items/service.js';
 import { createProviderReadCache } from '../provider-read-cache/index.js';
 import { createTrackedItemReaders } from '../tracked-items/readers.js';
@@ -101,7 +106,7 @@ import { createSourceControlAuthStore } from '../source-control/auth-storage.js'
 import { createSourceControlProviders } from '../source-control/provider-registry.js';
 import { createGitCredentialResolver, createHttpsCredentialReference, parseGitCredentialReference } from '../git/credential-resolver.js';
 import { createGitRepositoryCredentialRuntime } from '../git/repository-credential-runtime.js';
-import { managedSshCommand } from '../git/network-operations.js';
+import { managedSshCommand } from '../git/managed-transport.js';
 import { createNetworkOperations, createTrustedDirectoriesConfig } from '../git/network-operations.js';
 import { createManagedSshCredentialStore } from '../git/ssh-credential-storage.js';
 import { createManagedSshInventory } from '../git/credentials.js';
@@ -167,8 +172,8 @@ type RouteDependencies =
   & Required<Pick<ScheduledTaskOptions, 'scheduledTaskService'>>
   & Pick<Parameters<typeof registerSkillRoutes>[1], 'sanitizeSkillCatalogs' | 'isUnsafeSkillRelativePath' | 'getOpenCodePort' | 'getManagedOpenCodeProcessEnv'>
   & {
-    themeRuntime: ThemeRoutesRuntime;
-    settingsRuntime: Pick<SettingsRuntime, 'readSettingsFromDisk' | 'readSettingsFromDiskMigrated' | 'persistSettings' | 'persistResolvedSettings' | 'watchSettingsFiles' | 'reconcileExternalSettings' | 'subscribeTakenInSettings' | 'takeSetAsideSettingsFiles'>;
+    themeRuntime: ThemeRoutesRuntime; magicPromptRuntime?: Parameters<typeof registerMagicPromptRoutes>[1]['runtime'];
+    settingsRuntime: Pick<SettingsRuntime, 'readSettingsFromDisk' | 'readSettingsFromDiskMigrated' | 'persistSettings' | 'persistResolvedSettings' | 'watchSettingsFiles' | 'reconcileExternalSettings' | 'subscribeSettingsChanges' | 'takeSetAsideSettingsFiles'>;
     fs: typeof import('node:fs');
     formatSettingsResponse: ReturnType<typeof createSettingsHelpers>['formatSettingsResponse'];
     buildOpenCodeUrl: ReturnType<typeof createOpenCodeNetworkRuntime>['buildOpenCodeUrl'];
@@ -183,10 +188,10 @@ type RouteDependencies =
     getOpenCodePluginDelivery?: NonNullable<NonNullable<GuestOptions['opencodePlugins']>['delivery']>;
     builtInExtensionsDir?: string | undefined;
     customThemesDir?: string | null;
-    getOwnPorts: Parameters<typeof registerDevServerRoutes>[1]['getOwnPorts'];
+    getOwnPorts: Parameters<typeof registerMachineActivityRoutes>[1]['getOwnPorts'];
     getActivePort?: () => number | null;
     getActiveHost?: () => string | null;
-    devServerScanner: Parameters<typeof registerDevServerRoutes>[1]['scanner'];
+    devServerScanner: Parameters<typeof registerMachineActivityRoutes>[1]['scanner'];
     environmentStore: Parameters<typeof registerEnvironmentRoutes>[1]['store'];
     environmentRuntime: NonNullable<FsOptions['environmentRuntime']>;
     listConfiguredProjects: Parameters<typeof registerEnvironmentRoutes>[1]['listProjects'];
@@ -196,7 +201,7 @@ type RouteDependencies =
     sessionKnowledgeRuntime: Parameters<typeof registerSessionKnowledgeRoutes>[1]['sessionKnowledgeRuntime'];
     openChamberSessionService: NonNullable<SessionOptions['sessionService']>;
     openChamberControlService: Parameters<typeof registerOpenChamberControlRoutes>[1]['controlService'];
-    sessionFoldersStore?: SessionFoldersStore;
+    sessionFoldersStore?: SessionFoldersStore; sessionDraftsStore?: ReturnType<typeof createSessionDraftsStore>;
     getOpenChamberEventClients: () => Set<EventClient>;
     writeSseEvent: ReturnType<typeof createNotificationEmitterRuntime>['writeSseEvent'];
     worktreeBootstrapStore: ReturnType<typeof createWorktreeBootstrapStore>;
@@ -320,7 +325,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       sessionWarmingRuntime,
       sessionTodosRuntime,
       usageHistoryRuntime,
-      sessionFoldersStore,
+      sessionFoldersStore, sessionDraftsStore,
       crypto,
       fs,
       os,
@@ -401,8 +406,12 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     if (prWatchRuntime) registerPrWatchRoutes(app, prWatchRuntime);
     if (extensionWaitsRuntime) registerExtensionWaitsRoutes(app, extensionWaitsRuntime);
     registerRoutingRoutes(app, routingRuntime);
+    registerRoutingRoutes(app, routingRuntime, true);
     registerRoutingPromptRewrite(app, routingRuntime);
 
+    registerModelVisibility(app, settingsRuntime);
+    registerProviderAccountSwitch(app, settingsRuntime);
+    registerProviderIcons(app, settingsRuntime);
     registerOpenCodeRoutes(app, {
       crypto,
       getOpenCodeResolutionSnapshot,
@@ -421,7 +430,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       getOpenCodeAuthHeaders,
     });
 
-    registerProjectIconRoutes(app, {
+    registerAppearanceRoutes(app, {
       fsPromises,
       path,
       crypto,
@@ -432,15 +441,6 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       persistResolvedSettings,
       createFsSearchRuntime,
       resolveGitBinaryForSpawn,
-    });
-
-    registerProviderLogoRoutes(app, {
-      fsPromises,
-      path,
-      crypto,
-      openchamberDataDir,
-      readSettingsFromDiskMigrated,
-      persistResolvedSettings,
     });
 
     registerScheduledTaskRoutes(app, {
@@ -466,7 +466,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       sessionService: openChamberSessionService,
     });
 
-    registerOpenChamberControlRoutes(app, { controlService: openChamberControlService, laterPages: laterPagesRuntime });
+    registerOpenChamberControlRoutes(app, { controlService: openChamberControlService, laterPages: laterPagesRuntime, hubCallerOf: identifyHubCaller });
     if (workflowRuntime) registerWorkflowRoutes(app, workflowRuntime);
 
     registerMarkdownImageGrantRoutes(app, {
@@ -535,7 +535,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
 
     registerQuotaRoutes(app, { getQuotaProviders });
     registerSmallModelRoutes(app, { getSmallModelService });
-    registerSessionGoalRoutes(app);
+    registerSessionGoalRoutes(app, openChamberSessionService);
     const gitBinary = resolveGitBinaryForSpawn();
     const sourceControlAuthStore = createSourceControlAuthStore({
       filePath: path.join(openchamberDataDir, 'source-control-auth.json'),
@@ -614,7 +614,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     let trackedItemsService: ReturnType<typeof createTrackedItemsService> | null = null;
     const providerReadCache = createProviderReadCache({
       sourceControlProviderIds: sourceControlProviders.list().map((descriptor) => descriptor.id),
-      trackerIds: () => trackers.list(),
+      trackerIds: trackers,
       onChange: (provider) => trackedItemsService?.refreshProvider(provider),
       onItemRefresh: (provider, item) => trackedItemsService?.refreshItem(provider, item),
     });
@@ -726,6 +726,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       fsImpl: fsPromises,
       snapshotRoot: path.join(openchamberDataDir, 'git-ssh-operation-keys'),
     });
+    configureSatelliteCredentials({ readAccount: resolveSourceControlAccount, credentialResolver: gitCredentialResolver }, readSettingsFromDisk);
     registerSkillRoutes(app, {
       fs,
       path,
@@ -778,7 +779,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     networkOperations = createNetworkOperations({
       validateManagedSshCredential: managedSshInventory.assertAvailable,
       resolveSourceControlAccount,
-      sourceControlProviders: sourceControlProviders.descriptors,
+      sourceControlProviders: sourceControlProviders.descriptors, listConfirmedHttpOrigins: sourceControlProviders.confirmedHttpOrigins,
       bindClonedRepository: walkthroughBindingService.bindClonedRepository,
       validateGitTransportContext: walkthroughBindingService.validateGitTransportContext,
       validateGitAuxiliaryContext: walkthroughBindingService.validateGitAuxiliaryContext,
@@ -887,7 +888,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
         console.warn('Failed to load extension notification channels:', error?.message ?? error);
       });
     }
-    gitWorktreeCreation = registerGitRoutes(app, {
+    gitWorktreeCreation = shareWorktreeCreation(registerGitRoutes(app, {
       backfillIdentities: walkthroughBindingService.backfillConnectedIdentities,
       managedSshInventory,
       networkOperations,
@@ -904,7 +905,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       emitWorktreeChanged: ({ directories, at }) => {
         broadcastToEventClients({ type: 'openchamber:worktree-changed', properties: { directories, at } });
       },
-    });
+    }));
     registerTrackerRoutes(app, { registry: trackers });
     registerLinearRoutes(app);
     fillScheduledWorktreeBridge(routeDependencies.scheduledWorktreeBridge, {
@@ -917,16 +918,13 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       getOpenCodeAuthHeaders,
       bootstrapStore: worktreeBootstrapStore,
     });
-    registerDevServerRoutes(app, { scanner: devServerScanner, getOwnPorts });
+    registerMachineActivityRoutes(app, { scanner: devServerScanner, getOwnPorts });
     magicPrompts = registerMagicPromptRoutes(app, {
       fsPromises,
       path,
-      openchamberDataDir,
-      projectConfigRuntime,
-      readSettingsFromDisk,
-      sanitizeProjects,
-      resolvePrimaryWorktreeRoot,
-      resolveWorktreeTopLevel,
+      openchamberDataDir, runtime: routeDependencies.magicPromptRuntime,
+      projectConfigRuntime, readSettingsFromDisk, sanitizeProjects,
+      resolvePrimaryWorktreeRoot, resolveWorktreeTopLevel,
     });
     registerProjectContextRoutes(app, { projectContextRuntime });
     registerProjectDirectoryRoutes(app, {
@@ -949,7 +947,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     });
 
     registerSessionFoldersRoutes(app, sessionFoldersStore ? { store: sessionFoldersStore } : { fsPromises, path, openchamberDataDir });
-    registerSessionDraftRoutes(app, {
+    registerSessionDraftRoutes(app, sessionDraftsStore ? { store: sessionDraftsStore } : {
       fsPromises,
       path,
       openchamberDataDir,

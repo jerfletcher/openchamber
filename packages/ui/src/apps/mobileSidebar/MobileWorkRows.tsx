@@ -19,6 +19,8 @@ import { SessionActivityDuration } from '@/components/session/SessionActivityDur
 import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
 import { openLeadAppearance } from '@/components/session/leadAppearanceRequest';
 import { SpaceStatusMark } from '@/components/session/spaces/SpaceStatus';
+import { MachineStatusMark } from '@/components/session/sidebar/works/MachineStatus';
+import { MenuAvailability } from '@/components/ui/menu-availability';
 import { useSpacesStore } from '@/lib/spaces/spaces-store';
 import { useI18n } from '@/lib/i18n';
 import { refTintStyle } from '@/lib/source-control/prVisualState';
@@ -57,8 +59,8 @@ export const MobileWorktreeRow: React.FC<{
   const actions = useMobileSidebarActions();
   const { revealed, renaming } = useMobileRowSwipe(row.key);
   const work = useWorktreeWork({ group: row.group, projectId: row.projectId, collapsed: row.collapsed, onNavigate: actions.close });
-  const { worktree, space, spaceName, project, refs, label, secondName, branch, title, inWork, selected, finishing, worktreeRemoving, activityState } = work;
-  const guestMarks = useWorkRowGuestMarks({ space: Boolean(space), projectId: project?.id ?? row.projectId ?? null, projectPath: project?.path ?? null, directory: work.directory, branch });
+  const { worktree, space, spaceName, machineLocation, project, refs, label, secondName, branch, title, inWork, selected, finishing, worktreeRemoving, activityState } = work;
+  const guestMarks = useWorkRowGuestMarks({ space: Boolean(space) || Boolean(row.group.machine), projectId: project?.id ?? row.projectId ?? null, projectPath: project?.path ?? null, directory: work.directory, branch });
   const marks = <MobileGuestMarks marks={guestMarks} onOpenRow={() => work.open()} />;
   const projectNamed = useZoneProjectNames();
   const mixedProject = useMixedRowProject(row.projectId, row.mixed && row.detailed);
@@ -81,6 +83,9 @@ export const MobileWorktreeRow: React.FC<{
   const stateMark = worktreeRemoving || finishing
     ? <Spinner className="size-3" />
     : activityState ? <CollapsedActivityIndicator state={activityState} /> : null;
+  const machineMark = machineLocation
+    ? <Icon name="server" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} role="img" aria-label={t('sessions.sidebar.group.machineNamed', { machine: machineLocation.name })} />
+    : null;
   const branchMark = space ? (
     <Icon name="instance" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} role="img" aria-label={t('sessions.sidebar.group.space')} />
   ) : (
@@ -142,7 +147,7 @@ export const MobileWorktreeRow: React.FC<{
     <span className="inline-flex shrink-0 items-center text-status-warning" role="img" aria-label={t('sessions.sidebar.group.worktreeMissing')}>
       <Icon name="alert" className="size-3" />
     </span>
-  ) : space ? <SpaceStatusMark spaceId={space.id} /> : null;
+  ) : space ? <SpaceStatusMark spaceId={space.id} /> : machineLocation ? <MachineStatusMark nodeId={machineLocation.nodeId} /> : null;
   const directoryIndicator = row.group.directory ? <DirectoryActionIndicator directory={row.group.directory} /> : null;
   const pinMark = work.pinned && !isPinnedZoneRowKey(row.key)
     ? <Icon name="pushpin" className="size-3 shrink-0 text-muted-foreground" aria-label={t('sessions.sidebar.session.status.pinned')} />
@@ -160,6 +165,7 @@ export const MobileWorktreeRow: React.FC<{
           ? renameForm(0, 'h-[1lh] pe-0 typography-ui-label [&_button]:size-6 [&_button>svg]:size-3.5')
           : <>{leadMark}{titleText}{missing}{pinMark}{directoryIndicator}{stateMark}{duration}</>}
         secondLine={<>
+          {machineMark}
           {mixedProject ? <MobileProjectIcon project={mixedProject} size="xs" /> : null}
           {mixedProject && projectNamed ? <TimelineProjectName project={mixedProject} separated={false} /> : null}
           {branchMark}
@@ -172,7 +178,7 @@ export const MobileWorktreeRow: React.FC<{
     content = <>
       {toggle
         ? <MobileSlotChevron slotLeft={geometry.slotLeft(row.depth)}><MobileRowChevron expanded={expanded} kind="work" label={label} onToggle={toggle} /></MobileSlotChevron>
-        : <MobileSlotMark slotLeft={geometry.slotLeft(row.depth)}>{branchMark}</MobileSlotMark>}
+        : <MobileSlotMark slotLeft={geometry.slotLeft(row.depth)}>{machineMark ?? branchMark}</MobileSlotMark>}
       {renaming ? renameForm(geometry.textLeft(row.depth)) : (
         <button
           type="button"
@@ -181,6 +187,8 @@ export const MobileWorktreeRow: React.FC<{
           aria-label={t('sessions.sidebar.work.openAria', { label })}
           onClick={select}
         >
+          {toggle ? machineMark : null}
+          {machineMark ? branchMark : null}
           {leadMark}
           {titleText}
           {missing}
@@ -195,10 +203,10 @@ export const MobileWorktreeRow: React.FC<{
     </>;
   }
 
-  const slots = (work.workAction ? 1 : 0) + (work.canRename ? 1 : 0) + (space ? 1 : 0) + (work.canPin ? 1 : 0) + (work.canArchive ? 1 : 0) + (worktree && !worktreeRemoving ? 1 : 0);
+  const slots = (work.workAction ? 1 : 0) + (work.canRename ? 1 : 0) + (space ? 1 : 0) + (work.canPin ? 1 : 0) + (work.canArchive ? 1 : 0) + (work.canDeleteWorktree ? 1 : 0);
   const pinWork = () => requestPinTo({ current: work.pinList, pin: (list) => { void work.setPin(true, list); }, unpin: () => { void work.setPin(false); } });
   const menu = (
-    <>
+    <MenuAvailability reason={work.unavailable}>
       {work.canMarkUnread ? (
         <ContextMenuItem onClick={work.toggleRead}>
           <Icon name={work.hasUnread ? 'chat-check' : 'checkbox-circle'} className="me-1 size-4" />
@@ -236,13 +244,17 @@ export const MobileWorktreeRow: React.FC<{
           {t('sessions.sidebar.work.menu.archive')}
         </ContextMenuItem>
       ) : null}
-    </>
+      {work.canDeleteWorktree && worktree && project && <ContextMenuItem onClick={() => actions.requestWorktreeDelete({ id: project.id, path: worktree.projectDirectory }, worktree)}>
+        <Icon name="delete-bin" className="me-1 size-4" />
+        {t('sessions.sidebar.group.actions.deleteWorktree')}
+      </ContextMenuItem>}
+    </MenuAvailability>
   );
 
   return (
     <MobileRowMenu disabled={revealed || renaming || worktreeRemoving} menu={menu}>
     <MobileSwipeActionsRow
-      actionsWidth={slots * ROW_ACTION_SLOT_WIDTH}
+      actionsWidth={work.unavailable ? 0 : slots * ROW_ACTION_SLOT_WIDTH}
       revealed={revealed}
       onRevealedChange={setRevealed}
       dataActiveSession={selected}
@@ -291,14 +303,14 @@ export const MobileWorktreeRow: React.FC<{
             onClick={after(() => { void work.finish(true); })}
           />
         ) : null}
-        {worktree && !worktreeRemoving ? (
+        {work.canDeleteWorktree && worktree ? (
           <MobileSwipeAction
             icon="delete-bin"
             tone="destructive"
             label={t('sessions.sidebar.group.actions.deleteWorktree')}
             revealed={revealed}
             onClick={after(() => {
-              if (project) actions.requestWorktreeDelete({ id: project.id, path: project.path }, worktree);
+              if (project) actions.requestWorktreeDelete({ id: project.id, path: worktree.projectDirectory }, worktree);
             })}
           />
         ) : null}

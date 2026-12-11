@@ -14,6 +14,9 @@ The transcript is the engine's list (`components/chat/engine/transcriptList.ts`,
   Pixel offsets alone become invalid as history windows and row measurements
   change. Restore reasserts alignment until measurements stabilize within its
   frame limit, because one write can be invalidated by the next measurement.
+  An explicit jump to the end cancels the entry restore and any pending unread
+  landing, and releases the earlier message's alignment in the timeline list.
+  Keeping the end pinned while older history loads leaves the restore running.
 - Anchor capture compares mounted messages by their visible positions because
   pooled DOM order can differ from timeline order. A sticky header touching the
   top edge reports its pinned position rather than its turn's true start, so
@@ -158,7 +161,7 @@ server's, mounts its list before the unread turn arrives, and the entry finds
 nothing. The hook then keeps the entry open (`lateUnreadRef`) and takes the
 same target from the first data change that offers one
 (`takeLateUnreadTarget`), also over a remembered position the stale rows
-offered first. A gesture, a running turn, a send, a message link, a
+offered first. A gesture, a running turn, a send, a jump to the end, a message link, a
 waiting page's reveal or another session ends that wait, so a reply the reader
 watched arrive never moves them: it can only land a reader who opened the
 session and touched nothing. The turn a working session is still running is
@@ -273,7 +276,7 @@ its original target until alignment completes or the reader intervenes.
 ## Row identity
 
 - **A row keeps its view when it becomes or stops being the live tail.** Every row is drawn by one `RowView` (`components/chat/engine/native/rows/rowView.ts`); only the tail's rows read the streaming parts. The tail moves on every send and on a revert. When the tail had its own component type, the moving row remounted and its state reset (a long user message lost its "Show more" link, 28 px), and the row below sat that much too high until a later re-measure. Anything that rebuilds or resets state inside a built row has the same effect.
-- **The gap under an answer belongs to the turn, not to the answer.** The 8 px between an answer and the row after it is the bottom padding of the turn's last row (`gapBelow` in `timelineRows.ts`), on every turn except one a hidden prompt continues, from the moment the turn is sent. It used to be the bottom padding of the answer's last step, and the last step changes while a turn runs: Claude opens a step's text block empty and the first paragraph is held until it ends (`lib/streamTextCommit.ts`), so a new step row added 8 px with nothing on screen and the follow lifted the sent message; dropping it on such a row instead shrank the transcript by 8 px whenever a step after tool calls began, moving the whole chat down. Giving the gap only once a next row exists made the settled turn above a new prompt grow, and the list measured that a frame late: the sent message dropped 8 px for a frame. So the live turn carries it too, at the content's end, and so does a turn that got no answer. Lists without turns (the BTW panel) keep it under the answer.
+- **The gap under an answer belongs to the turn, not to the answer.** The 8 px between an answer and the row after it is the bottom padding of the turn's last row (`gapBelow` in `timelineRows.ts`), on every turn except one a hidden prompt continues, from the moment the turn is sent. It used to be the bottom padding of the answer's last step, and the last step changes while a turn runs: Claude opens a step's text block empty and the first paragraph is held until it ends (`lib/streamTextCommit.ts`), so a new step row added 8 px with nothing on screen and the follow lifted the sent message; dropping it on such a row instead shrank the transcript by 8 px whenever a step after tool calls began, moving the whole chat down. Giving the gap only once a next row exists made the settled turn above a new prompt grow, and the list measured that a frame late: the sent message dropped 8 px for a frame. So the live turn carries it too, at the content's end, and so does a turn that got no answer. A list without turns keeps it under the answer.
 
 ## Measuring
 

@@ -5,10 +5,23 @@
 Project directory activation and server-owned project config storage.
 `POST /api/openchamber/directory` validates a path, adds it to OpenChamber's
 project list if needed, and saves `activeProjectId` and `lastDirectory`.
-`{ create: true }` creates the directory before validation, including outside
-the previously active workspace. It does not restart OpenCode. If creation
-succeeds but validation or settings persistence fails, the directory remains;
-the route reports failure rather than removing files it may not own.
+`{ create: true }` creates the directory only when validation reports that it
+does not exist, including outside the previously active workspace, and then
+validates the created path. A path that validation refuses is never created.
+It does not restart OpenCode. If settings persistence fails after creation, the
+directory remains; the route reports failure rather than removing files it may
+not own.
+
+### Why validation runs before creation
+
+`{ create: true }` means "make this directory if it is missing", not "make it
+before checking it". The route validates first; only a `not-found` result
+creates the directory, and it creates the resolved path the validator reports
+as `requestedDirectory`, so creation and validation use the same resolution.
+The earlier order created first and validated second, so a refused path such as
+an isolated-space folder left a new directory behind, and `~/project` created a
+literal `~` folder in the server's working directory while validation expanded
+the same input under the home directory.
 
 Server-owned storage for a project's per-user config, in two files with
 different writers and different keys. This module is the only place that
@@ -190,6 +203,15 @@ would lose an intervening append. A malformed registry fails without repair.
 - `routes.js` — directory activation and setup routes. `/api/openchamber/directory` and `/api/projects` are on the JSON-body allowlist in `server-frame/core-routes.js`. Both register before the generic OpenCode proxy. Web, Electron, hosted mobile, and Capacitor use the server route. VS Code handles the directory route locally through `api:openchamber/directory` and keeps its existing manager-owned directory selection.
 
 ## Invariants
+
+`importScheduledTask` updates an authored definition by ID under the
+checkout file lock and uses the project-config atomic writer. It checks the
+current revision and keeps local run state, cleanup choices and session
+targets. Imported tasks start disabled. `runsOn` records the device that
+enabled the definition, and `syncEnabled` preserves that device's intent on
+other devices without changing their local `enabled` flag. Consuming a
+one-time occurrence changes local run state only. The task subscription
+announces authored changes and imports after the write.
 
 - `project-id`, `project-config`, `project-setup`, `worktree-setup`, `session-directory`, `routes`, and `project-directory-runtime` have TypeScript
   implementations and retain their `.js` import specifiers. Setup contracts live

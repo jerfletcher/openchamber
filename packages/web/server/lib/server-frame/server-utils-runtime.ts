@@ -9,7 +9,7 @@ import { isString } from '../shared/object-guards.js';
 
 interface ServerUtilsDependencies extends Pick<OpenCodeProxyDependencies,
   'getRuntime' | 'getOpenCodeAuthHeaders' | 'buildOpenCodeUrl' | 'ensureOpenCodeApiPrefix'
-  | 'getArchivedSessions' | 'getUnreadBaseline' | 'hiddenSessions' | 'getStoredSessionState'
+  | 'getArchivedSessions' | 'getUnreadBaseline' | 'hiddenSessions' | 'getStoredSessionState' | 'machineAwareHostLimit'
   | 'openCodeTrust' | 'mcpOAuthSignIn' | 'registerAccountActivation' | 'chatsRoot' | 'getSessionDirectoryCanonicalizer'> {
   fs: NonNullable<OpenCodeProxyDependencies['fs']> & Pick<typeof import('node:fs'), 'existsSync'>;
   os: Pick<typeof import('node:os'), 'homedir'>;
@@ -65,6 +65,7 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
     getArchivedSessions = null,
     getUnreadBaseline = null,
     getMergeSpaceSessionList = null,
+    machineAwareHostLimit,
     getSpaceEventHub = null,
     getGlobalEventHub = null,
     hiddenSessions = null,
@@ -248,6 +249,7 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
       // Read when the proxy is set up, after `main` decided whether the spaces host exists.
       getStoredSessionState,
       mergeSpaceSessionList: isCallback(getMergeSpaceSessionList) ? getMergeSpaceSessionList() : null,
+      ...(machineAwareHostLimit && { machineAwareHostLimit }),
       spaceEventHub: isCallback(getSpaceEventHub) ? getSpaceEventHub() : null,
       globalEventHub: isCallback(getGlobalEventHub) ? getGlobalEventHub() : null,
       acpSessionBridge: getAcpSessionBridge(),

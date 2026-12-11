@@ -1,7 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 
 import { OPENCHAMBER_SDK_API_VERSION, OPENCHAMBER_SDK_CHANNEL } from './api-version.ts';
-import { connectHost, HostRequestError, type HostFrame } from './host.ts';
+import { connectHost, HostRequestError } from './host.ts';
 import {
   GUEST_ATTACH_TITLE_MAX,
   GUEST_FILE_CONTENT_MAX,
@@ -11,6 +11,7 @@ import {
   GUEST_RESOLVE_ERROR_MAX,
   GUEST_CLIPBOARD_TEXT_MAX,
   GUEST_TOAST_MAX,
+  GUEST_TRACKER_TIMEOUT_MS,
   type GuestMessage,
   type GuestRequestResult,
   type HostMessage,
@@ -18,35 +19,12 @@ import {
 } from './contract.ts';
 import { GUEST_SERVICE_BYTES_MAX, type GuestServiceBytesResult } from './service-bytes.ts';
 import { GUEST_SHELL_OUTPUT_TAIL_MAX } from './shells.ts';
-
-type Listener = (event: Event) => void;
+import { createFrame } from '../test-support/host-frame.ts';
 
 const pointerEvent = (type: string, relatedTarget: EventTarget | null = null): Event => {
   const event = new Event(type);
   Object.defineProperty(event, 'relatedTarget', { value: relatedTarget });
   return event;
-};
-
-const createFrame = (): HostFrame & { dispatch: (event: Event) => void; posted: GuestMessage[] } => {
-  const listeners = new Map<string, Set<Listener>>();
-  const posted: GuestMessage[] = [];
-  const postMessage = (message: GuestMessage) => {
-    posted.push(message);
-  };
-  return {
-    parent: { postMessage },
-    postMessage,
-    addEventListener: (type: string, listener: Listener) => {
-      const group = listeners.get(type) ?? new Set<Listener>();
-      group.add(listener);
-      listeners.set(type, group);
-    },
-    removeEventListener: (type: string, listener: Listener) => { listeners.get(type)?.delete(listener); },
-    dispatch: (event: Event) => {
-      for (const listener of listeners.get(event.type) ?? []) listener(event);
-    },
-    posted,
-  };
 };
 
 const ready: HostMessage = {
@@ -1084,6 +1062,59 @@ describe('connectHost', () => {
     }
     host.dispose();
   });
+
+  test('gives a tracker read past forty-five seconds a budget that still answers', async () => {
+    jest.useFakeTimers();
+    const parent = createFrame();
+    const guest = createFrame();
+    guest.parent = parent.parent;
+    const host = connectHost({ target: guest, acceptSource: () => true, requestTimeoutMs: 5 });
+    try {
+      const pending = host.tracker.list();
+      jest.advanceTimersByTime(46_000);
+      const posted = parent.posted.find((message) => message.type === 'tracker');
+      if (posted?.type !== 'tracker') throw new Error('expected a tracker request');
+      guest.dispatch(new MessageEvent('message', {
+        data: {
+          channel: OPENCHAMBER_SDK_CHANNEL,
+          v: 1,
+          type: 'result',
+          id: posted.id,
+          ok: true,
+          payload: { op: 'list', result: { connected: true, items: [], cursor: null, hasMore: false } },
+        },
+      }));
+      expect(await pending).toEqual({ connected: true, items: [], cursor: null, hasMore: false });
+    } finally {
+      host.dispose();
+      jest.useRealTimers();
+    }
+  });
+
+  test('times out a tracker read at the documented deadline when the host never answers', async () => {
+    jest.useFakeTimers();
+    const parent = createFrame();
+    const guest = createFrame();
+    guest.parent = parent.parent;
+    const host = connectHost({ target: guest, acceptSource: () => true, requestTimeoutMs: 5 });
+    try {
+      let settled = false;
+      const pending = host.tracker.list().then(
+        () => null,
+        (error: HostRequestError) => error,
+      ).finally(() => { settled = true; });
+      jest.advanceTimersByTime(45_000);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      jest.advanceTimersByTime(GUEST_TRACKER_TIMEOUT_MS - 45_000);
+      const error = await pending;
+      expect(error).toBeInstanceOf(HostRequestError);
+      if (error instanceof HostRequestError) expect(error.code).toBe('HOST_TIMEOUT');
+    } finally {
+      host.dispose();
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('connectHost resolve and badge', () => {
@@ -1531,6 +1562,63 @@ describe('bytes between a panel and its service', () => {
     await expect(host.serviceRequest({ method: 'GET', path: '/import', bytes: new Uint8Array(1) }))
       .rejects.toMatchObject({ code: 'HOST_REJECTED' });
     expect(parent.posted.filter((message) => message.type === 'service-request')).toEqual([]);
+    host.dispose();
+  });
+});
+
+describe('pickModel', () => {
+  const envelope = { channel: OPENCHAMBER_SDK_CHANNEL, v: OPENCHAMBER_SDK_API_VERSION } as const;
+  const pickerReady: HostMessage = { ...ready, payload: { ...ready.payload, features: { modelPicker: true } } };
+  const connect = (data: HostMessage = pickerReady, requestTimeoutMs?: number) => {
+    const frame = createFrame();
+    const host = connectHost({ target: frame, acceptSource: () => true, requestTimeoutMs });
+    frame.dispatch(new MessageEvent('message', { data }));
+    const asked = () => frame.posted.filter((message) => message.type === 'pick-model');
+    const answer = (model: { providerID: string; modelID: string } | null) => {
+      const request = asked().at(-1);
+      if (!request) throw new Error('No pick-model was posted.');
+      frame.dispatch(new MessageEvent('message', { data: { ...envelope, type: 'result', id: request.id, ok: true, payload: { model } } }));
+    };
+    return { host, asked, answer };
+  };
+
+  test('is UNSUPPORTED on a host without the picker, before asking anything', async () => {
+    const { host, asked } = connect(ready);
+    await expect(host.pickModel()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    expect(asked()).toEqual([]);
+    host.dispose();
+  });
+
+  test('returns the model the user chose and null when they cancel', async () => {
+    const { host, asked, answer } = connect();
+    const chosen = host.pickModel({ current: { providerID: 'anthropic', modelID: 'claude-sonnet' } });
+    expect(asked().at(-1)).toMatchObject({ payload: { current: { providerID: 'anthropic', modelID: 'claude-sonnet' } } });
+    answer({ providerID: 'openrouter', modelID: 'meta/llama-3' });
+    expect(await chosen).toEqual({ providerID: 'openrouter', modelID: 'meta/llama-3' });
+
+    const cancelled = host.pickModel();
+    expect(asked().at(-1)).toMatchObject({ payload: {} });
+    answer(null);
+    expect(await cancelled).toBeNull();
+    host.dispose();
+  });
+
+  test('keeps waiting for the user after an ordinary call has timed out', async () => {
+    const { host, answer } = connect(pickerReady, 0);
+    const chosen = host.pickModel();
+    await expect(host.toast({ kind: 'info', message: 'Hello' })).rejects.toMatchObject({ code: 'HOST_TIMEOUT' });
+    answer({ providerID: 'openai', modelID: 'gpt' });
+    expect(await chosen).toEqual({ providerID: 'openai', modelID: 'gpt' });
+    host.dispose();
+  });
+
+  test('refuses a current model the host would drop, and an answer that names no model', async () => {
+    const { host, asked, answer } = connect();
+    await expect(host.pickModel({ current: { providerID: '', modelID: 'gpt' } })).rejects.toMatchObject({ code: 'HOST_REJECTED' });
+    expect(asked()).toEqual([]);
+    const malformed = host.pickModel();
+    answer({ providerID: 'openai', modelID: '' });
+    await expect(malformed).rejects.toMatchObject({ code: 'HOST_REJECTED' });
     host.dispose();
   });
 });

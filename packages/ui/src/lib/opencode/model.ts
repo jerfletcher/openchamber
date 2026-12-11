@@ -14,6 +14,8 @@ import type {
   IntegrationKeyMethod as IntegrationKeyMethodWire,
   IntegrationOAuthMethod as IntegrationOAuthMethodWire,
   JsonValue,
+  McpAppCallResult as McpAppCallResultWire,
+  McpResourceContent,
   McpServer,
   ModelInfo,
   ModelRef,
@@ -45,6 +47,8 @@ export type FormWhen = FormWhenWire
 export type PermissionEffect = PermissionEffectWire
 export type Model = ModelInfo
 export type McpServerStatus = McpServer
+export type McpAppResource = McpResourceContent
+export type McpAppCallResult = McpAppCallResultWire
 export type Vcs = { branch?: string; defaultBranch?: string }
 
 export type Project = {

@@ -8,6 +8,8 @@ import type { useComposerEditorState } from './useComposerEditorState';
 import type { useComposerDraftText } from './useComposerDraftText';
 import type { ComposerSendHandlers } from './composerSendHandlers';
 import React from 'react';
+import { isChatActionUnavailable } from '@/components/connection/connectionRecovery';
+import { getChatDraftIdentityKey } from '@/lib/chatDraftPersistence';
 import type { ResolvedStarter } from '../../useDraftStarters';
 import type { useComposerLanguage } from './useComposerLanguage';
 import { useComposerTextValue } from '../state/composerText';
@@ -24,7 +26,7 @@ type Dependencies = {
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'followUpBehavior'>;
     queueActions: Pick<ReturnType<typeof useComposerQueueActions>, 'handleQueueMessage'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
-    draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText'>;
+    draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText' | 'setMessage' | 'currentChatDraftIdentityRef'>;
 };
 
 export function useComposerSendActions({
@@ -39,14 +41,14 @@ export function useComposerSendActions({
     const { followUpBehavior } = queueState;
     const { handleQueueMessage } = queueActions;
     const { composerRef } = editorState;
-    const { composerText } = draftText;
+    const { composerText, setMessage, currentChatDraftIdentityRef } = draftText;
     const localCommand = useComposerTextValue(composerText, (text) => Boolean(
         planLocalSlashCommand(text, inputMode, inlineContext.hasDrafts, Boolean(currentSessionId))
         || routeGuestSlashCommand(text, inputMode, language.guestCommands),
     ));
 
     const handlePrimaryAction = React.useCallback(() => {
-        if (isMobileCommentOpen()) return;
+        if (isChatActionUnavailable() || isMobileCommentOpen()) return;
         if (pendingFirstSend) return;
         const inputSnapshot = getCurrentInputSnapshot();
         const canQueue = !isBtwActive && !isPageWaiting && inputMode === 'normal' && inputSnapshot.hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
@@ -59,14 +61,22 @@ export function useComposerSendActions({
         }
     }, [inputMode, getCurrentInputSnapshot, currentSessionId, currentSessionPhase, autoReviewRunning, followUpBehavior, handleQueueMessage, isBtwActive, isPageWaiting, isMobileCommentOpen, pendingFirstSend, handleSubmitRef]);
 
-    const submitPresetPrompt = React.useCallback((text: string, type: 'command' | 'skill') => {
-        const draft = (composerRef.current?.getValue() ?? composerText.get()).trim();
-        const presetText = draft ? `${text}${type === 'command' ? ' ' : '\n'}${draft}` : text;
+    const submitPresetPrompt = React.useCallback(async (text: string, type: 'command' | 'skill') => {
+        const shownDraftKey = () => (currentChatDraftIdentityRef.current ? getChatDraftIdentityKey(currentChatDraftIdentityRef.current) : null);
+        const startedInDraft = shownDraftKey();
+        const input = await composerRef.current?.waitForPendingInput();
+        if (input === 'gone' || (input === 'read' && shownDraftKey() !== startedInDraft)) return;
+        const draft = composerRef.current?.getSettledValue() ?? composerText.get();
+        if (isChatActionUnavailable()) {
+            setMessage(draft ? `${text}${type === 'command' ? ' ' : '\n'}${draft}` : text);
+            return;
+        }
+        const presetText = draft.trim() ? `${text}${type === 'command' ? ' ' : '\n'}${draft.trim()}` : text;
         void handleSubmitRef.current({ presetText });
-    }, [composerText, composerRef, handleSubmitRef]);
+    }, [composerText, composerRef, currentChatDraftIdentityRef, handleSubmitRef, setMessage]);
 
     const handlePresetChipSubmit = React.useCallback((starter: ResolvedStarter) => {
-        submitPresetPrompt(starter.submitText, starter.ref.type);
+        void submitPresetPrompt(starter.submitText, starter.ref.type);
     }, [submitPresetPrompt]);
 
     return {

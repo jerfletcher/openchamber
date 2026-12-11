@@ -16,6 +16,7 @@ export interface IndexedSession {
   idle: number;
   archived: number | null;
   pinned: boolean;
+  pin: { at: number; list: string | null } | null;
   inWork: boolean;
   hidden: boolean;
   leadDirectory: string | null;
@@ -23,6 +24,7 @@ export interface IndexedSession {
 }
 
 export type SessionIndexState = 'empty' | 'building' | 'ready' | 'stale';
+export type SessionIndexChange = { before: IndexedSession | null; after: IndexedSession | null };
 
 export type ArchiveOverlay = Record<string, number | null> | null;
 
@@ -36,6 +38,7 @@ export interface SessionIndexDependencies {
   getSession: (sessionID: string) => Promise<JsonValue | null>;
   readArchiveOverlay: () => Promise<ArchiveOverlay>;
   onEntry?: (entry: IndexedSession) => void;
+  onChange?: (change?: SessionIndexChange) => void;
   onStale?: () => void;
   refreshDelayMs?: number;
   refreshConcurrency?: number;
@@ -55,7 +58,7 @@ const recordSchema = z.object({
     hidden: z.unknown().optional(),
     permissions: z.object({ mode: z.enum(PERMISSION_MODES) }).nullish().catch(null),
     openchamber: z.object({
-      pinned: z.object({ at: z.number() }).nullish().catch(null),
+      pinned: z.object({ at: z.number(), list: z.string().min(1).optional() }).nullish().catch(null),
       work: z.object({ state: z.string() }).nullish().catch(null),
       kind: z.string().nullish().catch(null),
       parentID: z.unknown().optional(),
@@ -64,16 +67,23 @@ const recordSchema = z.object({
   }).nullish().catch(null),
 });
 
+const listedFieldsDiffer = (left: IndexedSession, right: IndexedSession) => left.title !== right.title
+  || left.directory !== right.directory || left.archived !== right.archived || left.hidden !== right.hidden
+  || left.parentID !== right.parentID || left.pin?.at !== right.pin?.at || left.pin?.list !== right.pin?.list;
+
 export const activityTime = (entry: Pick<IndexedSession, 'idle' | 'updated' | 'created'>): number =>
   entry.idle || entry.updated || entry.created;
+
+export const archivedWithOverlay = (sessionID: string, recordArchived: number | null, overlay: ArchiveOverlay) => {
+  const overlaid = overlay && Object.hasOwn(overlay, sessionID) ? overlay[sessionID] : undefined;
+  return overlaid === undefined ? recordArchived : overlaid;
+};
 
 export const toIndexedSession = (value: JsonValue, overlay: ArchiveOverlay): IndexedSession | null => {
   const parsed = recordSchema.safeParse(value);
   if (!parsed.success) return null;
   const record = parsed.data;
-  const recordArchived = record.time?.archived || null;
-  const overlaid = overlay && Object.hasOwn(overlay, record.id) ? overlay[record.id] : undefined;
-  const archived = overlaid === undefined ? recordArchived : overlaid;
+  const archived = archivedWithOverlay(record.id, record.time?.archived || null, overlay);
   const parentID = sessionParentId(record);
   const hidden = record.metadata?.hidden === true;
   const leadDirectory = !parentID && !archived && !hidden && record.metadata?.openchamber?.lead
@@ -90,6 +100,7 @@ export const toIndexedSession = (value: JsonValue, overlay: ArchiveOverlay): Ind
     idle: record.time?.idle ?? 0,
     archived,
     pinned: Boolean(record.metadata?.openchamber?.pinned),
+    pin: record.metadata?.openchamber?.pinned ? { at: record.metadata.openchamber.pinned.at, list: record.metadata.openchamber.pinned.list ?? null } : null,
     inWork: record.metadata?.openchamber?.work?.state === 'open',
     hidden,
     leadDirectory,
@@ -128,6 +139,7 @@ export function createSessionIndex({
   getSession,
   readArchiveOverlay,
   onEntry = () => {},
+  onChange = () => {},
   onStale = () => {},
   refreshDelayMs = 250,
   refreshConcurrency = 6,
@@ -157,13 +169,18 @@ export function createSessionIndex({
   };
 
   const removeEntry = (target: Map<string, IndexedSession>, sessionID: string) => {
+    const before = target.get(sessionID);
     target.delete(sessionID);
-    if (target === entries) leads.delete(sessionID);
+    if (target !== entries) return;
+    leads.delete(sessionID);
+    if (before && state === 'ready') onChange({ before, after: null });
   };
 
   const putEntry = (target: Map<string, IndexedSession>, entry: IndexedSession) => {
+    const previous = target.get(entry.id);
     target.set(entry.id, entry);
     if (target !== entries) return;
+    if (state === 'ready' && (!previous || listedFieldsDiffer(previous, entry))) onChange({ before: previous ?? null, after: entry });
     if (entry.leadDirectory === null) leads.delete(entry.id);
     else leads.set(entry.id, entry);
   };
@@ -280,6 +297,7 @@ export function createSessionIndex({
       for (const entry of next.values()) putEntry(entries, entry);
       state = 'ready';
       settleWaiters(true);
+      onChange();
       if (dirty.size > 0) scheduleRefresh();
       return true;
     } catch (error) {

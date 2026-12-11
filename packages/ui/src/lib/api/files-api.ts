@@ -4,7 +4,7 @@ interface ListDirectoryOptions {
   respectGitignore?: boolean;
 }
 
-interface FileReadOptions {
+export interface FileReadOptions {
   allowOutsideWorkspace?: boolean;
   outsideFileGrant?: string;
   optional?: boolean;
@@ -12,9 +12,28 @@ interface FileReadOptions {
   fresh?: boolean;
 }
 
+export interface FileDownloadProgress {
+  receivedBytes: number;
+  totalBytes: number | null;
+}
+
+export interface FileDownloadTransfer {
+  signal?: AbortSignal;
+  onProgress?: (progress: FileDownloadProgress) => void;
+  beforeTransfer?: () => Promise<void>;
+  onCommitStart?: () => void;
+}
+
+export type FileDownloadResult =
+  | { status: 'saved'; path?: string; bytes: number }
+  | { status: 'delegated' }
+  | { status: 'canceled' };
+
 export type FileTextEncoding = 'utf-8' | 'windows-1252' | 'unknown';
 
 export type TextFileReadResult = { content: string; path: string; encoding?: FileTextEncoding };
+
+export type FileManager = 'finder' | 'explorer' | 'other';
 
 export const FILE_TEXT_ENCODING_LABELS = {
   'utf-8': 'UTF-8',
@@ -40,5 +59,6 @@ export interface FilesAPI {
   delete?(path: string): Promise<{ success: boolean }>;
   rename?(oldPath: string, newPath: string): Promise<{ success: boolean; path: string }>;
   revealPath?(path: string): Promise<{ success: boolean }>;
-  downloadFile?(path: string, options?: FileReadOptions): Promise<void>;
+  getFileManager?(signal: AbortSignal): Promise<FileManager | null>;
+  downloadFile?(path: string, options?: FileReadOptions, transfer?: FileDownloadTransfer): Promise<FileDownloadResult | void>;
 }

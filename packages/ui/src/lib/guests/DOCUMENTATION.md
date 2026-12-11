@@ -2,9 +2,11 @@
 
 ## Ownership
 
-This module is the client half of installed extensions: the catalog and its parsers, the one activity gate every surface shares, rail surfaces and the phone's equivalents, actions, commands, items and links, sidebar marks, tool presentations, extension frames (direct, relay, shared-surface socket), install/update/uninstall, device storage, the microphone, and the workspace/shell projections and project icon a guest reads. The server owns installation, approval records, frame grants, the guest service proxy and the wire schemas in `packages/sdk`; this module only decides what the app shows and what it hands a frame.
+This module is the client half of installed extensions: the catalog and its parsers, the one activity gate every surface shares, rail surfaces and the phone's equivalents, actions, commands, items and links, sidebar marks, tool presentations, extension frames (direct, relay, shared-surface socket), install/update/uninstall, device storage, the microphone, the model picker a guest asks for, and the workspace/shell projections and project icon a guest reads. The server owns installation, approval records, frame grants, the guest service proxy and the wire schemas in `packages/sdk`; this module only decides what the app shows and what it hands a frame.
 
 ## Invariants
+
+- `knowledge.ts` pages plans and todos from the context store for any registered project. A one-shot list waits for a refresh. The host shares one observer per runtime and project and compares the first-page snapshots before pushing. A refresh keeps loaded data `ready` until an error or a new snapshot arrives. A shared plans folder error keeps the snapshot partial even with cached shared plans present. Plan bodies use the existing plan read. Directly listed shared plans expose their file name as `shared:<file>.md`. Absolute paths, notes and agent memory stay in the host.
 
 - A guest takes part only when it is not paused and every capability its package asks for is approved (`isGuestActive`). Rail icons, attach rows, integration cards, actions, commands, tools, file editors, links, marks, mentions and the pane itself all use that one definition, and the server applies the same test before acting, so what the UI lists is what answers.
 - A catalog row this build cannot read is listed in `unreadable` and every other row still loads; only a response without a guest list is a failure. An unknown value inside a known field drops that field only, never the row: a newer server must not hide extensions a build already knows.
@@ -43,9 +45,26 @@ This module is the client half of installed extensions: the catalog and its pars
 - An extension tab in the context panel, restored or open, is hidden and its frame unmounted while the catalog is still loading or the extension's folders leave the scope out (`isGuestTabHidden`, `useGuestTabsInScope`). The tab stays stored and returns when the scope covers it, such as a worktree whose project resolves later.
 - Its service, tools, logos, quota, links and blocks in existing messages, and Settings ignore folders. Mention search still asks the server for every extension; the composer drops the rows of those outside the scope.
 - A frame's workspace reads and subscriptions live in `workspace-effects.ts`, behind the frame's `sessions` grant. `project-icon` reads the icon the sidebar draws: a custom image through the same themed `/api/projects/:id/icon` route as the sidebar, returned as a data URL, and the preset symbol with the resolved colour when the project has no image, the route refuses, or the image is over `GUEST_PROJECT_ICON_MAX_BYTES`. The read never changes the project or the frame; a failure is the preset, not an error the guest must handle.
+- `host.pickModel` shows the app's own model picker in the host document and answers with the chosen model's provider id and model id, or `null`. Nothing else about the catalog reaches the frame. One picker is open per window; a second request is refused and leaves the first alone. A request is taken only from a click in the focused frame (the `answerBlock` rule), so a page cannot open the modal on load or reopen it each time the user closes it. The open picker is held with the frame's subscriptions (`guestNavigationEffects` hands the bridge's map to `model-pick.ts`, which keeps it under the empty key, one no guest subscription id can be), so it closes as cancelled wherever those are released: the frame reloads or unmounts, the extension is paused or loses approval, the runtime switches. An answer for a retired bridge is never posted. Until the models of the frame's directory are loaded the dialog says so, and says they are unavailable when OpenCode failed to start or the read `model-pick.ts` started for that directory ended without a catalog, so an unloaded catalog never reads as an empty one.
 - The Add dialog sends its folders with the install request, an empty list included (`useInstallFolders`). A folder typed but not added counts; a relative one stops the install with the invalid-folder toast (`withPendingFolder`), so a half-filled field never installs an extension everywhere. When the source is already installed and the field is empty, the field takes the stored folders once per dialog. A reinstall from the dialog sends what the field shows, so an emptied field clears the limit in the same server write as the replace. Installs started outside the dialog send no folders, and the server keeps the stored ones.
+- On a session or project of another machine the extensions are that machine's (`machine-store.ts`, panels only; read on entering one, when the machine says they changed, and after either stream dropped; a list that cannot be read hides them, since one may have been paused) and none of this computer's (`isGuestInFolders`). A machine's extension has its own panel mode (`plugin:node:<machine>:<id>`); an extension id holds no colon, so the same id on two computers is two panels. Its title always names the machine, so its page cannot pass for one of this computer's. What sits inside a message (blocks, links, tool cards, logos) ignores the machine as it ignores folders: in a chat of another machine this computer's extension still draws it.
+- A machine's page runs in a frame of a frame (`machineFrameDocument`). Both have an origin of their own, and the policy ahead of everything the machine wrote refuses every HTTP, fetch and WebSocket request. The outer one is ours and its `frame-src 'none'` is what stops the page from taking its own frame to another address, which a page's own policy cannot do; it only passes messages. WebRTC is the one way out no browser lets a policy close (checked in Chromium, WebKit and Firefox, `webrtc 'block'` included), as for an extension of this computer: a machine's page can open WebRTC connections to an address of its own with what its machine already knows, and learn the viewer's IP address.
+- `machine-bridge.ts` is a list of what a machine's page may ask: its own machine's projects and sessions, its service and its storage there, and opening one of its machine's sessions right after a click in it. Everything else is refused, so a message the SDK gains later starts refused. `machine-workspace.ts` gives paths as the machine knows them, a parent session only when it runs there, and nothing this window keeps for itself (unread, In work).
+- Where the native app cannot keep its plugins out of frames (`usePreviewFramesIsolated`), no machine page is shown.
 
 ## Decisions
+
+### Why plan IDs cannot be dot segments
+
+URL parsing resolves `.` and `..` as directory navigation. Knowledge requests refuse these IDs before calling the plan endpoint.
+
+### Why oversized plan files return `FILE_TOO_LARGE`
+
+The project-context server enforces its byte limit on the entire file before decoding, so a listed plan can still be too large to read. Its plan route answers that case with HTTP 413 and `code: 'plan_file_too_large'`; `fetchProjectPlan` turns only that answer into `ProjectPlanTooLargeError`, and the knowledge host maps it to `FILE_TOO_LARGE` before any panel state changes. Every other read failure stays a plain error and reaches the frame as `HOST_REJECTED`, so an extension can tell a plan it will never read from a passing failure.
+
+### Why Mini Chat can read a plan and cannot open it
+
+Mini Chat mounts extension frames without a Notes panel. It refuses `openKnowledgePlan` before fetching or changing panel state. Reading plans and todos uses the same context store as the main window.
 
 ### Why folders hide surfaces and leave the service running
 
@@ -81,7 +100,7 @@ A frame that navigates inside its own document keeps the `srcDoc` it already has
 
 ### Why the iframe bridge follows the server and not the transport
 
-Only the mobile app keeps the guest document mounted when the same server switches between direct and relay connections (`MobileApp.tsx` reconnects without a reset when the runtime key stays the same). There the bridge and its workspace and shell subscriptions stay with that document, so fresh service requests use the active transport without reloading the guest's in-memory state. The host never resends a guest request on a switch. A different server retires the old bridge before the endpoint changes.
+Only the mobile app keeps the guest document mounted when the same server switches between direct and relay connections (`MobileApp.tsx` reconnects without a reset when the runtime key stays the same). There the bridge and its workspace, shell and knowledge subscriptions stay with that document (a knowledge watch ends only when the runtime key changes, `observeGuestKnowledge`), so fresh service requests use the active transport without reloading the guest's in-memory state. The host never resends a guest request on a switch. A different server retires the old bridge before the endpoint changes.
 
 Web and desktop still reset the app and remount the tree on any endpoint change (`installRuntimeEndpointReset` from `main.tsx`, the endpoint epoch in `App.tsx`), so a guest frame loads again there and Work Status reads its state again after that reset.
 
@@ -127,11 +146,27 @@ The phone has no rail. A surface with a workspace tab opens it, an extension's t
 
 ### Why a guest destination uses the existing selection and item slot
 
-Project Knowledge uses the same in-memory selection as its tab buttons. An extension panel takes the item from the same slot a chip click uses, so a panel that already has a frame receives `onItem` without a reload. The SDK handoff belongs to the open directory, host runtime, and installation. An item carries a receipt port because an iframe can navigate without changing its element or window reference. The receiving SDK answers through that port after `onItem`. A newer click can replace a waiting item; the superseded call rejects. If the user changes projects while the panel loads, the next panel cannot take that item. On mobile, Work Status still unmounts when the workspace leaves that tab, so the calling frame may be gone when the reply arrives.
+Project Knowledge uses the same in-memory selection as its tab buttons. An extension panel takes the item from the same slot a chip click uses, so a panel that already has a frame receives `onItem` without a reload. The SDK handoff belongs to the open directory, host runtime, and installation. An item carries a receipt port because an iframe can navigate without changing its element or window reference. The receiving SDK answers through that port after `onItem`. A newer click can replace a waiting item; the superseded call rejects, marked `superseded` so a host control that asked can tell it from a failed delivery. If the user changes projects while the panel loads, the next panel cannot take that item. On mobile, Work Status still unmounts when the workspace leaves that tab, so the calling frame may be gone when the reply arrives.
+
+### Why the guest model picker is a dialog and not a menu at the button
+
+The button that asks sits inside a sandboxed frame, so the host has no element to anchor a menu to, and the frame can sit anywhere in the app. A dialog (a sheet on the phone) works the same from a panel, a page, a Work Status section and a chat block. A hidden frame (a background action, a command) gets no picker: the host removes such a frame seconds after its call, which would close the picker under the user's hand. It draws `ModelPickerList`, the list every model picker in the app draws, with the composer's desktop and phone options, and names the extension under the title so the user sees who gets the answer. It offers no Auto and no effort: an extension stores a concrete model id.
 
 ### Why `host.openUrl` treats loopback specially
 
 A loopback address is a dev server or a container port the user just started, so it belongs beside the chat the way a project action's preview does. Any other link follows the user's setting for links in chat.
+
+### Why approved URL schemes skip the app-link prompt
+
+A chat link like `slack://…` asks before it opens, because the model or a pasted message wrote it and nobody approved it. An extension that lists `contributes.urlSchemes` had those schemes approved by the user in the install dialog, and an update that adds one asks again, so `openGuestUrl` hands a link in an approved scheme to `openConfirmedAppLinkUrl` without a second prompt. The bridge refuses any scheme `isAppUrlScheme` rejects before the effect runs, and `openGuestUrl` refuses a scheme the user did not approve with `NOT_GRANTED`. Both checks read the reserved list chat links use, so no approval can reach `file:`, `javascript:` or a scheme OpenChamber handles itself. In VS Code the editor's own schemes stay refused by `isAppLinkUrl`. `host.openUrl` reaches `openGuestUrl` through `openGuestLink`, which passes the extension on, so a link the Tracker does not show still meets these checks. Other callers of `openGuestUrl`, like sidebar marks, pass no extension and keep the http(s)-only path. A desktop window served from a remote host has no native opener, and Electron drops a custom-scheme `window.open` there, so `openValidatedExternalUrl` reports an app link as not opened instead of falling back to it; the guest gets `Could not open URL.`
+
+### Why stored app links ask before they open
+
+`attach`, `startSession`, `sessionLink` and `sessionUnlink` take an app link (`obsidian://…`) as well as an http(s) address, so a note-taking extension's item survives a server restart instead of pointing at a port that is gone. The bridge (`isLinkableUrl`) and the server's extension link route (`openchamber-sessions/session-linked-issues.ts`) both check the scheme with `isAppUrlScheme`, the list `contributes.urlSchemes` uses. Storing a link needs no scheme approval, because opening it is not the extension's call: a stored link opens later from a chip, Work Status or the New worktree dialog, through `useOpenTrackerItem` or `openAppLinkWithConfirmation`, and asks first the way a chat link does. The New worktree dialog draws an app link as a button, not an anchor, so a middle click, drag or the native link menu cannot open it past that prompt.
+
+### Why `host.openUrl` tries the Tracker first and not a new `openPullRequest`
+
+An extension's issue or pull request link opens where the same link in a chat message opens: the Tracker beside the chat, or the Issues and PRs board on the phone, while "Open issues and pull requests in OpenChamber" is on. The browser panel is not signed in to the forge, so a private repository's page there is a 404. A separate `openPullRequest` call would need a features flag and a second code path in every extension, and it would ignore the user's setting; `openGuestLink` takes `useShowTrackerItem` from its caller instead, so one call serves every link. `openGuestLink` adds the Tracker step in front of `openGuestUrl`; sidebar marks keep calling `openGuestUrl`, because the phone's marks open their link through their own path and both should match. Mini Chat skips the Tracker because it has no context panel, as its chat links do.
 
 ### Why `host.openCommit` reads the commit itself
 
@@ -200,6 +235,10 @@ v2 creates the session on a selection, so the first prompt runs on the model the
 ### Why the host answers the first-party Linear read itself
 
 `GET /api/linear/issues/get` with host-provided auth is issued by the host, not through the guest proxy. An extension attaching a Linear issue therefore never receives that integration's credentials, and the proxy stays off the path.
+
+### Why the pane answers tracker reads from the frame's provider
+
+A request that named its provider would let one extension read another's tracker. The `tracker` message has no provider field: the pane derives it from the frame's guest id (`ext-<panel.id>`) and calls the tracker routes under that provider, so a panel reads only its own tracker and the account store and service credentials stay on the host side. The host labels each item with the site of the account that served it (`instance`); the guest item shapes are strict and carry no site, so `tracker-reads.ts` drops it from items, parents and children before the bridge checks the answer, and the guest contract stays as it was.
 
 ### Why the install link parser is pure
 

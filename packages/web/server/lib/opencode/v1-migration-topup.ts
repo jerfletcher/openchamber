@@ -1,14 +1,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { z } from 'zod';
 
 import { getOpenCodeDataDir } from './config-files.js';
-import type { BunSqliteModule } from './dependency-contracts.js';
+import { loadLocalSqlite } from './local-sqlite.js';
 import { importV1Sessions, runOpenCodeOnCopy } from './v1-migration-import.js';
 import type { MigrationDatabase, RunV1Import, V1ImportLaunch } from './v1-migration-import.js';
-
 export interface V1MigrationOptions {
   env?: NodeJS.ProcessEnv;
   dbPath?: string;
@@ -37,47 +35,6 @@ const kvRowSchema = z.object({ value: z.string(), time_updated: z.number() });
 const idRowSchema = z.object({ id: z.string() });
 const nameRowSchema = z.object({ name: z.string() });
 const migrationStateSchema = z.object({ phase: z.string() });
-
-let openConnection: ((dbPath: string) => MigrationDatabase) | null | undefined;
-const loadSqlite = () => {
-  if (openConnection !== undefined) return openConnection;
-  const require = createRequire(import.meta.url);
-  openConnection = null;
-  try {
-    const { DatabaseSync }: typeof import('node:sqlite') = process.getBuiltinModule?.('node:sqlite') ?? require('node:sqlite');
-    new DatabaseSync(':memory:').close();
-    openConnection = (dbPath) => {
-      const db = new DatabaseSync(dbPath);
-      return {
-        all: (sql, params = []) => db.prepare(sql).all(...params),
-        run: (sql, params = []) => {
-          db.prepare(sql).run(...params);
-        },
-        close: () => db.close(),
-      };
-    };
-    return openConnection;
-  } catch {
-    openConnection = null;
-  }
-  try {
-    const { Database }: BunSqliteModule = require('bun:sqlite');
-    new Database(':memory:').close();
-    openConnection = (dbPath) => {
-      const db = new Database(dbPath);
-      return {
-        all: (sql, params = []) => db.query(sql).all(...params),
-        run: (sql, params = []) => {
-          db.query(sql).run(...params);
-        },
-        close: () => db.close(),
-      };
-    };
-  } catch {
-    openConnection = null;
-  }
-  return openConnection;
-};
 
 const outcome = (status: V1MigrationOutcome['status'], reason: string | undefined, missing = 0, imported = 0): V1MigrationOutcome =>
   reason === undefined ? { status, missing, imported } : { status, missing, imported, reason };
@@ -146,7 +103,7 @@ export const topUpV1Migration = async (options: V1MigrationOptions): Promise<V1M
     logger = console,
   } = options;
 
-  const open = loadSqlite();
+  const open = loadLocalSqlite();
   if (!open) return outcome('unavailable', 'no-sqlite-runtime');
   if (!fileSystem.existsSync(dbPath)) return outcome('skipped', 'no-database');
 

@@ -16,6 +16,7 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 - The queue re-reads its state at dispatch time instead of trusting the render-time snapshot, and keys in-flight sends by session rather than directory, so a session that moves mid-send cannot start a second send from its new directory.
 - A queued message is delivered as captured: mentions resolved, attachments kept, and the send configuration recorded at queue time. Legacy items without captured configuration retry until configuration hydration finishes instead of being stranded.
 - `useQueueActionScope` cancels Send and Edit still waiting for a queue receipt when its key changes or the composer unmounts.
+- `useHeldQueuedSendRestore` gives a failed send's held goal arm and hidden notes to the composer that shows their draft again, once, and holds the hidden notes a send or a queued message already took for their draft when the composer leaves it; the rule itself is in `components/chat/composer/input/DOCUMENTATION.md`.
 - OpenCode v2 writes the provider and model on the assistant message, and a send switches the session record before the prompt goes out. The session record therefore names the next turn's model before any answer exists, and the composer's model only counts before the first answer.
 - A running compaction names no model until it ends, and its compactor (`agents.compaction.model`, or the session model) can differ from the thread's. While the newest compaction runs, the status row names no model rather than the thread's; an older record still marked running does not count once a newer compaction exists.
 - A provider's rate-limit reset comes from the 429 body, top level or under `error`, as an ISO date or epoch seconds or milliseconds. OpenCode caps a retry at 15 minutes, so a limit that lifts later otherwise shows a retry bound to fail again. Reset headers stay inside OpenCode and never reach the client.
@@ -31,6 +32,10 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 ### Terminal keepalive
 
 - Terminals are touched once per directory. A terminal inside an isolated space is touched in that space, so its own runtime sees the activity and does not idle-reap a session whose tab is still open.
+
+### Project actions on another server
+
+- `useOwnServerActionDiscovery` lists each directory in an isolated space or on another machine that still has a running project action, on that directory's own server, for the sidebar. This computer's listing never includes such a run, so the sidebar learns that it ended only from that server. It lists only while such an action runs, and stops once the listing marks it exited. It reads the directories from the terminal `sessions` map only when that map changes: terminal output leaves the map as it is, so a burst of output walks no directories and keeps the observers it has.
 
 ### Catalog reads
 
@@ -104,6 +109,7 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 ### Directories and projects
 
 - Directory priority is session, worktree attachment or metadata, draft override, chat root, then the global directory. The hook and the imperative resolver share this one ordering.
+- `useEffectiveDirectory` follows the chat column it renders in, so a chat pinned beside the view reads its own session's folder, except in the detached panel window, where the folder that window follows wins for every caller. `useChatColumnDirectory` is the column's own folder in any window. `useVisibleDirectory` is the live form of `resolveEffectiveDirectory`: the window's view, which a pinned column does not change. A control that opens something in the view compares these two.
 - A managed chat never falls back to the active project, because that project's files, commands and skills would leak into the chat, and project actions would run inside the chat folder.
 - A concrete directory that resolves to no project owns nothing. Falling back to the active project there shows one project's knowledge under another project's name; the fallback exists only for states with no directory at all.
 - Settings has its own project selector and never activates a project, so reading another project's MCP servers does not relocate the rest of the app.
@@ -129,7 +135,7 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 - One repository's failure changes only that repository's entry.
 - A nested repository is in exactly one of three sets, or in none when its probe says it is no repository: shown with its files (read, with changes), without changes (read, clean), or without a clean read (pending, failed, unreadable). The root is always in the first set when it is a repository.
 - A repository's rows leave out the untracked `dir/` rows that are listed repositories, because those repositories are shown on their own. The row has to name the listed folder exactly: `api-gateway/` stays next to a listed `api`. A submodule's row has no trailing slash and stays: the pointer is the root's own change.
-- `ahead` and `behind` come from the store's status. For a branch with an upstream every read counts them. For a branch without one only a full read counts the commits ahead of its base, so after a light read they are the numbers of the last full read of that branch (`stores/gitStatusMerge.ts`; a detached HEAD shows 0 after a light read), and a commit made while the repository stayed clean and inactive shows only after its next full read.
+- `ahead` and `behind` come from the store's status. For a branch with an upstream every read counts them, except when the upstream's remote branch is gone: only a full read counts that branch's commits, and a light read shows 0. For a branch without one only a full read counts the commits ahead of its base, so after a light read they are the numbers of the last full read of that branch (`stores/gitStatusMerge.ts`; a detached HEAD shows 0 after a light read), and a commit made while the repository stayed clean and inactive shows only after its next full read.
 - The hook returns `useNestedGitDirectory`'s answer whole beside its own, so a surface mounts one of the two: the desktop Git panel and mobile Changes mount this one.
 - `activate(directory)` is an explicit pick: it persists like a choice in the repository picker and turns an automatic selection into a chosen one. It ignores a directory that is not listed. Which file actions call it is one rule for every surface, `activatesRepository` in `lib/projectRepositories.ts`: a stage or an unstage does, a discard does not (`components/views/git/DOCUMENTATION.md`, *Why a discard does not make its repository active*). A repository that becomes active, through `activate` or any other change of the selection, is read in full past the caches, so its header and sync state are current.
 - Every listed repository is read once when the surface is shown, and again, past every cache, each time it is shown again. Hints that arrive while it is hidden start nothing; the read on return covers them. `refresh()` while hidden is paid the same way.
@@ -165,7 +171,16 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 - iOS grants `navigator.wakeLock` only inside a tap, so the native app uses its own idle-timer plugin. Android drops the wake lock when the app leaves the screen, so it is requested again on visibility.
 - In-flight archive retries stay quiet and never open a trust prompt from a background pass.
 
+### Image object URLs
+
+- `useBlobImageUrl` owns the object URL of the Blob it shows. One layout effect keyed on that Blob creates and revokes it, so a StrictMode double run or an unmount leaves no URL behind.
+- A new Blob with the same bytes keeps the URL already painted, so the `<img>` keeps its element, its `src` and its decoded picture. A Blob of the same size and type keeps that URL while its bytes are compared; any other Blob gets a URL of its own.
+
 ## Decisions
+
+### Why an image Blob with the same bytes keeps its object URL
+
+Every echo of a sent message decodes its inline image into a new Blob: the optimistic part, the inbox echo and the history page each project the base64 again. A new object URL per Blob changed the `src` and the `StatusImage` key, so the bubble's image was remounted hidden behind the loading placeholder for a few frames after every echo. Carrying the previous Blob over in each sync write path was rejected, because a message's parts are written from many paths (event reducer, inbox merge, history page, send confirmation), and any path that missed it would bring the blink back. Comparing bytes in the one hook that turns a Blob into a URL covers them all. While the component stays mounted, the first Blob stays alive behind the kept URL as well as the store's copy.
 
 ### Why the chat timeline uses gesture generations and not timer windows
 

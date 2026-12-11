@@ -3,9 +3,12 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { installHookTestDom } from '@/components/session/sidebar/test-utils/testDom';
-import type { ChatDraftIdentity } from '@/lib/chatDraftPersistence';
-import type { MessageQueueTarget } from '@/stores/messageQueueStore';
-import { createComposerText } from '../state/composerText';
+import { useConnectionRecoveryStore } from '@/components/connection/connectionRecovery';
+import { getChatDraftIdentityKey, readChatDraft, writeChatDraft, type ChatDraftIdentity } from '@/lib/chatDraftPersistence';
+import { useHeldQueuedSendRestore } from '@/hooks/useHeldQueuedSendRestore';
+import { useHeldQueuedSendStore } from '@/stores/useHeldQueuedSendStore';
+import { useInputStore } from '@/sync/input-store';
+import type { MessageQueueTarget, QueuedMessage } from '@/stores/messageQueueStore';
 import type { ComposerSendHandlers } from './composerSendHandlers';
 import { useComposerQueueActions } from './useComposerQueueActions';
 
@@ -22,9 +25,18 @@ const sessionB: Session = {
 };
 
 const queued: Array<{ sessionId: string; content: string }> = [];
+const queuedContext: unknown[] = [];
 let releaseFileReads: () => void = () => {};
 let fileReadsPending = false;
+let fileReadWaits = 0;
 let queueActions: ReturnType<typeof useComposerQueueActions>;
+let composerMessage = '';
+let takenForEdit: QueuedMessage | null = null;
+let takeForEdit: Promise<void> = Promise.resolve();
+const shownDraft: React.RefObject<ChatDraftIdentity | null> = { current: null };
+const restoredDrafts: Array<{ sessionId: string | null | undefined; text: string }> = [];
+let mentionRead: Promise<void> = Promise.resolve();
+let queueWrite: Promise<void> = Promise.resolve();
 let dom: ReturnType<typeof installHookTestDom>;
 let root: Root;
 
@@ -36,6 +48,7 @@ const sendHandlers: ComposerSendHandlers = {
 // Waits like the composer does while picked files are still being read; one shared
 // composer serves every session, as ChatInput does across a session switch.
 const waitForPendingAttachments = async (): Promise<boolean> => {
+    fileReadWaits += 1;
     if (!fileReadsPending) return false;
     await new Promise<void>((resolve) => { releaseFileReads = resolve; });
     fileReadsPending = false;
@@ -43,7 +56,8 @@ const waitForPendingAttachments = async (): Promise<boolean> => {
 };
 
 function Probe({ session }: { session: Session }) {
-    const composerText = React.useMemo(() => createComposerText(''), []);
+    useHeldQueuedSendRestore(getChatDraftIdentityKey(session.identity), null);
+    React.useEffect(() => { shownDraft.current = session.identity; }, [session.identity]);
     queueActions = useComposerQueueActions({
         inlineContext: {
             isMobileCommentOpen: () => false, hasDrafts: false, attachmentsToSend: () => [],
@@ -52,21 +66,35 @@ function Probe({ session }: { session: Session }) {
         attachmentWork: { waitForPendingAttachments },
         largePasteState: { largeTextPasteOffer: null },
         i18n: { t: (key) => key },
-        draftText: { setMessage: () => {}, confirmedMentionsRef: { current: new Set() }, composerText },
+        draftText: { setMessage: (next: string) => { composerMessage = next; }, currentChatDraftIdentityRef: shownDraft },
+        draftHistory: {
+            restoreDraft: (target, text) => { restoredDrafts.push({ sessionId: target?.sessionId, text }); },
+            clearDraft: (target) => {
+                if (!target) return;
+                if (shownDraft.current && getChatDraftIdentityKey(shownDraft.current) === getChatDraftIdentityKey(target)) composerMessage = '';
+                writeChatDraft(target, '', []);
+            },
+        },
         editorState: { composerRef: { current: null } },
         sendHandlers,
         sendAvailability: { getCurrentInputSnapshot: () => ({ message: session.text, hasContent: true }) },
         sessionScope: {
             currentSessionId: session.identity.sessionId, inputMode: 'normal',
-            sendHeldByMissingFolderRef: { current: () => false }, consumePendingSyntheticParts: () => null,
+            sendHeldByMissingFolderRef: { current: () => false },
+            consumePendingSyntheticParts: (target, only) => useInputStore.getState().consumePendingSyntheticParts(target, only),
             projectActionsRef: { current: null }, clearAttachedFiles: () => {}, chatDraftIdentity: session.identity,
         },
         queueState: {
             messageQueueTarget: session.target, queueActionScope: { current: null },
             addToQueue: async (target, message) => {
+                await queueWrite;
                 queued.push({ sessionId: target.sessionId, content: message.content });
+                queuedContext.push(...(message.context ?? []));
             },
-            popQueuedToInput: async () => null,
+            popQueuedToInput: async () => {
+                await takeForEdit;
+                return takenForEdit;
+            },
         },
         language: {
             guestCommands: [], readSessionMentionsBeforeSend: async () => true, linkedReferences: [],
@@ -75,11 +103,13 @@ function Probe({ session }: { session: Session }) {
         selection: { currentProviderId: '', currentModelId: '', mailboxTarget: null, currentAgentName: undefined, currentVariant: undefined },
         mentionAttachments: {
             sanitizeAttachmentsForSend: (attachments) => [...(attachments ?? [])],
-            prepareReadOnSendMentions: async () => ({ status: 'ready', prepared: new Map() }),
+            prepareReadOnSendMentions: async () => {
+                await mentionRead;
+                return { status: 'ready', prepared: new Map() };
+            },
             mentionableAgents: () => [],
             extractInlineFileMentions: (text) => ({ sanitizedText: text, attachments: [] }),
         },
-        props: {},
         referenceDrafts: { setLinkedReferencesFor: () => {}, updateLinkedReferencesFor: () => {}, updateLinkedReferences: () => {} },
         preferences: { isMobile: false },
     });
@@ -89,6 +119,7 @@ function Probe({ session }: { session: Session }) {
 
 const render = (session: Session) => act(() => { root.render(<Probe session={session} />); });
 const finishFileReads = () => act(async () => {
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
     releaseFileReads();
     for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
 });
@@ -97,16 +128,37 @@ beforeEach(() => {
     dom = installHookTestDom();
     root = createRoot(dom.container);
     queued.length = 0;
+    queuedContext.length = 0;
+    composerMessage = '';
+    takenForEdit = null;
+    takeForEdit = Promise.resolve();
+    restoredDrafts.length = 0;
+    mentionRead = Promise.resolve();
+    queueWrite = Promise.resolve();
+    useInputStore.getState().setPendingSyntheticParts(null);
+    useHeldQueuedSendStore.setState({ held: {} });
     fileReadsPending = false;
+    fileReadWaits = 0;
     render(sessionA);
 });
 
 afterEach(() => {
     act(() => { root.unmount(); });
     dom.restore();
+    useConnectionRecoveryStore.setState({ actionsUnavailable: false });
 });
 
 describe('queueing while picked files are still read', () => {
+    test('an outage neither waits for an attachment nor admits a queued message', async () => {
+        useConnectionRecoveryStore.setState({ actionsUnavailable: true });
+        await queueActions.handleQueueMessage();
+        expect(fileReadWaits).toBe(0);
+        expect(queued).toEqual([]);
+        useConnectionRecoveryStore.setState({ actionsUnavailable: false });
+        expect(queued).toEqual([]);
+        await queueActions.handleQueueMessage();
+        expect(queued).toEqual([{ sessionId: 'ses_a', content: 'question in A' }]);
+    });
     test('queues the message in its own session once the files are read', async () => {
         fileReadsPending = true;
         void queueActions.handleQueueMessage();
@@ -120,5 +172,126 @@ describe('queueing while picked files are still read', () => {
         render(sessionB);
         await finishFileReads();
         expect(queued).toEqual([]);
+    });
+
+    test('queues only the hidden context that was pending when it started, when another session opens during a mention read', async () => {
+        let read!: () => void;
+        mentionRead = new Promise((resolve) => { read = resolve; });
+        useInputStore.getState().setPendingSyntheticParts([{ text: 'notes for A', synthetic: true }]);
+        useHeldQueuedSendStore.getState().hold(getChatDraftIdentityKey(sessionB.identity), { goal: null, synthetic: [{ text: 'notes for B', synthetic: true, id: 'msg_0000000000bbRecovered1' }] });
+        void queueActions.handleQueueMessage();
+        render(sessionB);
+        await act(async () => {
+            read();
+            for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+        });
+        expect(queuedContext).toEqual([{ kind: 'synthetic', text: 'notes for A' }]);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)).toEqual([{ text: 'notes for B', synthetic: true, id: 'msg_0000000000bbRecovered1' }]);
+    });
+});
+
+describe('queueing while another session opens during a mention read', () => {
+    const queueThenOpenB = async () => {
+        let read!: () => void;
+        mentionRead = new Promise((resolve) => { read = resolve; });
+        writeChatDraft(sessionA.identity, 'question in A', []);
+        void queueActions.handleQueueMessage();
+        render(sessionB);
+        composerMessage = 'unsent draft in B';
+        await act(async () => {
+            read();
+            for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+        });
+    };
+
+    test('a queue write that goes through leaves the composer of the session on screen alone', async () => {
+        await queueThenOpenB();
+        expect(queued).toEqual([{ sessionId: 'ses_a', content: 'question in A' }]);
+        expect(composerMessage).toBe('unsent draft in B');
+        expect(readChatDraft(sessionA.identity).text).toBe('');
+    });
+
+    test('a rejected queue write gives the text back to its own draft and leaves the composer on screen alone', async () => {
+        queueWrite = Promise.reject(new Error('queue write failed'));
+        await queueThenOpenB();
+        expect(queued).toEqual([]);
+        expect(composerMessage).toBe('unsent draft in B');
+        expect(restoredDrafts).toEqual([{ sessionId: 'ses_a', text: 'question in A' }]);
+    });
+});
+
+describe('editing a queued message', () => {
+    const editQueued = async (content: string, context?: QueuedMessage['context']) => {
+        takenForEdit = { id: 'msg_1', content, text: content, createdAt: 0, context };
+        await act(async () => {
+            queueActions.handleQueuedMessageEdit('msg_1');
+            for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+        });
+    };
+
+    test('keeps the draft in the composer and puts the queued text after it', async () => {
+        await editQueued('queued follow-up');
+        expect(composerMessage).toBe('question in A\n\nqueued follow-up');
+    });
+
+    test('fills an empty composer with the queued text', async () => {
+        render({ ...sessionA, text: '  \n' });
+        await editQueued('queued follow-up');
+        expect(composerMessage).toBe('queued follow-up');
+    });
+
+    test('gives hidden context back with the id it already went out under', async () => {
+        await editQueued('queued follow-up', [{ kind: 'synthetic', text: 'conflict details', id: 'msg_0000000000aaRecovered1' }]);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)).toEqual([{ text: 'conflict details', synthetic: true, id: 'msg_0000000000aaRecovered1' }]);
+    });
+
+    test('gives the whole message back to its own session when another session opens before it arrives', async () => {
+        let arrive!: () => void;
+        takeForEdit = new Promise((resolve) => { arrive = resolve; });
+        takenForEdit = { id: 'msg_1', content: 'queued follow-up', text: 'queued follow-up', createdAt: 0, context: [{ kind: 'synthetic', text: 'conflict details', id: 'msg_0000000000aaRecovered1' }] };
+        act(() => queueActions.handleQueuedMessageEdit('msg_1'));
+        render(sessionB);
+        await act(async () => {
+            arrive();
+            for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+        });
+        expect(composerMessage).toBe('');
+        expect(restoredDrafts).toEqual([{ sessionId: sessionA.identity.sessionId, text: 'queued follow-up' }]);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)).toBeNull();
+        render(sessionA);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)).toEqual([{ text: 'conflict details', synthetic: true, id: 'msg_0000000000aaRecovered1' }]);
+    });
+});
+
+describe('queueing hidden context', () => {
+    test('keeps the id a part already went out with, and gives none to a part that never went out', async () => {
+        useInputStore.getState().setPendingSyntheticParts([
+            { text: 'conflict details', synthetic: true, id: 'msg_0000000000aaRecovered1' },
+            { text: 'conflict payload', synthetic: true },
+        ]);
+        await queueActions.handleQueueMessage();
+        expect(queuedContext).toEqual([
+            { kind: 'synthetic', text: 'conflict details', id: 'msg_0000000000aaRecovered1' },
+            { kind: 'synthetic', text: 'conflict payload' },
+        ]);
+    });
+});
+
+describe('a queue write that fails', () => {
+    test('keeps the hidden context it took with the draft it was queued from', async () => {
+        let fail!: (error: Error) => void;
+        queueWrite = new Promise((_, reject) => { fail = reject; });
+        useInputStore.getState().setPendingSyntheticParts([{ text: 'conflict details', synthetic: true }]);
+        const queueing = queueActions.handleQueueMessage();
+        await act(async () => { for (let tick = 0; tick < 20; tick += 1) await Promise.resolve(); });
+        render(sessionB);
+        await act(async () => { fail(new Error('queue unavailable')); await queueing; });
+        expect(useInputStore.getState().getPendingSyntheticParts(null)).toBeNull();
+        render(sessionA);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)?.map(({ text }) => text)).toEqual(['conflict details']);
+        render(sessionB);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)).toBeNull();
+        render(sessionA);
+        expect(useInputStore.getState().getPendingSyntheticParts(null)?.map(({ text }) => text)).toEqual(['conflict details']);
     });
 });

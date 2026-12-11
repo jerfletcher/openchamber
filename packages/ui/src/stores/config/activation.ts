@@ -2,6 +2,7 @@ import { type ConfigSlice } from './types';
 import { captureConfigRuntimeContext, isConfigRuntimeContextCurrent } from './runtime';
 import { normalizeConfigPath as resolveConfigDirectory, toDirectoryKey, fromDirectoryKey } from './directories';
 import { markStartupTrace } from '@/lib/startupTrace';
+import { sharesModelCatalog } from '@/lib/locations/traits';
 import { isConfigFresh, _providersLoadedAt, _agentsLoadedAt } from './catalogLifecycle';
 
 export const createDirectoryActivation: ConfigSlice<'activateDirectory'> = (set, get) => ({
@@ -20,9 +21,10 @@ export const createDirectoryActivation: ConfigSlice<'activateDirectory'> = (set,
             const snapshot = state.directoryScoped[directoryKey];
             const leavesDirectory = state.activeDirectoryKey !== directoryKey;
             const hasModel = Boolean(state.currentProviderId && state.currentModelId);
-            const keepSelection = Boolean(options?.keepSelection) && leavesDirectory && hasModel;
+            const sameCatalog = sharesModelCatalog(fromDirectoryKey(state.activeDirectoryKey), configDirectory);
+            const keepSelection = Boolean(options?.keepSelection) && leavesDirectory && sameCatalog && hasModel;
             const carryManualModel = keepSelection
-                || (options?.preserveManualModel && leavesDirectory && state.selectionSource === 'manual' && hasModel);
+                || (options?.preserveManualModel && leavesDirectory && sameCatalog && state.selectionSource === 'manual' && hasModel);
             const manualModel = carryManualModel ? {
                 currentProviderId: state.currentProviderId,
                 currentModelId: state.currentModelId,

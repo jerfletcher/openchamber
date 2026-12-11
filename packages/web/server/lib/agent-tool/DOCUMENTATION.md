@@ -8,14 +8,20 @@ the user can want independently:
 
 - `openchamber` — projects, sessions, worktrees, and showing a file to the
   user (`file.open`). Enabled while the persisted `agentControlToolEnabled`
-  setting is not `false`.
+  setting is not `false`. `machines.list` names the machines available to this
+  agent. Session creation, model and project reads, session listing, usage and
+  schedules accept `target: { kind: 'node', node: '<id or name>' }`. Omitting
+  it uses the caller's machine. `session.list` with `mine: true` lists owned
+  children on all machines unless a target is explicit. Only `session.create`
+  accepts `auto`. Session actions by ID go to the machine holding that session.
 - `openchamber_schedule` — the `schedule.*` actions of the same control
   service, for scheduled tasks. Enabled while `agentScheduleToolEnabled` is not
   `false`. It used to be part of `openchamber`; reading settings sets it to
   `false` once for someone who had switched the control tool off
   (`settings-runtime.js`), so the split hands nobody a tool they turned off.
-  Like the control tool, a stale plugin is not refused: the CLI runs the same
-  actions, so the service cannot tell an agent call from a CLI one.
+  The owner machine stores and runs the task. A paired hub must use the
+  authenticated agent route; the destination checks its tool setting and
+  project trust before calling its scheduler.
 - `openchamber_web` — looking at and interacting with the page in OpenChamber's
   browser panel. Enabled while `agentWebToolEnabled` is not `false`.
 - `openchamber_notify` — `notify.send`, a notification to the user through
@@ -202,9 +208,15 @@ the user can want independently:
   and the sessions that see it are the ones that need it.
 - `openchamber_report` — `report.send`, how a session another agent runs
   states where it stands as its turn ends: `state` (`done`, `waiting`,
-  `needs-decision`, `failed`) with `summary`, plus `waitingFor` and `minutes`
-  for a wait and `question` for a decision
-  (`../openchamber-control/session-report.ts`). Registered with the control
+  `needs-decision`, `failed`) with `summary`, plus `waitingFor`, `minutes`
+  and `waitingOn` (the ids the wait is bound to) for a wait and `question` for
+  a decision
+  (`../openchamber-control/session-report.ts`). A report that cannot reach
+  the server (no connection at all) is sent again every half second for up
+  to a minute: after a restart OpenCode wakes sessions before the server
+  listens, and a lost report left the parent without the child's status.
+  Only this tool repeats, since a report written twice changes nothing and
+  another action that may have run must not run twice. Registered with the control
   tool, because `ownWork` exists only there, and gated like the workflow
   answer tool: the managed config denies it in every session and only a
   session created with `ownWork` or handed to a lead allows it
@@ -221,11 +233,16 @@ the user can want independently:
   `gated-tools.ts`, next to the workflow answer tool's and the deny rules.
 
 Both default to on, are toggled in Settings → General → OpenChamber Tools, and take
-effect in the running OpenCode within a couple of seconds — OpenChamber rewrites
-the managed config file OpenCode watches (see
+effect in the running OpenCode within a couple of seconds: OpenChamber rewrites
+the plugin, whose files OpenCode watches, and the managed config file (see
 `lib/opencode/managed-config-file.js`). Installs where the user's own
-environment sets `OPENCODE_CONFIG` fall back to `OPENCODE_CONFIG_CONTENT` and
-still need a restart for a toggle. Each tool carries only its own actions and
+environment sets `OPENCODE_CONFIG` fall back to `OPENCODE_CONFIG_CONTENT`,
+which is fixed until OpenCode restarts. The plugin is still rewritten there, so
+a toggle applies the same way (checked live on OpenCode 2.3.2). What waits for
+the restart is what only the config lists: whether the plugin folder is loaded
+at all, so the first tool turned on after a start with none and the last one
+turned off, and whether OpenCode's own image and automation tools are off.
+Each tool carries only its own actions and
 only the parameters those actions use, so turning one off removes its inputs
 from the schema rather than leaving them visible. The plugin is injected only
 when OpenChamber launches and owns the OpenCode process, and not at all when

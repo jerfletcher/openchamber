@@ -1,5 +1,6 @@
 import {
   HostRequestError,
+  isAppUrlScheme,
   type GuestStorageRequest,
   type GuestStorageResult,
   type GuestStatusControl,
@@ -11,12 +12,18 @@ import {
   type GuestShellOutputRequest,
   type GuestShellOutputResult,
   type GuestShellStopResult,
+  type GuestKnowledgeListRequest,
+  type GuestKnowledgePlanContent,
+  type GuestKnowledgePlanRequest,
+  type GuestKnowledgeSnapshot,
+  type GuestKnowledgeSubscription,
   GUEST_SESSION_AGENT_MAX,
   GUEST_SESSION_MODEL_MAX,
   OPENCHAMBER_SDK_API_VERSION,
   OPENCHAMBER_SDK_CHANNEL,
   type AttachIssueRequest,
   type GuestItem,
+  type GuestModelRef,
   type GuestPopoverRequest,
   type PromptRequest,
   type PromptResult,
@@ -41,7 +48,9 @@ import {
   type SessionSnapshot,
   type StartSessionResult,
   type ToastRequest,
+  type GuestTrackerRequest,
 } from '@openchamber/sdk';
+import { guestTrackerEnvelopeSchema, guestTrackerRequestSchema, guestTrackerResultSchema } from '@openchamber/sdk/schemas';
 
 import type { GuestFileProxyResult, GuestFileRequest } from '@/lib/guests/files';
 import type { GuestGenerateProxyResult } from '@/lib/guests/generate';
@@ -50,6 +59,7 @@ import type { GuestOpenSurfaceResult } from '@/lib/guests/open-surface';
 import type { GuestOpenWalkthroughResult } from '@/lib/guests/open-walkthrough';
 import type { GuestRequestProxyResult } from '@/lib/guests/oauth';
 import type { GuestServiceProxyResult } from '@/lib/guests/service';
+import type { GuestTrackerProxyResult } from '@/lib/guests/tracker-reads';
 
 import { isContextPanelMode, type ContextPanelMode } from '@/lib/surfaces/modes';
 
@@ -62,8 +72,14 @@ type HostBridgeEffects = {
   shellsUnsubscribe: (subscriptionId: string) => void;
   shellOutput: (request: GuestShellOutputRequest) => Promise<GuestShellOutputResult>;
   shellStop: (request: { shellId: string }) => Promise<GuestShellStopResult>;
+  knowledgeList: (request: GuestKnowledgeListRequest) => Promise<GuestKnowledgeSnapshot>;
+  knowledgeSubscribe: (subscription: GuestKnowledgeSubscription) => void;
+  knowledgeUnsubscribe: (subscriptionId: string) => void;
+  knowledgeReadPlan: (request: GuestKnowledgePlanRequest) => Promise<GuestKnowledgePlanContent>;
+  knowledgeOpenPlan: (request: GuestKnowledgePlanRequest) => Promise<void>;
   microphoneOpen: (sampleRate: number) => Promise<void>;
   microphoneClose: () => void;
+  pickModel: (current: GuestModelRef | null) => Promise<GuestModelRef | null>;
   storage: (request: GuestStorageRequest) => Promise<GuestStorageResult>;
   setStatusControls: (controls: GuestStatusControl[]) => void;
   openSession: (sessionId: string, messageId?: string) => void | Promise<void>;
@@ -93,6 +109,7 @@ type HostBridgeEffects = {
     | { ok: true; result: { status: import('@openchamber/sdk').ServiceStatus } }
     | { ok: false; code: HostRequestErrorCode; message: string }
   >;
+  trackerRead: (request: GuestTrackerRequest) => Promise<GuestTrackerProxyResult>;
   file: (request: GuestFileRequest) => Promise<GuestFileProxyResult>;
   generate: (request: GenerateRequest) => Promise<GuestGenerateProxyResult>;
   setBadge: (count: number | null) => void;
@@ -227,7 +244,7 @@ export const toGuestSessionSnapshot = (
   return snapshot;
 };
 
-const okResult = (id: string, payload?: HostResultPayload): HostMessage => {
+export const okResult = (id: string, payload?: HostResultPayload): HostMessage => {
   if (payload) {
     return {
       channel: OPENCHAMBER_SDK_CHANNEL,
@@ -247,7 +264,7 @@ const okResult = (id: string, payload?: HostResultPayload): HostMessage => {
   };
 };
 
-const errorResult = (id: string, error: string, code: HostRequestErrorCode = 'HOST_REJECTED'): HostMessage => ({
+export const errorResult = (id: string, error: string, code: HostRequestErrorCode = 'HOST_REJECTED'): HostMessage => ({
   channel: OPENCHAMBER_SDK_CHANNEL,
   v: OPENCHAMBER_SDK_API_VERSION,
   type: 'result',
@@ -256,6 +273,11 @@ const errorResult = (id: string, error: string, code: HostRequestErrorCode = 'HO
   error,
   code,
 });
+
+export const refuseTrackerMessage = (data: unknown): HostMessage | null => {
+  const parsed = guestTrackerEnvelopeSchema.safeParse(data);
+  return parsed.success ? errorResult(parsed.data.id, 'Invalid tracker request.') : null;
+};
 
 const fileResult = (id: string, result: GuestFileProxyResult): HostMessage => (
   result.ok ? okResult(id, result.result) : errorResult(id, result.message, result.code)
@@ -269,6 +291,17 @@ const isHttpUrl = (url: string): boolean => {
     return false;
   }
 };
+
+const isAppSchemeUrl = (url: string): boolean => {
+  try {
+    return isAppUrlScheme(new URL(url).protocol.slice(0, -1));
+  } catch {
+    return false;
+  }
+};
+
+const isLinkableUrl = (url: string): boolean => isHttpUrl(url) || isAppSchemeUrl(url);
+const LINK_URL_ERROR = 'URL must be http, https or an app link.';
 
 export const answerGuestMessage = async (
   message: GuestMessage,
@@ -284,8 +317,14 @@ export const answerGuestMessage = async (
     case 'shells-unsubscribe': effects.shellsUnsubscribe(message.payload.subscriptionId); return okResult(message.id);
     case 'shell-output': return okResult(message.id, await effects.shellOutput(message.payload));
     case 'shell-stop': return okResult(message.id, await effects.shellStop(message.payload));
+    case 'knowledge-list': return okResult(message.id, await effects.knowledgeList(message.payload));
+    case 'knowledge-subscribe': effects.knowledgeSubscribe(message.payload); return okResult(message.id);
+    case 'knowledge-unsubscribe': effects.knowledgeUnsubscribe(message.payload.subscriptionId); return okResult(message.id);
+    case 'knowledge-read-plan': return okResult(message.id, await effects.knowledgeReadPlan(message.payload));
+    case 'knowledge-open-plan': await effects.knowledgeOpenPlan(message.payload); return okResult(message.id);
     case 'microphone-open': await effects.microphoneOpen(message.payload.sampleRate); return okResult(message.id, { opened: true });
     case 'microphone-close': effects.microphoneClose(); return okResult(message.id);
+    case 'pick-model': return okResult(message.id, { model: await effects.pickModel(message.payload.current ?? null) });
     case 'storage': return okResult(message.id, await effects.storage(message.payload));
     case 'status-controls': effects.setStatusControls(message.payload.controls); return okResult(message.id);
     case 'open-session': await effects.openSession(message.payload.sessionId, message.payload.messageId); return okResult(message.id);
@@ -301,8 +340,8 @@ export const answerGuestMessage = async (
       effects.toast(message.payload);
       return okResult(message.id);
     case 'open-url': {
-      if (!isHttpUrl(message.payload.url)) {
-        return errorResult(message.id, 'URL must be http or https.');
+      if (!isHttpUrl(message.payload.url) && !isAppSchemeUrl(message.payload.url)) {
+        return errorResult(message.id, 'URL must be http, https or use a scheme from contributes.urlSchemes.');
       }
       const opened = await effects.openUrl(message.payload.url);
       return opened ? okResult(message.id) : errorResult(message.id, 'Could not open URL.');
@@ -334,15 +373,15 @@ export const answerGuestMessage = async (
       effects.compose(message.payload.text, message.payload.mode ?? 'append');
       return okResult(message.id);
     case 'attach': {
-      if (!isHttpUrl(message.payload.url)) {
-        return errorResult(message.id, 'URL must be http or https.');
+      if (!isLinkableUrl(message.payload.url)) {
+        return errorResult(message.id, LINK_URL_ERROR);
       }
       effects.attach(message.payload);
       return okResult(message.id);
     }
     case 'start-session': {
-      if (!isHttpUrl(message.payload.url)) {
-        return errorResult(message.id, 'URL must be http or https.');
+      if (!isLinkableUrl(message.payload.url)) {
+        return errorResult(message.id, LINK_URL_ERROR);
       }
       const started = await effects.startSession(message.payload);
       if (!started) {
@@ -361,15 +400,15 @@ export const answerGuestMessage = async (
       return okResult(message.id, prompted.result);
     }
     case 'session-link': {
-      if (!isHttpUrl(message.payload.url)) {
-        return errorResult(message.id, 'URL must be http or https.');
+      if (!isLinkableUrl(message.payload.url)) {
+        return errorResult(message.id, LINK_URL_ERROR);
       }
       await effects.sessionLink(message.payload);
       return okResult(message.id);
     }
     case 'session-unlink': {
-      if (!isHttpUrl(message.payload.url)) {
-        return errorResult(message.id, 'URL must be http or https.');
+      if (!isLinkableUrl(message.payload.url)) {
+        return errorResult(message.id, LINK_URL_ERROR);
       }
       await effects.sessionUnlink(message.payload);
       return okResult(message.id);
@@ -405,6 +444,15 @@ export const answerGuestMessage = async (
         return errorResult(message.id, result.message, result.code);
       }
       return okResult(message.id, result.result);
+    }
+    case 'tracker': {
+      const request = guestTrackerRequestSchema.safeParse(message.payload);
+      if (!request.success) return errorResult(message.id, 'Invalid tracker request.');
+      const result = await effects.trackerRead(request.data);
+      if (!result.ok) return errorResult(message.id, result.message, result.code);
+      const parsed = guestTrackerResultSchema.safeParse(result.result);
+      if (!parsed.success || parsed.data.op !== request.data.op) return errorResult(message.id, 'Host returned invalid tracker data.');
+      return okResult(message.id, parsed.data);
     }
     case 'file-read':
       return fileResult(message.id, await effects.file({ op: 'read', path: message.payload.path }));

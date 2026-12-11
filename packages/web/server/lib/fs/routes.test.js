@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { Readable, Writable } from 'node:stream';
 import path from 'path';
-import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import * as nativeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
@@ -265,7 +265,7 @@ const registerClone = ({ fsPromises = {}, cloneRepository = vi.fn(), spawn = vi.
   return { handler: getRoute('POST', '/api/fs/clone'), cloneRepository, spawn };
 };
 
-const registerReveal = ({ fsPromises, spawn, platform = 'linux' }) => {
+const registerReveal = ({ fsPromises, spawn, platform = 'linux', method = 'POST' }) => {
   const { app, getRoute } = createRouteRegistry();
   registerFsRoutes(app, {
     os: { homedir: () => '/home/user' },
@@ -283,7 +283,7 @@ const registerReveal = ({ fsPromises, spawn, platform = 'linux' }) => {
     resolveGitBinaryForSpawn: () => 'git',
     openchamberUserConfigRoot: '/home/user/.config',
   });
-  return getRoute('POST', '/api/fs/reveal');
+  return getRoute(method, '/api/fs/reveal');
 };
 
 // A successful exec response is sent as its already-encoded JSON body; parse it
@@ -544,16 +544,45 @@ describe('fs clone', () => {
 
 describe('fs write', () => {
   it('does not rewrite a file when content is unchanged', async () => {
+    for (const onDisk of ['same', '\uFEFFsame']) {
+      const fsPromises = {
+        readFile: vi.fn(async () => Buffer.from(onDisk)),
+        mkdir: vi.fn(async () => undefined),
+        open: vi.fn(),
+        writeFile: vi.fn(async () => undefined),
+      };
+      const handler = registerWrite(fsPromises);
+
+      const res = await callWrite(handler, { path: '/repo/file.txt', content: 'same' });
+
+      expect(fsPromises.open).not.toHaveBeenCalled();
+      expect(fsPromises.writeFile).not.toHaveBeenCalled();
+      expect(res.body).toEqual({ success: true, path: '/repo/file.txt' });
+    }
+  });
+
+  // An unchanged save returns before the encoding check, so a save that differs from
+  // the file only by the byte order mark the browser dropped is never refused.
+  const utf8WithMark = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('Café 5€\n')]);
+  const unknownWithMark = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('\xcf\xf0\xe8\xe2\xb3\xf2 \xf1\xe2\xb3\xf2\n', 'latin1')]);
+  it.each([
+    ['a UTF-8 file with a byte order mark read as windows-1252', utf8WithMark, 'windows-1252'],
+    ['a file of unknown encoding that starts with a byte order mark', unknownWithMark, undefined],
+  ])('answers an unchanged save without the mark of %s and writes nothing', async (_name, bytes, encoding) => {
     const fsPromises = {
-      readFile: vi.fn(async () => Buffer.from('same')),
+      readFile: vi.fn(async () => bytes),
       mkdir: vi.fn(async () => undefined),
+      open: vi.fn(),
       writeFile: vi.fn(async () => undefined),
     };
     const handler = registerWrite(fsPromises);
 
-    const res = await callWrite(handler, { path: '/repo/file.txt', content: 'same' });
+    const content = bytes.toString('utf8').slice(1);
+    const res = await callWrite(handler, { path: '/repo/file.txt', content, encoding });
 
+    expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ success: true, path: '/repo/file.txt' });
+    expect(fsPromises.open).not.toHaveBeenCalled();
     expect(fsPromises.writeFile).not.toHaveBeenCalled();
   });
 
@@ -708,16 +737,34 @@ describe('fs write', () => {
       expect(await nativeFs.readFile(file)).toEqual(Buffer.from('Caf\xe9 3,50 \x80\n', 'latin1'));
     });
 
-    it('keeps reading and saving UTF-8 files as UTF-8', async () => {
+    it('keeps reading and saving UTF-8 files as UTF-8, with their byte order mark', async () => {
       const file = path.join(repo, 'notes.md');
-      await nativeFs.writeFile(file, '﻿Café 5€\n');
+      await nativeFs.writeFile(file, '\uFEFFCafé 5€\n');
 
       const opened = await read(file);
-      expect(opened.body).toBe('﻿Café 5€\n');
+      expect(opened.body).toBe('\uFEFFCafé 5€\n');
       expect(opened.getHeader('x-file-encoding')).toBe('utf-8');
 
-      await write(file, '﻿Café 5€ 😀\n');
-      expect(await nativeFs.readFile(file, 'utf8')).toBe('﻿Café 5€ 😀\n');
+      await write(file, '\uFEFFCafé 5€ 😀\n');
+      expect(await nativeFs.readFile(file, 'utf8')).toBe('\uFEFFCafé 5€ 😀\n');
+
+      // The browser drops the mark when it decodes the read, so the Files editor saves the text without it.
+      await write(file, 'Café 5€ 😀 edited\n');
+      expect(await nativeFs.readFile(file, 'utf8')).toBe('\uFEFFCafé 5€ 😀 edited\n');
+    });
+
+    it.each([
+      ['a UTF-8 file with a byte order mark read as windows-1252', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('Café 5€\n')]), 'windows-1252', 409, 'encoding-changed'],
+      ['a file of unknown encoding that starts with a byte order mark', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('\xcf\xf0\xe8\xe2\xb3\xf2 \xf1\xe2\xb3\xf2\n', 'latin1')]), undefined, 422, 'unknown-encoding'],
+    ])('refuses an edited save without the mark of %s and leaves its bytes', async (_name, bytes, encoding, status, reason) => {
+      const file = path.join(repo, 'marked.txt');
+      await nativeFs.writeFile(file, bytes);
+
+      const res = await write(file, `${bytes.toString('utf8').slice(1)}edited\n`, encoding);
+
+      expect(res.statusCode).toBe(status);
+      expect(res.body).toMatchObject({ reason });
+      expect(await nativeFs.readFile(file)).toEqual(bytes);
     });
 
     it('creates a missing file and its folders', async () => {
@@ -1716,6 +1763,29 @@ describe('fs read', () => {
   });
 });
 describe('fs reveal', () => {
+  it('advertises the Linux file manager only when the server has a display and a launcher', async () => {
+    const binDir = await mkdtemp(path.join(tmpdir(), 'openchamber-file-manager-'));
+    const handler = registerReveal({ platform: 'linux', method: 'GET' });
+    const capability = async () => {
+      const res = createMockResponse();
+      await handler({}, res);
+      return res.body;
+    };
+    try {
+      vi.stubEnv('PATH', binDir);
+      vi.stubEnv('DISPLAY', ':99');
+      expect(await capability()).toEqual({ fileManager: null });
+      await writeFile(path.join(binDir, 'xdg-open'), '#!/bin/sh\n', { mode: 0o755 });
+      expect(await capability()).toEqual({ fileManager: 'other' });
+      vi.stubEnv('DISPLAY', '');
+      vi.stubEnv('WAYLAND_DISPLAY', '');
+      expect(await capability()).toEqual({ fileManager: null });
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(binDir, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     ['linux', 'xdg-open', ['/repo']],
     ['darwin', 'open', ['-R', '/repo/file.txt']],
@@ -3081,7 +3151,7 @@ describe('fs stat directory error handling', () => {
       await mkdir(path.join(directory, 'fs'));
       await mkdir(path.join(directory, 'git'));
       await mkdir(path.join(directory, 'shared'));
-      const helpers = ['routes', 'canonical-path', 'workspace-target', 'byte-range', 'preview-bridge', 'workspace-file-names', 'content-search', 'search', 'windows-shell-open', 'exec-jobs', 'exec-output', 'exec-command', 'text-encoding', 'text-read', 'text-write', 'text-file-routes', 'git-directories', 'reverted-folders', 'removal-routes'];
+      const helpers = ['routes', 'canonical-path', 'workspace-target', 'byte-range', 'preview-bridge', 'workspace-file-names', 'content-search', 'search', 'windows-shell-open', 'exec-jobs', 'exec-output', 'exec-command', 'text-encoding', 'text-read', 'text-write', 'text-file-routes', 'git-directories', 'reveal-routes', 'reverted-folders', 'removal-routes'];
       const require = createRequire(import.meta.url);
       const compiler = path.join(path.dirname(require.resolve('typescript/package.json')), 'bin/tsc');
       execFileSync(process.execPath, [
@@ -3095,6 +3165,7 @@ describe('fs stat directory error handling', () => {
          fileURLToPath(new URL('../shared/object-guards.ts', import.meta.url)),
          fileURLToPath(new URL('../path-realpath-cache.ts', import.meta.url)),
         fileURLToPath(new URL('../process-title.ts', import.meta.url)),
+        fileURLToPath(new URL('../tunnels/executable-search.ts', import.meta.url)),
         ...['index', 'probe-process', 'while-reachable'].map((name) => fileURLToPath(new URL(`../directory-reachability/${name}.ts`, import.meta.url))),
       ], { cwd: directory, stdio: 'pipe' });
       await copyFile(new URL('../shared/guards.ts', import.meta.url), path.join(directory, 'shared/guards.js'));

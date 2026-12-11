@@ -2,7 +2,7 @@
   "name": "openchamber",
   "displayName": "OpenChamber",
   "description": "%extension.description%",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "publisher": "fedaykindev",
   "private": true,
   "repository": {
@@ -46,7 +46,11 @@
       {
         "viewType": "openchamber.sessionTab",
         "displayName": "%views.chat.name%",
-        "selector": [{ "filenamePattern": "**/openchamber-session-editor/*" }],
+        "selector": [
+          {
+            "filenamePattern": "**/openchamber-session-editor/*"
+          }
+        ],
         "priority": "option"
       }
     ],
@@ -313,6 +317,12 @@
           "scope": "machine-overridable",
           "description": "%configuration.opencodeBinary.description%"
         },
+        "openchamber.useSharedOpenCodeService": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "%configuration.useSharedOpenCodeService.description%"
+        },
         "openchamber.openSessionsInEditorTabs": {
           "type": "boolean",
           "default": false,
@@ -361,7 +371,7 @@
   },
   "dependencies": {
     "@openchamber/ui": "workspace:*",
-    "@opencode/client": "2.4.5",
+    "@opencode/client": "2.5.1",
     "adm-zip": "^0.6.0",
     "jsonc-parser": "^3.3.1",
     "react": "^19.1.1",

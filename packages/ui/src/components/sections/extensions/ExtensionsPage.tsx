@@ -29,8 +29,9 @@ import { SESSION_EVENT_LABEL_KEYS } from '@/lib/guests/session-event-labels';
 import { useEnterpriseMode } from '@/stores/useEnterprisePolicyStore';
 import { guestPackageIconSrc, resolveGuestIconName } from '@/lib/guests/icon';
 import { getGuestSourceUrl } from '@/lib/guests/source-url';
-import { approveGuestCapabilities, installGuest, setGuestEnabled, uninstallGuest, uploadGuestZip } from '@/lib/guests/install';
+import { installGuest, setGuestEnabled, uninstallGuest, uploadGuestZip } from '@/lib/guests/install';
 import { errorToastKey, updateErrorToastKey } from './extensionToasts';
+import { approveExtension } from './approveExtension';
 import { closeGuestTabsById } from '@/lib/guests/tabs';
 import { loadGuestCatalog } from '@/lib/guests/load-catalog';
 import { openCodePluginNotice } from '@/lib/guests/opencode-plugin';
@@ -61,7 +62,7 @@ const isZipFile = (file: File): boolean => file.name.toLowerCase().endsWith('.zi
 const WEBSITE_LOCALE_PATHS = {
   uk: 'uk', 'zh-CN': 'zh', 'zh-TW': 'zh', es: 'es', 'pt-BR': 'pt', ko: 'ko',
   pl: 'pl', fr: 'fr', ja: 'ja', de: 'de', tr: 'tr', nl: 'nl',
-  en: null, ar: null, he: null,
+  en: null, ar: null, he: null, it: null, gl: null,
 } as const satisfies Record<Locale, string | null>;
 
 const communityExtensionsUrl = (locale: Locale): string => {
@@ -903,15 +904,7 @@ export const ExtensionsPage: React.FC = () => {
 
   const approve = async (guest: InstalledGuest) => {
     setBusy(true);
-    const ok = await approveGuestCapabilities(guest.id, guest.capabilities.requested);
-    setBusy(false);
-    if (!ok) {
-      toast.error(t('settings.extensions.toast.approveFailed'));
-      return;
-    }
-    setApproval(null);
-    toast.success(t('settings.extensions.toast.approved', { name: guest.name }));
-    await loadGuestCatalog();
+    await approveExtension(guest, { t, setApproval, settle: () => setBusy(false) });
   };
 
   const decline = async (guest: InstalledGuest) => {

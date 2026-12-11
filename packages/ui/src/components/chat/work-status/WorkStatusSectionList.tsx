@@ -27,7 +27,7 @@ export const WorkStatusSectionList: React.FC<{
   useSessionRecordDemand(sessionId, visible && sectionVisible('contextSources'));
 
   const secondarySections = {
-    usage: <WorkStatusUsageSection visible={visible} />,
+    usage: <WorkStatusUsageSection visible={visible} directory={directory} />,
     telemetry: <WorkStatusTelemetrySection sessionId={sessionId} directory={directory} />,
     subagents: <WorkStatusSubagentsSection sessionId={sessionId} directory={directory} />,
     tasks: <WorkStatusTasksSection sessionId={sessionId} />,
@@ -50,8 +50,7 @@ export const WorkStatusSectionList: React.FC<{
         if (isExtensionSectionId(id)) {
           const guest = extensionSections.byId.get(id);
           if (!guest) return null;
-          const key = guest.statusSource ? JSON.stringify([id, directory, sessionId]) : id;
-          return <WorkStatusExtensionSection key={key} guest={guest} directory={directory} sessionId={sessionId} />;
+          return <WorkStatusExtensionSection key={id} guest={guest} directory={directory} sessionId={sessionId} />;
         }
         return <React.Fragment key={id}>{id === 'session' || id === 'repository' ? primary[id] : secondarySections[id]}</React.Fragment>;
       })}

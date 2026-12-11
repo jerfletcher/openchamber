@@ -4,6 +4,70 @@ One directory per Settings page. `shared/` holds the page chrome and controls
 every page is built from; see `.agents/skills/settings-ui-patterns/SKILL.md` for
 which primitive to reach for.
 
+## Saved machine windows
+
+On desktop, a saved window keeps its usual switch action. Its row can also
+reconnect through the account: the account grant replaces the saved window
+credential and switches the current window to the machine. Retrying the hub
+connection renews a separate credential.
+
+### A window on another computer's server
+
+The machines then come from that server's list and the saved windows from this
+computer's, so rows are joined by server id. A `nodeId` means something only in
+the list that assigned it and decides only when a server id is missing. A
+joined row spans two lists and each action changes one of them. "Remove from
+<server>" takes the machine off the server's list, "Remove connection" drops
+this computer's saved window. The saved window's status says nothing about how
+the server reaches the machine, so the row shows the machine's own.
+
+The server the window is on keeps its row, marked Current, so its connection
+can still be edited, removed or opened at start. When the account knows a
+computer that server hasn't connected, its saved window's row carries Connect.
+
+None of the saved windows is in that server's list by node id, so each poll of
+the machines reads the saved windows again. A new one keeps its own row until
+it learns its server that way. The re-read leaves an error on screen, and an
+unchanged list starts no new probes.
+
+Whether a row spans two lists comes from the server the window is on. Differing
+node ids don't tell: copying one computer's data to another leaves the same ids
+in both lists. For the same reason only a window on its own server keys a saved
+window's row by `nodeId`, which keeps the row when its machine arrives. The
+runtime key names that server, because its address can also
+fit another saved one, such as a server at the root of the same site.
+
+### Why the connection dialogs start with a choice
+
+The Settings actions name the direction of the connection. The outgoing
+dialog keeps the three methods visible as a segmented choice above the
+selected form, with one line under it saying what that method needs. The
+incoming dialog does the same for the computer's pairing link and the phone's
+QR code; the empty-state phone action opens that same dialog with Phone
+selected. Every method's form stays mounted in one grid cell
+(`SettingsStackedPanels`), the others invisible, inert and disabled, so
+switching methods (and a phone's transport) never changes the dialog's height
+and a disabled form adds nothing to the submitted data. Explanations that would push the
+form around (what a port or start command is, what installing does) sit behind
+info hints; the SSH start command is always visible and disabled while
+"Install OpenChamber there" is on.
+
+The concurrent session limit is separate from the opt-in for auto machine
+selection because workflows can send agents to a specific machine. A linked
+machine without live slot data shows the limit action as unavailable.
+
+### Why the Machines page is three sections by direction
+
+The page reads as "machines I use from here" (Other machines, with Add
+machine in its header), "this computer's own limits" (This computer, plain
+setting rows), and "who can come in" (Who can use this computer, with Connect
+a device in its header). Each machine is one tile: name and reach dot, how it
+is reached and its version, a busy-share meter with "N of M slots free",
+project chips. A machine outside the account shows that one fact and its
+Set up action at the tile's foot; a machine in the account keeps the account
+facts and Remove from your account in its menu, so a settled fact takes no
+space at rest. Connected devices are rows in one tile, set apart by space.
+
 ## Autosave on the OpenCode configuration pages
 
 `agents/`, `commands/`, `skills/`, `mcp/`, `plugins/` and `behavior/` edit files
@@ -88,7 +152,7 @@ A new agent, command, skill or MCP server is a draft in its store, not a file.
 Nothing is written while the draft is being filled in: the page shows Create and
 Cancel, Create validates (name, and whatever else the entity needs) and writes
 once, and Cancel drops the draft. Abandoning a half-typed entity leaves nothing
-on disk. Once the entity exists, the page switches to the autosave rules above.
+on disk. Once the entity exists, the page selects it under the name it was created with and switches to the autosave rules above. Agents and commands move the selection only while it is still on the draft, so a row picked while Create runs stays selected. Commands also take the created values as their saved baseline, since OpenCode can list the new command after the user has started editing it, and that late list is an echo of the create.
 
 `skills/` follows the same split for supporting files: editing an existing file
 writes when the dialog closes, while a new file is only created on confirm.
@@ -766,18 +830,33 @@ browser sign-in at once when that is the only step left. An extension's
 account name is the person, so the card names it once. Each failure code the connect routes answer
 (`TOKEN_REQUIRED`, `TOKEN_REFUSED`, `USERNAME_REQUIRED`, `USERNAME_INVALID`,
 `INSTANCE_REQUIRED`, `INSTANCE_MISMATCH`, `UNSUPPORTED_INSTANCE`,
-`CLIENT_MISSING`, `TRACKER_UNAVAILABLE`, `CONNECT_SUPERSEDED`) has its own
+`CLIENT_MISSING`, `TRACKER_UNAVAILABLE`, `CONNECT_SUPERSEDED`, `ACCOUNT_MISMATCH`) has its own
 toast (`settings.integrations.tracker.toast.*`), so a refused token is said in
 the tracker's name and never as "something went wrong"; a code the card does
-not know (`ACCOUNTS_FULL`, a route's `INVALID`) shows the server's own
-sentence. `trackerSettings.i18n.test.ts` holds every key these files name to
+not know (`ACCOUNTS_FULL`, `ACCOUNT_NOT_FOUND`, a route's `INVALID`) shows the server's own
+sentence. Reconnect on a warned account opens the sign-in for that account
+without activating it and sends its id with the token or the browser start, so
+the server refuses a credential that signs in anyone else; the browser wait ends
+when any account's sign-in time moves, since a reconnected account need not be
+the current one. Cancel during a browser sign-in also cancels it on the server
+with the start's `attempt`, so a callback that lands later connects nothing. `trackerSettings.i18n.test.ts` holds every key these files name to
 the English dictionary. A written-off account
 arrives as `connected: false` with the account in `accounts` (`status:
 'invalid'`): the card shows the attention line, the server it was on, the
-connect form again and Disconnect, which removes it and frees the server. The
-card's description names the extension; its title is the tracker's label. Hosted and Capacitor mobile show
-no extension-account cards, as for channels: accounts are connected from web
-or desktop, and the phone shows the tracker's items once they are.
+connect form again and Disconnect, which removes it and frees the server. A
+tracker whose extension signs in itself (`tracker.login` on the catalog row)
+reads its status again each time the card mounts, because the sign-in happens
+in the extension and nothing tells the app. It shows the manifest's hint once
+an answer reports no account and no card account is listed (a card account
+pins the server, so signing in to the extension would not help), the status
+read's error instead of the hint when the read failed, both above any connect
+forms it also declares, and the service's account (`method: 'service'`)
+without Disconnect: that sign-in ends in the extension, so Disconnect appears
+only for accounts the card connected. The
+card's description names the extension; its title is the tracker's label. The
+same card is used by the web, desktop, hosted mobile and Capacitor Integrations
+pages (`GuestIntegrationsSection`); only VS Code, which has no tracker runtime,
+leaves it out.
 
 ### Why the extension tracker card sits under Extension accounts
 
@@ -977,6 +1056,7 @@ shows one list per kind with every entry marked Team or Only me, and
 - `projects/useProjectSetup.ts` reads with `fetchProjectSetup`, which throws.
   A failed read shows a retry, never an empty list that a later save would
   write back over the files.
+- Settings → Projects keeps the page mounted when another project is picked, and a save on the previous project can finish after the switch. The reload that follows a save reads the project the page shows when the reload starts, so the setup the page loads always belongs to the project it shows.
 
 The Settings page keeps its tab in `projects/projectSettingsTabs.ts` so a search
 result can open the tab that holds its target (`prepareSettingsSearchTarget`).
@@ -1062,6 +1142,9 @@ that deletes the tunnels the page never read.
 
 ### Drafts, selection and policies
 
+- The OpenCode and Library groups each have their own machine picker in their navigation header (`SettingsTargetArea` in `lib/settings/machine-target.ts`): OpenCode's choice drives only the OpenCode pages, Library's drives Magic prompts, Snippets, Skills and the Skills catalog. Until a person makes a choice, both open on the current project, using the owning checkout for a paired-machine session when known. A deliberate Global selection stays selected in that group. Code outside a page names its area explicitly (stores, draft guards, `captureSettingsDirectory`); a page's project selector reads it from `SettingsTargetAreaContext`, which `SettingsMachineTarget` provides. Switching one area keeps the other's machine and drafts. The pickers sit in the header rows, which keep their height, and each header reserves the wider of the two group labels so both pickers get the same room and their names line up; a machine that is not online cannot be chosen, and one that goes offline while chosen leaves its pages unavailable rather than falling back to this computer. Checkout-aware pages keep the project picker in their own toolbar or sidebar so its options belong to the machine named in navigation. Behavior has only machine-wide settings.
+- Settings → Usage stays in the OpenChamber group and has its own machine picker, the same trigger and menu, in its sidebar header (`SettingsTargetArea` `usage`). It starts at this computer and, unlike the other two, survives a reload (`openchamber.settings.usageMachine.v1`, kept with its runtime). The sidebar and the page read that machine's usage scope (`stores/DOCUMENTATION.md`, *Usage per machine*). A machine that is not online, or that answered its usage with `needs_update`, a refusal or unreachable, shows the shared machine-unavailable state with usage wording, and Use this computer switches only this picker. Usage credentials (Cursor, exe.dev, ZenMux) and the Claude Code sign-in are set up on the machine that holds them: for another machine the page says so in place of the form, because the hub's policy refuses those writes. A Z.ai gift reset goes to the machine whose usage is shown.
+- With no paired machines, the three pickers and their reserved label space disappear. Settings reads the recent session page when machine marks have not loaded yet. Until it answers, a saved machine with no mark stays pending. If the loaded list omits it, its area returns to this computer and forgets that choice, including the saved Usage preference.
 - Settings project selection leaves the chat, session list and file tree in place. Provider detail selection is page-local because the chat's provider selection records a manual model choice.
 - An agent override without a stored mode keeps its resolved mode, so an unrelated edit cannot turn a built-in agent into a subagent. Duplicating carries the stored permission rules into creation.
 - The last agent available to a chat cannot be switched off. Disabled custom agents remain manageable while OpenCode removes them from its runtime list.
@@ -1104,6 +1187,7 @@ that deletes the tunnels the page never read.
 - Failed account-list reads preserve an identity's stored account. Only explicit selection changes it; public author writes leave private migration fields to the server.
 - Managed SSH references stay opaque and display only safe labels. Mounting preserves the saved key; a runtime switch clears a reference belonging to another machine.
 - SSH key fields are omitted for other transports. Transport authentication and commit signing remain independent.
+- The Git identity editor stays mounted between opens. It reads the stored profile each time it opens and works on that copy, so a store update while it is open leaves the user's edits and stored account in place.
 - Re-authentication adds a credential because existing bindings must keep their original credential. Short handles appear only when otherwise identical rows need distinguishing.
 - Stale-address and questionable-account grants remain unresolved in the endpoint editor. The System identity uses effective bindings and reaches every remote through machine Git.
 - Submodule and LFS grants require an identity with an account and transport, excluding legacy identities without them. The repository identity is proposed only for its own instance, including a separate SSH host; another host requires an explicit choice.
@@ -1141,6 +1225,7 @@ that deletes the tunnels the page never read.
 - Voice keys stay on the server. Dictation cleanup starts off because it sends text to the small-model provider, and without that model the server retains the transcription. Voice pickers share install state and list installed models plus the default; dictation displays the server's choice when no saved model is available.
 - A custom speech server that lists its voices gets a voice dropdown ending in Custom…; a server without a list keeps the text field. The saved voice changes only when the user picks or types one, so a voice missing from the list shows as Custom… with its value. Typing in the field keeps it in Custom mode until a listed voice is picked, and a list that arrives while the cursor is in the field keeps the field, its text and the focus; the dropdown appears beside it. A failed read names its reason in the line reserved under the field, and a Retry that clears the line hands focus to the voice control. The list is read for a finished address only (on open, when the URL field loses focus, on Enter); whether the stored key goes along is the server's decision (`packages/web/server/lib/tts/DOCUMENTATION.md`). A list longer than 100 voices uses `LongVoicePicker`, with search and rows mounted as it scrolls; its Custom… item stays in view.
 - Usage panels show only their provider's error, so Console budgets survive a failed Go usage read. Balance-only windows omit percentage bars and used captions because they report no usage share.
+- Usage reset times follow one preference: absolute clock times by default, or the time left before the reset when the user picks it under Settings → Usage. The countdown stays on the shared minute ticker and falls back to the clock time once the reset passes.
 - Settings names the Go credential next to its meters and the Console workspace next to its budgets. The two reads can use different accounts when the Go reader falls back to a key.
 - About separates app, connected-server and OpenCode updates. A latest-version toast waits for every relevant check; failed checks keep prior status, and authoritative running versions replace temporary installed-but-not-running state.
 - About offers upgrade commands only for package-manager installations. Update notes cover the offered release range; a stable release offered to Canary has only that release's notes.
@@ -1171,6 +1256,7 @@ that deletes the tunnels the page never read.
 - Pairing auto-close requires successful reads that first see the session and later see it disappear. Failure retains the list; only a matching redeemed client produces a success notification.
 - Device labels name this server's device-list entry; exported connection labels name the issuing server. Dense pairing payloads use high-resolution QR output with low error correction.
 - LAN availability comes from the server bind address, with browser-origin guessing only after read failure. Publishing a remote server to its network requires its UI password.
+- Machine links let the browser try LAN addresses without guessing its network. Link-local addresses are unavailable, and loopback links require a browser on the hub computer; the Capacitor app's local page does not identify its hub.
 - Only reconnecting SSH status runs the stuck-state clock. Saved-host probes run per list identity, hidden pages pause polling and relay-conflict failures retain the last state.
 - A running tunnel's port belongs to its identity, so changing the configured port requires a different tunnel even if its mode is unchanged.
 

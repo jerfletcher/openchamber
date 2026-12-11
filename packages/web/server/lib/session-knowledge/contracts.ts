@@ -1,4 +1,5 @@
 import type { createOpenCodeClient } from '../openchamber-sessions/opencode-client.js';
+import type { PermissionRule } from '../opencode/permission-rules.js';
 
 type InstructionEntries = ReturnType<typeof createOpenCodeClient>['experimental']['session']['instructions']['entry'];
 
@@ -37,7 +38,10 @@ export interface MemoryIndexMeasurement {
 export interface SessionPins {
   notes: string[];
   plans: string[];
+  copies?: PinCopy[];
 }
+
+export interface PinCopy { kind: 'note' | 'plan'; id: string; body: string; title: string }
 
 export interface Checkout {
   directory: string;
@@ -46,6 +50,7 @@ export interface Checkout {
 }
 
 export interface KnowledgeInput {
+  heavyRunHelper?: string | undefined;
   notes?: KnowledgeNote[] | undefined;
   plans?: KnowledgePlan[] | undefined;
   memory: MemoryIndex;
@@ -79,6 +84,7 @@ export interface KnowledgeSummary {
 }
 
 export interface GuidanceOptions {
+  heavyRunHelper?: string | undefined;
   linking: boolean;
   naming: boolean;
   rendering: boolean;
@@ -89,6 +95,7 @@ export interface GuidanceOptions {
 }
 
 export interface SessionKnowledgeDependencies {
+  heavyRunHelper?: (directory: string) => string;
   projectContextRuntime: {
     readContext: (projectId: string) => Promise<{
       notes: KnowledgeNote[];
@@ -107,6 +114,7 @@ export interface SessionKnowledgeDependencies {
   resolveProjectId: (directory: string) => Promise<string | null>;
   isAgentMemoryEnabled?: () => Promise<boolean>;
   isToolHost?: (directory: string) => Promise<boolean | null>;
+  readAgentRules?: (sessionId: string, directory: string, nextAgent?: string) => Promise<PermissionRule[] | null>;
   isMemoryToolAvailable?: () => Promise<boolean>;
   isSessionLinkingAvailable?: (() => boolean | Promise<boolean>) | null;
   isWorkNamingAvailable?: (directory: string) => boolean | Promise<boolean>;
@@ -136,6 +144,7 @@ export interface OpenChamberMetadata {
 }
 
 export interface StoredPins {
+  copies?: unknown;
   notes?: unknown;
   plans?: unknown;
 }

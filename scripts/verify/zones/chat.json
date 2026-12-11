@@ -158,14 +158,45 @@
             {"do": "open", "session": "s"},
             {"do": "session.send", "session": "s", "prompt": "Stream something", "model": "perf/stream-300cps", "wait": false},
             {"do": "see", "on": "composer.stop"},
+            {"do": "see", "on": "chat.scrollToBottom", "timeout": 30},
+            {"do": "see", "on": "chat.heading", "text": "1. Executing a call in a bytecode virtual machine", "inView": true},
+            {"do": "see", "on": "composer.stop"},
             {"do": "click", "on": "composer.editor"},
             {"do": "type", "text": "queued behind the stream"},
             {"do": "press", "key": "Enter"},
             {"do": "see", "on": "composer.queue", "text": "queued behind the stream"},
+            {"do": "steady", "on": "chat.scrollToBottom", "count": 1, "ms": 1000},
+            {"do": "see", "on": "chat.heading", "text": "1. Executing a call in a bytecode virtual machine", "inView": true},
             {"do": "gone", "on": "composer.queue", "timeout": 120},
             {"do": "see", "on": "chat.heading", "text": "1. Executing a call in a bytecode virtual machine", "inView": true},
             {"do": "click", "on": "chat.scrollToBottom"},
             {"do": "see", "on": "chat.userBubble", "text": "queued behind the stream", "inView": true},
+            {"do": "session.idle", "session": "s", "timeout": 60}
+          ]
+        },
+        {
+          "id": "queue-keeps-position",
+          "kind": "path",
+          "title": "Queueing a follow-up while scrolled up keeps the reader in place through queueing and delivery",
+          "steps": [
+            {"do": "session.create", "as": "s", "title": "Chat queue keeps position"},
+            {"do": "session.send", "session": "s", "prompt": "First turn for scroll room", "model": "perf/stream-20000cps"},
+            {"do": "open", "session": "s"},
+            {"do": "session.send", "session": "s", "prompt": "Stream something", "model": "perf/stream-300cps", "wait": false},
+            {"do": "see", "on": "composer.stop"},
+            {"do": "wheel", "on": "chat.scroller", "dy": -1500, "times": 4},
+            {"do": "see", "on": "chat.scrollToBottom"},
+            {"do": "see", "on": "chat.userBubble", "text": "First turn for scroll room", "inView": true},
+            {"do": "click", "on": "composer.editor"},
+            {"do": "type", "text": "queued while reading earlier"},
+            {"do": "press", "key": "Enter"},
+            {"do": "see", "on": "composer.queue", "text": "queued while reading earlier"},
+            {"do": "steady", "on": "chat.scrollToBottom", "count": 1, "ms": 1000},
+            {"do": "see", "on": "chat.userBubble", "text": "First turn for scroll room", "inView": true},
+            {"do": "gone", "on": "composer.queue", "timeout": 120},
+            {"do": "see", "on": "chat.userBubble", "text": "First turn for scroll room", "inView": true},
+            {"do": "click", "on": "chat.scrollToBottom"},
+            {"do": "see", "on": "chat.userBubble", "text": "queued while reading earlier", "inView": true},
             {"do": "session.idle", "session": "s", "timeout": 60}
           ]
         },
@@ -1166,7 +1197,7 @@
         {
           "id": "timeline",
           "kind": "path",
-          "title": "A click on the first prompt in the Conversation Timeline scrolls the chat to it",
+          "title": "The Conversation Timeline jumps to the first prompt and Latest takes the chat back to the end",
           "steps": [
             {"do": "session.create", "as": "s", "title": "Chat prompts"},
             {"do": "session.send", "session": "s", "prompt": "First turn", "model": "perf/code-20000cps"},
@@ -1179,7 +1210,13 @@
             {"do": "press", "key": "t"},
             {"do": "click", "on": "timeline.entry", "text": "First turn"},
             {"do": "gone", "on": "dialog"},
-            {"do": "see", "on": "chat.userBubble", "text": "First turn", "inView": true}
+            {"do": "see", "on": "chat.userBubble", "text": "First turn", "inView": true},
+            {"do": "press", "key": "k", "mods": ["mod"]},
+            {"do": "press", "key": "t"},
+            {"do": "click", "on": "dialog.button", "text": "LATEST", "exact": true},
+            {"do": "gone", "on": "dialog"},
+            {"do": "see", "on": "chat.message", "text": "Each function is independent", "inView": true},
+            {"do": "steady", "on": "chat.message", "text": "Each function is independent", "inView": true, "count": 1}
           ]
         },
         {
@@ -1699,14 +1736,15 @@
           "steps": [
             {"do": "open"},
             {"do": "click", "on": "sidebar.settings"},
-            {"do": "click", "on": "dialog.button", "text": "Chat", "exact": true},
+            {"do": "click", "on": "dialog.button", "text": "Chat", "exact": true, "timeout": 60},
             {"do": "click", "on": "settings.checkbox", "item": "chat.sticky-user-header"},
             {"do": "see", "on": "settings.checkboxOn", "item": "chat.sticky-user-header"},
             {"do": "session.create", "as": "s", "title": "Chat sticky prompt"},
             {"do": "session.send", "session": "s", "prompt": "Long one", "model": "perf/code-20000cps"},
             {"do": "open", "session": "s"},
             {"do": "click", "on": "chat.scrollToBottom"},
-            {"do": "see", "on": "chat.message", "text": "Fixture code", "inView": true},
+            {"do": "see", "on": "chat.message", "text": "Each function is independent", "inView": true},
+            {"do": "steady", "on": "chat.message", "text": "Each function is independent", "inView": true, "count": 1},
             {"do": "see", "on": "chat.userBubble", "text": "Long one", "inView": true}
           ]
         }

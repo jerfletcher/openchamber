@@ -13,10 +13,10 @@ import {
   GUEST_GENERATE_SYSTEM_MAX,
   GUEST_GENERATE_TIMEOUT_MS,
   isGuestAttachItem,
-  isGuestLinkItem,
   readHostMessage,
   type JsonValue,
 } from './contract.ts';
+import { GUEST_ITEM_TOOL_MAX, isGuestLinkItem, isGuestToolItem } from './open-items.ts';
 import { GUEST_POPOVER_DATA_MAX, isGuestPopoverRequest } from './popover.ts';
 import { GUEST_SERVICE_BYTES_MAX } from './service-bytes.ts';
 import {
@@ -524,6 +524,21 @@ describe('parseHostMessage', () => {
     expect(result({ kind: 'missing', size: 0, mtime: 0 })).toMatchObject({ ok: true, payload: { kind: 'missing', size: 0, mtime: 0 } });
     expect(result({ written: false })).toBeNull();
     expect(result({ entries: [{ name: 'a', kind: 'symlink' }] })).toBeNull();
+  });
+
+  test('carries a model choice both ways and nothing beside it', () => {
+    const ask = (payload: { current?: Record<string, string>; filter?: string }) => guestMessageSchema.safeParse({ channel: OPENCHAMBER_SDK_CHANNEL, v: 1, type: 'pick-model', id: 'oc-1', payload });
+    expect(ask({}).success).toBe(true);
+    expect(ask({ current: { providerID: 'anthropic', modelID: 'claude-sonnet' } }).success).toBe(true);
+    expect(ask({ current: { providerID: 'anthropic', modelID: '' } }).success).toBe(false);
+    expect(ask({ current: { providerID: 'anthropic', modelID: 'claude-sonnet', apiKey: 'secret' } }).success).toBe(false);
+    expect(ask({ filter: 'local' }).success).toBe(false);
+
+    const answer = (payload: { model: Record<string, string> | null }) => hostMessageSchema.safeParse({ channel: OPENCHAMBER_SDK_CHANNEL, v: 1, type: 'result', id: 'oc-1', ok: true, payload });
+    expect(answer({ model: { providerID: 'openrouter', modelID: 'meta/llama-3' } }).data)
+      .toMatchObject({ ok: true, payload: { model: { providerID: 'openrouter', modelID: 'meta/llama-3' } } });
+    expect(answer({ model: null }).data).toMatchObject({ ok: true, payload: { model: null } });
+    expect(answer({ model: { providerID: 'openrouter', modelID: 'meta/llama-3', apiKey: 'secret' } }).success).toBe(false);
   });
 
   test('drops ready without a session field', () => {
@@ -1085,6 +1100,29 @@ describe('the link item', () => {
     expect(push({ kind: 'link', identifier: '' })).toBeNull();
     expect(push({ kind: 'link', identifier: 'DEMO-12', title: 'x' })).toBeNull();
     expect(push({ kind: 'link', identifier: 'D'.repeat(129) })).toBeNull();
+  });
+});
+
+describe('the tool item', () => {
+  const push = (item: JsonValue) => parseHostMessage({ channel: OPENCHAMBER_SDK_CHANNEL, v: 1, type: 'item', payload: { item } });
+
+  test('reaches the guest as the tool and the value its card resolved', () => {
+    const item = { kind: 'tool', tool: 'tasks_get', value: 'DEMO-1' };
+    const message = push(item);
+    expect(message?.type === 'item' && message.payload.item).toEqual(item);
+    if (message?.type === 'item') {
+      expect(isGuestToolItem(message.payload.item)).toBe(true);
+      expect(isGuestLinkItem(message.payload.item)).toBe(false);
+      expect(isGuestAttachItem(message.payload.item)).toBe(false);
+    }
+    expect(push({ ...item, value: 'v'.repeat(GUEST_ITEM_TOOL_MAX) })?.type).toBe('item');
+  });
+
+  test('refuses a tool item with extra, empty or oversized fields', () => {
+    expect(push({ kind: 'tool', tool: 'tasks_get', value: '' })).toBeNull();
+    expect(push({ kind: 'tool', tool: '', value: 'DEMO-1' })).toBeNull();
+    expect(push({ kind: 'tool', tool: 'tasks_get', value: 'DEMO-1', url: 'https://example.com' })).toBeNull();
+    expect(push({ kind: 'tool', tool: 'tasks_get', value: 'v'.repeat(GUEST_ITEM_TOOL_MAX + 1) })).toBeNull();
   });
 });
 

@@ -32,7 +32,7 @@ import { hasErrorMessage, isString } from './input-guards.js';
 import { PROCESS_TITLES, processTitleArgs, titledExecutable } from '../process-title.js';
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-const SERVICE_READY_TIMEOUT_MS = 15_000;
+export const SERVICE_READY_TIMEOUT_MS = 15_000;
 const SERVICE_KILL_TIMEOUT_MS = 5_000;
 const SERVICE_HEALTH_PATH = '/health';
 const OPENCHAMBER_SERVICE_AUTH_HEADER = 'authorization';
@@ -178,13 +178,15 @@ const waitForServiceReady = async (port: number, token: string, shouldStop = () 
 export const setGuestEnabled = async (guestId: string, persistPath: string, enabled: boolean) => {
   await updateExtensionStore(persistPath, (store) => {
     const disabledGuests = { ...(store.disabledGuests ?? {}) };
+    const pendingSyncRemovals = { ...store.pendingSyncRemovals };
     if (enabled) {
       delete disabledGuests[guestId];
+      delete pendingSyncRemovals[guestId];
     } else {
       disabledGuests[guestId] = true;
     }
-    return { ...store, disabledGuests };
-  });
+    return { ...store, disabledGuests, pendingSyncRemovals };
+  }, 'user');
   if (!enabled) {
     await stopGuestService(guestId);
   }
@@ -594,7 +596,10 @@ export const openGuestServiceRequest = async ({
       'DISABLED',
     );
   }
-  if (!Array.isArray(granted) || !granted.includes('service')) {
+  const portable = store.portableSources?.[packageRoot];
+  const savedGrants = store.capabilityGrants[guestId];
+  if (!Array.isArray(granted) || !granted.includes('service')
+    || (portable && (portable.pinPending || !Array.isArray(savedGrants) || !savedGrants.includes('service')))) {
     throw new GuestServiceError('Allow this extension\'s local service in Settings → Extensions.', 'NO_SERVICE');
   }
 

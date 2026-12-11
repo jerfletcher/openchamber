@@ -139,7 +139,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration('openchamber');
   const sessionTabs = config.get<boolean>('openSessionsInEditorTabs') === true;
   const legacyApiUrl = readMachineSetting('apiUrl');
-  if (/^https?:\/\/localhost:4768\d\/?$/.test(legacyApiUrl.trim())) {
+  if (readMachineSetting('useSharedOpenCodeService') !== true && /^https?:\/\/localhost:4768\d\/?$/.test(legacyApiUrl.trim())) {
     await config.update('apiUrl', '', vscode.ConfigurationTarget.Global);
   }
 
@@ -747,7 +747,9 @@ export async function activate(context: vscode.ExtensionContext) {
     })
   );
 
-  registerGenerateCommitMessageCommand(context, openCodeManager);
+  registerGenerateCommitMessageCommand(context, openCodeManager, async (directory) => {
+    if (await revealChatViewForPayload()) chatViewProvider?.reviewOpenCodeTrust(directory);
+  });
 
   void openCodeManager.start();
 }

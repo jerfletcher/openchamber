@@ -1,6 +1,7 @@
 import { getRuntimeUrlResolver } from './runtime-url';
 import { notificationPropertiesSchema } from './notifications/notificationShapes';
 import { runtimeFetch } from './runtime-fetch';
+import { readControlEvents } from './readControlEvents';
 import { useAuthSessionStore, waitForAuthSession } from './runtime-auth-expiry';
 import { getRuntimeExtraHeadersSync } from './runtime-auth';
 import { isCapacitorApp } from './platform';
@@ -24,6 +25,8 @@ import type { SyncEvent } from './opencode/events';
 import { classifyStreamPayload } from '@/sync/event-pipeline';
 import { dispatchAppearanceChangedEvent, type AppearanceChangedEvent } from './appearanceEvents';
 import { signalEventFor, type SignalEvent } from './openchamberSignalEvents';
+import { accountChangedPropertiesSchema, type AccountChanged } from './account/status';
+import { accountKeysListSchema, syncSnapshotSchema, type AccountKeys, type SyncSnapshot } from './account/storage';
 
 type ScheduledTaskRanEvent = {
   type: 'scheduled-task-ran';
@@ -58,6 +61,7 @@ const fileOpenRequestSchema = z.object({
 type FileOpenRequestEvent = { type: 'file-open-request' } & z.infer<typeof fileOpenRequestSchema>;
 
 const planOpenRequestSchema = z.object({
+  nodePlan: z.object({ raw: z.string().nullable() }).optional(),
   projectId: z.string().min(1),
   planId: z.string().min(1),
   title: z.string(),
@@ -184,6 +188,7 @@ type TrackedItemsChangedEvent = { type: 'tracked-items-changed'; records: z.infe
 const eventStreamReadySchema = z.object({ connectionId: z.string().min(1).optional() });
 const sourceControlActivitySchema = z.object({ directory: z.string().min(1) });
 const spaceStreamConnectedSchema = z.object({ spaceId: z.string().regex(/^[0-9a-f]{12}$/), status: z.literal('connected') });
+const nodeQueueStreamConnectedSchema = z.object({ nodeId: z.string().regex(/^[0-9a-f]{12}$/), status: z.literal('connected') });
 
 type OpenChamberEvent =
   | AppearanceChangedEvent
@@ -204,6 +209,7 @@ type OpenChamberEvent =
   | { type: 'session-warming'; snapshot: SessionWarmingSnapshot }
   | { type: 'session-todos'; event: SessionTodosEvent }
   | { type: 'space-queue-stream'; spaceId: string }
+  | { type: 'node-queue-stream'; nodeId: string }
   | ScheduledTaskRanEvent
   | SessionCreatedEvent
   | WorktreeChangedEvent
@@ -219,7 +225,11 @@ type OpenChamberEvent =
   | ReceivedPageChangedEvent
   | SessionFoldersChangedEvent
   | SessionDraftsChangedEvent
-  | AgentMemoryChangedEvent;
+  | AgentMemoryChangedEvent
+  | ({ type: 'account-changed' } & AccountChanged)
+  | { type: 'account-keys-changed'; accounts: AccountKeys[] }
+  | { type: 'account-consent-changed' }
+  | { type: 'account-sync-changed'; status: SyncSnapshot };
 type Listener = (event: OpenChamberEvent) => void;
 
 const worktreeChangedPropertiesSchema = z.object({
@@ -305,37 +315,12 @@ const connectFetchStream = (canControlBrowser: boolean) => {
         await response.body?.cancel();
         throw new Error(`OpenChamber events returned ${response.status}`);
       }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let pending = '';
-      let data: string[] = [];
       resetHeartbeatTimer();
-      try {
-        while (!controller.signal.aborted) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          pending += decoder.decode(value, { stream: true });
-          let newline = pending.indexOf('\n');
-          while (newline !== -1) {
-            const line = pending.slice(0, newline).replace(/\r$/, '');
-            pending = pending.slice(newline + 1);
-            if (line === '') {
-              if (data.length && !controller.signal.aborted) {
-                resetHeartbeatTimer();
-                const envelope = parseEnvelope(data.join('\n'));
-                if (envelope) dispatchFromEnvelope(envelope);
-              }
-              data = [];
-            } else if (line === 'data' || line.startsWith('data:')) {
-              data.push(line === 'data' ? '' : line.slice(5).replace(/^ /, ''));
-            }
-            newline = pending.indexOf('\n');
-          }
-        }
-      } finally {
-        if (!controller.signal.aborted) await reader.cancel();
-        reader.releaseLock();
-      }
+      await readControlEvents(response.body, controller.signal, (data) => {
+        resetHeartbeatTimer();
+        const envelope = parseEnvelope(data);
+        if (envelope) dispatchFromEnvelope(envelope);
+      });
     } catch {
       // A failed or ended stream follows the same reconnect path as EventSource.
     }
@@ -383,6 +368,8 @@ const getEventProperties = (properties: unknown): Record<string, unknown> | null
 
 const guestServiceEventSchema = z.object({ guestId: z.string().min(1), topic: z.string().min(1), data: z.json() });
 
+export const dispatchToolViewEvent = (envelope: { type: string; properties: unknown }) => dispatchFromEnvelope(envelope);
+
 const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) => {
   if (envelope.type === 'openchamber:terminal-sessions-changed') {
     for (const listener of listeners) listener({ type: 'terminal-sessions-changed' });
@@ -409,6 +396,29 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
   if (envelope.type === 'openchamber:source-control.activity') {
     const parsed = sourceControlActivitySchema.safeParse(envelope.properties);
     if (parsed.success) for (const listener of listeners) listener({ type: 'source-control-activity', directory: parsed.data.directory });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account.changed') {
+    const parsed = accountChangedPropertiesSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'account-changed', ...parsed.data });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account-keys.changed') {
+    const parsed = accountKeysListSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'account-keys-changed', accounts: parsed.data.accounts });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account-consent.changed') {
+    for (const listener of listeners) listener({ type: 'account-consent-changed' });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account-sync-changed') {
+    const parsed = syncSnapshotSchema.safeParse(getEventProperties(envelope.properties)?.status);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'account-sync-changed', status: parsed.data });
     return;
   }
 
@@ -486,6 +496,12 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
+  if (envelope.type === 'openchamber:node-queue-stream') {
+    const parsed = nodeQueueStreamConnectedSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'node-queue-stream', nodeId: parsed.data.nodeId });
+    return;
+  }
+
   if (envelope.type === 'openchamber:heartbeat') {
     return;
   }
@@ -526,7 +542,7 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  const signal = signalEventFor(envelope.type);
+  const signal = signalEventFor(envelope.type, envelope.properties);
   if (signal) {
     for (const listener of listeners) listener(signal);
     return;

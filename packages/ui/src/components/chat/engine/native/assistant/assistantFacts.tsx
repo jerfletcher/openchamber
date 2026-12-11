@@ -1,4 +1,5 @@
 import { ProviderLogo } from '@/components/ui/ProviderLogo';
+import { builtinAgentLabel } from '@/lib/agentLabel';
 import { AgentModelIcon } from '../../../message/body/AgentModelIcon';
 import { customProviderIconName } from '@/lib/customProviderIcons';
 import { providerLogoUploadSupported } from '@/lib/customProviderLogos';
@@ -11,11 +12,12 @@ import { el, iconElement, islandHost, syncAttribute, syncChildren, syncText } fr
 import type { IslandHandle } from '../islandHub';
 import type { NativeContext } from '../types';
 
-const logoClass = 'h-[13px] w-[13px] flex-shrink-0 text-muted-foreground [&:is(img)]:grayscale [&:is(img)]:opacity-60';
+const logoClass = 'size-[0.8125rem] flex-shrink-0 text-muted-foreground [&:is(img)]:grayscale [&:is(img)]:opacity-60';
 
 export function createAssistantFacts(root: HTMLElement) {
-    const model = el('span', 'flex min-w-0 shrink items-center gap-1.5', { 'data-slot': 'tooltip-trigger' });
+    const model = el('span', 'flex min-w-0 shrink items-center gap-1.5');
     const modelLabel = el('span', 'truncate', { 'data-fact-model': 'true' });
+    const effort = el('span', '-ms-0.5 shrink-0 opacity-60', { 'data-fact-priority': '0' });
     const agent = el('span', 'message-footer__fact', { 'data-fact-priority': '1' });
     const duration = el('span', 'message-footer__fact tabular-nums', { 'data-slot': 'tooltip-trigger' });
     const separator = () => {
@@ -31,6 +33,7 @@ export function createAssistantFacts(root: HTMLElement) {
     let logoIsland: IslandHandle | undefined;
     let logoKey: unknown[] = [];
     let logoNodes: Node[] = [];
+    let effortNodes: Node[] = [];
     let fittedText: string | null = null;
     let cancelFit: (() => void) | null = null;
 
@@ -46,14 +49,14 @@ export function createAssistantFacts(root: HTMLElement) {
         logoIsland?.dispose();
         logoIsland = undefined;
         const fallback = () => {
-            const icon = iconElement('brain-ai-3', 'h-[13px] w-[13px] flex-shrink-0');
+            const icon = iconElement('brain-ai-3', 'size-[0.8125rem] flex-shrink-0');
             if (color) icon.style.color = color;
             return [icon];
         };
         const setLogo = (nodes: Node[]) => {
             if (logoKey !== key) return;
             logoNodes = nodes;
-            syncChildren(model, [...nodes, modelLabel]);
+            syncChildren(model, [...nodes, modelLabel, ...effortNodes]);
         };
         const paintSource = (src: string, next: string | null) => {
             const probe = el('img', undefined, { alt: '', 'aria-hidden': 'true', hidden: '', crossorigin: 'anonymous' });
@@ -87,12 +90,12 @@ export function createAssistantFacts(root: HTMLElement) {
 
     return {
         update(info: { modelName?: string; provider?: string; agentName?: string; effort?: string; duration?: string; timestamp: string | null }, context: NativeContext) {
-            const t = context.i18n.t;
             if (info.modelName) {
+                if (info.effort) syncText(effort, `/ ${info.effort}`);
+                effortNodes = info.effort ? [effort] : [];
                 updateLogo(info.provider, info.agentName, context);
                 syncText(modelLabel, info.modelName);
-                syncChildren(model, [...logoNodes, modelLabel]);
-                syncAttribute(model, 'data-row-tooltip', info.effort ? t('chat.messageBody.footer.reasoningTooltip', { effort: info.effort }) : undefined);
+                syncChildren(model, [...logoNodes, modelLabel, ...effortNodes]);
             } else if (logoKey.length) {
                 logoKey = [];
                 logoNodes = [];
@@ -100,7 +103,10 @@ export function createAssistantFacts(root: HTMLElement) {
                 logoIsland = undefined;
                 syncChildren(model, []);
             }
-            if (info.agentName) syncText(agentText, info.agentName);
+            if (info.agentName) {
+                const { locale, t } = context.i18n;
+                syncText(agentText, (locale !== 'en' && builtinAgentLabel(info.agentName, t)) || info.agentName);
+            }
             if (info.duration) {
                 syncText(durationText, info.duration);
                 syncChildren(duration, info.modelName || info.agentName ? [durationDot, durationText] : [durationText]);

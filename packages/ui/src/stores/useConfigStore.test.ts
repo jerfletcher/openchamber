@@ -476,6 +476,25 @@ describe('useConfigStore provider persistence', () => {
     });
   }
 
+  test('a model picked on this computer is not carried to a machine, and one picked on a machine stays on that machine', async () => {
+    const machine = '/nodes/a1b2c3d4e5f6/home/me/app';
+    const machineWorktree = '/nodes/a1b2c3d4e5f6/home/me/app-wt';
+    getProvidersForConfigImpl = async (directory) => (directory?.startsWith('/nodes/')
+      ? { providers: [providerInfo('remote')], models: [model('remote', 'R', ['low'])], default: { providerID: 'remote', id: 'R' } }
+      : { providers: [providerInfo('shared')], models: [model('shared', 'A', ['low']), model('shared', 'B', ['low'])], default: { providerID: 'shared', id: 'A' } });
+
+    await useConfigStore.getState().activateDirectory(DIRECTORY);
+    useConfigStore.getState().setModel('B');
+    expect(useConfigStore.getState().selectionSource).toBe('manual');
+
+    await useConfigStore.getState().activateDirectory(machine, { preserveManualModel: true });
+    expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'remote', currentModelId: 'R' });
+
+    useConfigStore.getState().setModel('R');
+    await useConfigStore.getState().activateDirectory(machineWorktree, { preserveManualModel: true });
+    expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'remote', currentModelId: 'R', selectionSource: 'manual' });
+  });
+
   for (const picked of [true, false]) {
     test(`[issue-7951] a moved session takes its ${picked ? 'picked' : 'default'} model and agent into a folder that resolves others`, async () => {
       liveAgents = [testAgent('build'), testAgent('plan')];
@@ -634,13 +653,11 @@ describe('useConfigStore provider persistence', () => {
     ]);
   });
 
-  test('Settings without a project reads the active catalog', () => {
-    // No project added: Settings has no directory, and the only catalog
-    // loaded is the one for the directory the app is on.
+  test('explicit Global excludes the active checkout catalog while ambient consumers keep it', () => {
     useConfigStore.setState({ providers: [provider('opencode-go')], directoryScoped: {}, activeDirectoryKey: '/home/user' });
     const state = useConfigStore.getState();
     const providers = state.providers;
-    expect(selectProvidersForDirectory(state, null)).toBe(providers);
+    expect(selectProvidersForDirectory(state, null)).toEqual([]);
     expect(selectProvidersForDirectory(state, undefined)).toBe(providers);
     expect(selectProvidersForDirectory(state, OTHER_DIRECTORY)).toEqual([]);
   });

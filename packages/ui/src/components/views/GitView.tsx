@@ -59,7 +59,7 @@ import type { CommitConflictResult } from './git/useCommitActions';
 import type { DiffData } from './diffView/types';
 import type { WalkthroughTarget } from '@/lib/walkthrough/types';
 import { isVSCodeRuntime } from '@/lib/desktop';
-import { useDraftSpaceTarget } from '@/lib/spaces/useDraftSpaceTarget';
+import { useDraftRemoteTarget } from '@/lib/locations/useDraftRemoteTarget';
 import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
 import { SpacePreparing } from '@/components/session/spaces/SpacePreparing';
 import { useDetectedWorktreeMetadata } from '@/hooks/useDetectedWorktreeRoot';
@@ -69,7 +69,7 @@ import { IntegrateCommitsDialog } from './git/IntegrateCommitsDialog';
 import { useIntegrateConflicts } from './git/useIntegrateConflicts';
 
 import { GitHeader } from './git/GitHeader';
-import { gitRequestErrorMessage } from './git/gitRequestErrorMessage';
+import { formatGitMutationBlockingReason, gitRequestErrorMessage } from './git/gitRequestErrorMessage';
 import { StashesDialog } from './git/StashesDialog';
 import { CommitSection } from './git/CommitSection';
 import { GitEmptyState } from './git/GitEmptyState';
@@ -117,6 +117,7 @@ import { applyIdentityToRepository, identityApplicability, type IdentityApplicab
 import { instanceSshHostsFrom, repositoryRemoteTraits, identityDisplayName, withRepositorySshHostNames } from '@/lib/source-control/identity';
 import { activeAuthor, offeredAuthors } from './git/gitAuthors';
 import { dirtySwitchPushTarget } from './git/dirtySwitchPushTarget';
+import { createRetryStash, type RetryStash } from './git/retryStash';
 
 type SyncAction = 'fetch' | 'pull' | 'sync' | 'publish' | null;
 type BranchOperation = 'merge' | 'rebase' | null;
@@ -219,7 +220,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
   const { t } = useI18n();
   const { git, sourceControl, runtime } = useRuntimeAPIs();
   const panelDirectory = useEffectiveDirectory();
-  const draftSpace = useDraftSpaceTarget();
+  const draftSpace = useDraftRemoteTarget();
   const currentDirectory = panelContentDirectory(draftSpace, panelDirectory) ?? undefined;
   const contributorDestination = useContributorDestinationChooser();
   const [worktreeBootstrapSnapshot, setWorktreeBootstrapSnapshot] = React.useState<{
@@ -625,16 +626,12 @@ const GitViewBody: React.FC<GitViewProps> = ({
   }, [panelDirectory, isMobile, navigateToDiff, openContextDiff]);
   const {
     changeGroups, listing: repositoryListing, contentRevisionOf, diffStatsOf: workingDiffStatsOf, selectEntry: selectWorkingEntry,
-    revealEntry: revealWorkingEntry, describeResult, picksByHand,
+    revealEntry: revealWorkingEntry, activateRepository: selectHeaderRepository, describeResult, picksByHand, pickerRepositories, allRepositoryDirectories, showAllRepositories, setShowAllRepositories,
     revertAll: handleRevertAll, revertDirectory: handleRevertDirectory, revertPaths, hasPendingIndexMutation: hasPendingIndexMutationIn,
     activeName: activeRepositoryName, headerName: headerRepositoryName,
   } = useGitPanelRepositories({
-    owner: repositoriesOwner,
-    root: currentDirectory ?? null,
-    visible: isActive,
-    onViewDiff: handleViewChangeDiff,
-    setSelectedEntry: setSelectedWorkingEntry,
-    onChoice: dropFocusRequest,
+    owner: repositoriesOwner, root: currentDirectory ?? null, visible: isActive,
+    onViewDiff: handleViewChangeDiff, setSelectedEntry: setSelectedWorkingEntry, onChoice: dropFocusRequest,
   });
   const [integrateRefreshKey, setIntegrateRefreshKey] = React.useState(0);
   const hasPendingIndexMutation = hasPendingIndexMutationIn(gitDirectory);
@@ -795,11 +792,11 @@ const GitViewBody: React.FC<GitViewProps> = ({
     await fetchLog(gitDirectory, git, logMaxCountLocal);
   }, [gitDirectory, git, fetchLog, logMaxCountLocal]);
 
-  const refreshAfterGitAction = React.useCallback(async (onBackgroundSettled?: () => void) => {
+  const refreshAfterGitAction = React.useCallback(async (onBackgroundSettled?: () => void, options?: { force?: boolean }) => {
     if (!gitDirectory) return;
     const background = Promise.allSettled([fetchBranches(gitDirectory, git), refreshLog()]);
     if (onBackgroundSettled) void background.then(onBackgroundSettled);
-    await fetchStatus(gitDirectory, git).catch(() => undefined);
+    await fetchStatus(gitDirectory, git, options?.force ? { force: true } : undefined).catch(() => undefined);
   }, [gitDirectory, git, fetchBranches, fetchStatus, refreshLog]);
 
   const refreshIdentity = React.useCallback(async () => {
@@ -1024,22 +1021,12 @@ const GitViewBody: React.FC<GitViewProps> = ({
     onGenerated: scrollActionPanelToBottom,
   });
 
-  const formatBlockingReason = (reason: ReturnType<typeof getMutationBlockingReasons>[number]): string => {
-    if (reason.reason === 'attention') {
-      return `${reason.attentionReason} in progress`;
-    }
-    if (reason.reason === 'missing') {
-      return 'worktree is missing';
-    }
-    return 'worktree is invalid';
-  };
-
   const handleCreateBranch = async (branchName: string) => {
     if (!gitDirectory || !status) return;
 
     const blockingReasons = getMutationBlockingReasons(worktreeAttachment);
     if (blockingReasons.length > 0) {
-      toast.error(t('gitView.toast.cannotCreateBranch', { reason: formatBlockingReason(blockingReasons[0]) }));
+      toast.error(t('gitView.toast.cannotCreateBranch', { reason: formatGitMutationBlockingReason(blockingReasons[0]) }));
       return;
     }
 
@@ -1067,7 +1054,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
 
     const blockingReasons = getMutationBlockingReasons(worktreeAttachment);
     if (blockingReasons.length > 0) {
-      toast.error(t('gitView.toast.cannotRenameBranch', { reason: formatBlockingReason(blockingReasons[0]) }));
+      toast.error(t('gitView.toast.cannotRenameBranch', { reason: formatGitMutationBlockingReason(blockingReasons[0]) }));
       return;
     }
 
@@ -1088,7 +1075,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
 
     const blockingReasons = getMutationBlockingReasons(worktreeAttachment);
     if (blockingReasons.length > 0) {
-      toast.error(t('gitView.toast.cannotCheckout', { reason: formatBlockingReason(blockingReasons[0]) }));
+      toast.error(t('gitView.toast.cannotCheckout', { reason: formatGitMutationBlockingReason(blockingReasons[0]) }));
       return;
     }
 
@@ -1579,30 +1566,24 @@ const GitViewBody: React.FC<GitViewProps> = ({
       const currentBranch = held?.current;
       const branchLabel = stashRetry.label || branch;
       const hadStagedChanges = (held?.files ?? []).some(isStagedStatusFile);
-
+      const retry = createRetryStash(git, directory, operation, branchLabel);
+      let stash: RetryStash;
       try {
-        await git.stash(directory, {
-          message: `Auto-stash before ${operation} with ${branchLabel}`,
-          includeUntracked: true,
-        });
-        if (hadStagedChanges) {
-          bumpIndexRevision(directory);
-        }
+        stash = await retry.push(restoreAfter);
+        if (hadStagedChanges) bumpIndexRevision(directory);
       } catch (stashErr) {
-        const msg = stashErr instanceof Error ? stashErr.message : 'Failed to stash changes';
-        toast.error(msg);
+        toast.error(stashErr instanceof Error ? stashErr.message : 'Failed to stash changes');
+        if (await retry.mayHaveStashed()) toast.info(t('gitView.toast.restoreStashManually'));
         return;
       }
 
       let operationSucceeded = false;
-      let hasConflict = false;
 
       try {
         if (operation === 'merge') {
           if (!git.merge) throw new Error('Git merge is unavailable on this runtime');
           const result = await git.merge(directory, { branch });
           if (result.conflict) {
-            hasConflict = true;
             setConflict({ directory, files: result.conflictFiles ?? [], operation: 'merge' });
             setConflictDialogOpen(true);
           } else {
@@ -1613,7 +1594,6 @@ const GitViewBody: React.FC<GitViewProps> = ({
           if (!git.rebase) throw new Error('Git rebase is unavailable on this runtime');
           const result = await git.rebase(directory, { onto: branch });
           if (result.conflict) {
-            hasConflict = true;
             setConflict({ directory, files: result.conflictFiles ?? [], operation: 'rebase' });
             setConflictDialogOpen(true);
           } else {
@@ -1622,31 +1602,33 @@ const GitViewBody: React.FC<GitViewProps> = ({
           }
         }
 
-        if (restoreAfter && operationSucceeded) {
+        if (restoreAfter && operationSucceeded && stash.pending && stash.hash) {
           try {
-            await git.stashPop(directory);
+            await git.popGitStash(directory, { ref: stash.hash });
             bumpIndexRevision(directory);
+            stash.pending = false;
             toast.success(t('gitView.toast.stashedRestored'));
           } catch (popErr) {
             const popMessage = popErr instanceof Error ? popErr.message : t('gitView.toast.restoreStashFailed');
             toast.error(popMessage);
           }
-        } else if (restoreAfter && hasConflict) {
-          toast.info(t('gitView.toast.restoreStashManually'));
         }
 
         await Promise.all([fetchStatus(directory, git), fetchBranches(directory, git)]);
         await fetchLog(directory, git, logMaxCountLocal);
       } catch (err) {
-        if (restoreAfter) {
+        if (restoreAfter && stash.pending && stash.hash) {
           try {
-            await git.stashPop(directory);
+            await git.popGitStash(directory, { ref: stash.hash });
             bumpIndexRevision(directory);
+            stash.pending = false;
           } catch {
             // Ignore stash pop errors in this case
           }
         }
         throw err;
+      } finally {
+        if (restoreAfter && stash.pending) toast.info(t('gitView.toast.restoreStashManually'));
       }
     },
     [bumpIndexRevision, git, stashRetry, fetchStatus, fetchBranches, fetchLog, logMaxCountLocal, t]
@@ -1714,6 +1696,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
     workingCount: totalWorkingFileCount, stagedCount, turnCount: lastTurnCount, showBranchOption: Boolean(branches?.all?.length),
     changeRequestTerm: prChangeRequestTerm, onScopeChange: handleScopeChange,
     unreviewedOnly: changeGroups.length > 0 ? unreviewedOnly : undefined, onChangeUnreviewedOnly: setUnreviewedOnly,
+    showAllRepositories, onChangeShowAllRepositories: setShowAllRepositories,
     diffWrapLines, onToggleWrapLines: () => setDiffWrapLines(!diffWrapLines),
     diffHideWhitespace, onToggleHideWhitespace: () => setDiffHideWhitespace(!diffHideWhitespace),
     layoutForAllFiles: effectiveDiffLayout, onLayoutChange: handleHeaderLayoutChange,
@@ -1732,6 +1715,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
     openUpdateBranch: () => setIsUpdateBranchDialogOpen(true), openReintegrateCommits: () => setIsIntegrateCommitsDialogOpen(true),
     startReview: () => setReviewDialogOpen(true), openWalkthrough: openWorkingWalkthrough,
     openPullRequest: () => { if (gitDirectory) openContextPanelTab(panelDirectory ?? gitDirectory, { mode: 'pr' }); },
+    selectRepository: selectHeaderRepository,
   });
 
   if (draftSpace?.kind === 'preparing') {
@@ -1888,10 +1872,10 @@ const GitViewBody: React.FC<GitViewProps> = ({
             prChecks={prChipStatus?.ci?.summary ?? prChipStatus?.checks ?? null}
             pullRequestStack={prChipStatus?.stack ?? null}
             onOpenPullRequest={gitDirectory ? headerActions.onOpenPullRequest : undefined}
-            repositoryName={headerRepositoryName}
+            repositoryName={headerRepositoryName} repositoryOptions={pickerRepositories} repositoryRoot={currentDirectory} onSelectRepository={headerActions.onSelectRepository}
           />
 
-          <GitOperationStatus className="mx-4 mt-3" entry={operationRecovery.entry} onRefresh={() => void operationRecovery.refresh()} onCancel={() => void operationRecovery.cancel()} />
+          <GitOperationStatus className="mx-4 mt-3" entry={operationRecovery.entry} onRefresh={() => void operationRecovery.refresh(() => refreshAfterGitAction(undefined, { force: true }))} onCancel={() => void operationRecovery.cancel()} />
 
           {currentDirectory && (
             (status?.mergeInProgress?.head) ||
@@ -1908,7 +1892,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
             />
           )}
 
-          {(repositoryListing || hasWorkingChanges) && gitDirectory ? (
+          {(repositoryListing || hasWorkingChanges || Boolean(focusRequest)) && gitDirectory ? (
             <UnifiedWorkingChangesBody
               unreviewedOnly={unreviewedOnly}
               onChangeUnreviewedOnly={setUnreviewedOnly}
@@ -1917,7 +1901,7 @@ const GitViewBody: React.FC<GitViewProps> = ({
               visible={isActive}
               isWide={isWide}
               groups={changeGroups}
-              repositories={repositoryListing}
+              repositories={repositoryListing} knownRepositories={allRepositoryDirectories}
               activeRepository={gitDirectory}
               diffStatsOf={workingDiffStatsOf}
               hasPendingIndexMutation={hasPendingIndexMutation}
@@ -1954,8 +1938,9 @@ const GitViewBody: React.FC<GitViewProps> = ({
           isWide={isWide}
           rootDirectory={currentDirectory}
           effectiveDirectory={gitDirectory ?? currentDirectory}
-          repositoryOptions={repositoryOptions ?? undefined}
+          repositoryOptions={pickerRepositories ?? repositoryOptions ?? undefined}
           repositoryName={headerRepositoryName}
+          onSelectRepository={pickerRepositories ? selectHeaderRepository : undefined}
           activeDiffScope={activeScope}
           onScopeChange={handleScopeChange}
           totalWorkingFileCount={totalWorkingFileCount}

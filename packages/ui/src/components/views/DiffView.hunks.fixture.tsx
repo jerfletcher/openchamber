@@ -177,7 +177,9 @@ export async function exerciseDiffHunkActions(snapshotCase?: 'cold' | 'cached' |
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       if (workerFailures.length > 0) throw workerFailures[0];
-      if (container.querySelectorAll('[data-hunk-actions]').length === count) {
+      const actions = container.querySelectorAll('[data-hunk-actions]');
+      const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-hunk-actions] button')];
+      if (actions.length === count && buttons.length === count * 2 && buttons.every((button) => !button.disabled)) {
         for (const [index, line] of remaining.entries()) {
           const target = container.querySelector<HTMLElement>(`[data-hunk-action-target="${index}"]`);
           const wrapper = target?.parentElement;

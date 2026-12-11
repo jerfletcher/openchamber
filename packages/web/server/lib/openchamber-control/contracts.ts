@@ -1,5 +1,6 @@
-import type { ControlOptions, SessionActionResult } from './service.js';
+import type { ControlOptions } from './service.js';
 import type { TextMessage } from './session-text-messages.js';
+import type { FolderRef } from './session-folders.js';
 import type { JsonValue } from '../shared/json-values.js';
 
 export type { SessionMetadata as StoredSessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
@@ -7,9 +8,39 @@ export type { SessionMetadata as StoredSessionMetadata } from '../openchamber-se
 export interface PendingPermission {
   directory?: JsonValue | undefined;
   id?: JsonValue | undefined;
+  action?: JsonValue | undefined;
+  resources?: JsonValue | undefined;
 }
 
-export type PublicSessionStatus = { type: 'idle' | 'waiting' | 'busy' };
+export interface PendingRequests {
+  forms: { id?: JsonValue | undefined; title?: JsonValue | undefined; fields?: JsonValue | undefined }[];
+  pages: { id?: JsonValue | undefined; title?: JsonValue | undefined }[];
+  permissions: PendingPermission[];
+}
+
+export type WaitingRequest =
+  | { kind: 'page'; title: string }
+  | { kind: 'form'; title: string; questions: string[] }
+  | { kind: 'permission'; action: string; resources: string[] };
+
+export type PublicSessionStatus = { type: 'idle' | 'busy' } | { type: 'waiting'; waitingOn: WaitingRequest[] };
+
+export interface SessionActionResult {
+  sessionId: string;
+  directory: string;
+  projectId?: string;
+  title?: string;
+  worktree?: object;
+  folder?: FolderRef;
+  folderError?: string;
+  promptDispatched: boolean;
+  baselineAssistantMessageId?: string;
+  baselineIdleRecordId?: string | null;
+  lastAssistantMessage?: TextMessage | null;
+  waitingOn?: WaitingRequest[];
+  waitingOnUnknown?: true;
+  note?: string;
+}
 
 export interface SessionStatusResult extends Pick<SessionActionResult, 'sessionId' | 'directory'> {
   sessionStatus: PublicSessionStatus;
@@ -73,6 +104,7 @@ export interface ControlInput {
   state?: unknown;
   summary?: unknown;
   waitingFor?: unknown;
+  waitingOn?: unknown;
   minutes?: unknown;
   question?: unknown;
   leads?: unknown;
@@ -123,6 +155,7 @@ export interface ControlInput {
   awaitAnswer?: unknown;
   answerLater?: unknown;
   share?: unknown;
+  recipients?: unknown;
   reason?: unknown;
   placeholder?: unknown;
   program?: unknown;
@@ -157,6 +190,9 @@ export interface ControlInput {
   page?: unknown;
   setting?: unknown;
   itemId?: unknown;
+  target?: unknown;
+  remoteOwner?: unknown;
+  requireSlot?: unknown;
 }
 
 export interface ActionContext {

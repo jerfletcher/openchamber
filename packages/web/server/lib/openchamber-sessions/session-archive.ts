@@ -13,6 +13,7 @@ export interface AcpArchiveBridge {
   getSession: (sessionID: string) => { archived?: boolean; time?: { archived?: number | null; updated?: number } } | null;
   updateSession: (sessionID: string, updates: { archived?: boolean }) => unknown;
 }
+import { createArchivedSessionShellStop } from './archived-session-shells.js';
 
 const CONCURRENCY = 6;
 
@@ -59,9 +60,12 @@ export interface OpenCodeSessionArchive {
   setArchived: (sessionID: string, archived: boolean) => Promise<unknown>;
   readArchivedAt: (sessionID: string, options?: ArchiveReadOptions) => Promise<number | null | undefined>;
   remove: (sessionID: string, directory: string | undefined) => Promise<'removed' | 'missing'>;
+  stopShells: (sessionID: string) => void;
 }
 
-export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientFor: (directory?: string) => SessionClient; acpBridge?: AcpArchiveBridge }): OpenCodeSessionArchive => ({
+export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientFor: (directory?: string) => SessionClient; acpBridge?: AcpArchiveBridge }): OpenCodeSessionArchive => {
+  const archivedShells = createArchivedSessionShellStop(clientFor);
+  return {
   setArchived: async (sessionID, archived) => {
     const bridge = acpBridge ?? getAcpSessionBridge();
     if (bridge?.isAcpSession?.(sessionID)) {
@@ -75,6 +79,7 @@ export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientF
     }
     return clientFor().session.update({ sessionID, archived });
   },
+  stopShells: (sessionID) => { void archivedShells.stop(sessionID); },
   remove: async (sessionID, directory) => {
     try {
       await clientFor(directory).session.remove({ sessionID });
@@ -99,7 +104,8 @@ export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientF
       throw error;
     }
   },
-});
+};
+};
 
 interface SessionArchiveOptions {
   store: ReturnType<typeof createArchiveStore>;
@@ -131,15 +137,16 @@ export const createSessionArchive = ({ store, openCode, announce = () => {} }: S
     }
   };
 
-  const apply = (id: string, archivedAt: number | null) => runForSession(id, async () => {
+  const apply = async (id: string, archivedAt: number | null) => {
     const pushed = await pushToOpenCode(id, archivedAt !== null);
     if (pushed !== 'opencode' && pushed !== 'acp') return false;
+    if (pushed === 'opencode' && archivedAt !== null) openCode.stopShells(id);
     const hadEntry = (await store.entry(id)) !== undefined;
     const { failedIds } = await store.forget([id]);
     if (failedIds.length > 0) return false;
     if (hadEntry || pushed === 'acp') announce(id, archivedAt);
     return true;
-  });
+  };
 
   const applyBatch = async (ids: string[], archivedAt: number | null) => {
     const limit = createLimiter(CONCURRENCY);
@@ -207,6 +214,7 @@ export const createSessionArchive = ({ store, openCode, announce = () => {} }: S
     },
     archivedAt,
     deleteIfArchivedBefore,
+    runForSession,
     isArchived: async (sessionID: string) => isArchiveTimestamp(await archivedAt(sessionID)),
     archiveState,
     migrateLegacy,

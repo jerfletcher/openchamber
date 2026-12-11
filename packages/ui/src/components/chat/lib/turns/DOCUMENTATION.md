@@ -11,9 +11,11 @@ height estimates.
 ## Invariants
 
 - Ordered messages establish turn ownership because assistant records have no
-  parent ID. Replies before an opening message stay ungrouped. Windowed
-  projection follows the full projection's opening rules so turn IDs agree;
-  a skipped notice that opens an earlier turn requires the full pass.
+  parent ID. Replies before an opening message stay ungrouped, while a skipped
+  wake notice after a finished reply still opens its turn even before the first
+  user prompt in a partial window. Windowed projection follows the full
+  projection's opening rules so turn IDs agree; a skipped notice that opens an
+  earlier turn requires the full pass.
 - Re-projecting a single turn preserves its first non-assistant record as its
   opener, even when that record is a notice whose preceding answer lies outside
   the input. Full ordered records retain hidden user prompts merged into the
@@ -60,6 +62,15 @@ height estimates.
   live parts, the error and the footer belong to it. A notice or report row
   after the last group does not end it (`liveSegmentOf`): the group keeps its
   live rows until the next group or the answer replaces them.
+- The running group has three views (`groupView`): the preview of its latest 7
+  rows (the default, header open), every row, and closed. When the preview
+  leaves rows out, a muted control at the end of the group's header line
+  (`more` on the `turn-group` row) says "Show N earlier" and opens every row;
+  with every row shown it says "Show less" and returns to the preview. That choice is the group's
+  `groupAllKey` entry; the group's own key is the header: `false` closes it,
+  also while it runs, and opening it again keeps the `groupAllKey` choice. Once
+  the turn stops running the group reads its own key alone, as every finished
+  group does (no entry: closed, `true`: every row).
 - A turn still running, or the last turn left without an answer, shows its
   latest six items (a group line with its rows, or a standalone row); a turn
   with an answer or a later turn shows none. What is hidden sits
@@ -229,6 +240,21 @@ nothing) and the next entry opens with a notice.
 The gap stays after an answer's text and before the user's own prompt, where it
 separates something.
 
+### Why a turn a prompt cut into keeps its work in view
+
+A prompt sent while the agent works is admitted between two steps and opens a
+turn, so the turn before it stops being the last one. Its live group then
+closed and its work folded at once: several rows left above the new prompt, the
+chat moved by their height, and a moment later the new turn's first rows pushed
+it back. `buildHistoryEntries` marks that turn `carriesOn` while the session
+works, its last step ended in tool calls, and the turn after it has no finished
+answer; `timelineRows` then treats it like the last turn for the live group and
+the six-item window. It folds when the next turn's answer is complete, a moment
+after that turn's own work folds at the answer's first block: the timeline
+entries read the turn record, which does not carry the text being streamed.
+Folding it at delivery was the old
+behavior; never folding it would leave an answerless turn open for good.
+
 ### Why a record waiting in the inbox is not the last turn
 
 A report from a child session or a steer prompt that arrives while a step runs
@@ -277,6 +303,19 @@ turns false in the same row build that finds the final answer, on a fold row
 that keeps its key, so comparing it between two builds names that moment
 without reading message state. A stopped turn turns `live` false too, but it
 keeps its window, no row leaves, and nothing plays.
+
+### Why a running group keeps its preview behind a header control and not behind header clicks
+
+The header once cycled the running group through its views: a click opened
+every row, the next closed it, the next opened every row again, so the preview
+never came back, and a close was ignored while the turn ran because the live
+rows drew whatever the header said. A proposal to drop the preview and start
+running groups closed was declined: the preview is how the reader follows the
+work without a click. The header now only closes and reopens, and the peek at
+earlier rows and the way back sit in one control at the end of the header, so
+the reader clicks the same spot to go and to return. It sat in its own row at
+the top of the group first, but that row was a live row: each new call slid
+the group's rows up and the row slid with them and appeared again.
 
 ### Why a summary has five fixed words and not a count per tool
 

@@ -4,21 +4,24 @@ import {
     DropdownMenuContent,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ThinkingLevelMenu } from '@/components/model-picker/ThinkingLevelMenu';
 import { MobileOverlayPanel } from '@/components/ui/MobileOverlayPanel';
 import { ProviderLogo } from '@/components/ui/ProviderLogo';
 import { Icon } from '@/components/icon/Icon';
 import { Spinner } from '@/components/ui/spinner';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useModelLists } from '@/hooks/useModelLists';
+import { useProviderModelVisibility } from '@/hooks/useProviderModelVisibility';
 import { useOpenCodeReadiness } from '@/hooks/useOpenCodeReadiness';
 import { useDeviceInfo } from '@/lib/device';
 import { isRightToLeft, useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { dropdownTriggerVariants } from '@/components/ui/dropdown-trigger';
+import { dropdownTriggerVariants, INLINE_DROPDOWN_TRIGGER_CLASS } from '@/components/ui/dropdown-trigger';
 import { selectProvidersForDirectory, useConfigStore } from '@/stores/useConfigStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { ModelPickerList, type ModelPickerEntry, type ModelPickerProvider } from '@/components/model-picker/ModelPickerList';
-import { useSpaceCatalogDirectory } from '@/lib/spaces/useSpaceCatalogDirectory';
+import { useRemoteCatalogDirectory } from '@/lib/locations/useRemoteCatalogDirectory';
+import { nodeIdOfLocation } from '@/lib/locations/location';
 import { useSpaceModelPicker } from '@/lib/spaces/useSpaceModelPicker';
 import { AUTO_MODEL_ID, AUTO_PROVIDER_ID, isAutoModel } from '@/lib/routing/autoModel';
 import { selectAutoReady, useRoutingStore } from '@/stores/useRoutingStore';
@@ -37,7 +40,7 @@ interface ModelSelectorProps {
     placeholder?: string;
     tooltipsEnabled?: boolean;
     dropdownPortalToBody?: boolean;
-    directory?: string;
+    directory?: string | null;
     spaceDirectory?: string | null;
     compact?: boolean;
     offerAuto?: boolean;
@@ -65,6 +68,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     disabled = false,
 }) => {
     const { t } = useI18n();
+    const remote = Boolean(nodeIdOfLocation(directory));
     const spaceTarget = React.useMemo(() => {
         const chosenFor = spaceDirectory ?? directory ?? null;
         return chosenFor ? { requestId: null, directory: chosenFor } : null;
@@ -76,7 +80,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     const isAutoSelected = isAutoModel(providerId, modelId);
     const { isReady, isUnavailable } = useOpenCodeReadiness('models', directory, true);
     const canOpen = isReady && !disabled;
-    const spaceCatalog = useSpaceCatalogDirectory(spaceDirectory);
+    const spaceCatalog = useRemoteCatalogDirectory(spaceDirectory);
     const providers: ModelPickerProvider[] = useConfigStore((state) => directory === undefined
         ? selectProvidersForDirectory(state, spaceCatalog) : selectProvidersForDirectory(state, directory));
     const loadProviders = useConfigStore((state) => state.loadProviders);
@@ -84,13 +88,13 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         if (directory !== undefined) void loadProviders({ directory });
     }, [directory, loadProviders]);
     const isMobile = useUIStore((state) => state.isMobile);
-    const hiddenModels = useUIStore((state) => state.hiddenModels);
+    const { hiddenModels } = useProviderModelVisibility(directory ?? spaceDirectory ?? null);
     const toggleFavoriteModel = useUIStore((state) => state.toggleFavoriteModel);
     const isFavoriteModel = useUIStore((state) => state.isFavoriteModel);
     const addRecentModel = useUIStore((state) => state.addRecentModel);
     const providerOrder = useUIStore((state) => state.providerOrder);
     const setProviderOrder = useUIStore((state) => state.setProviderOrder);
-    const { favoriteModelsList, recentModelsList } = useModelLists(directory ?? spaceCatalog);
+    const { favoriteModelsList, recentModelsList } = useModelLists(directory === undefined ? spaceCatalog : directory);
     const { isMobile: deviceIsMobile } = useDeviceInfo();
     const isActuallyMobile = isMobile || deviceIsMobile;
 
@@ -201,9 +205,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         if (onVariantChange && hasPending) {
             onVariantChange(nextVariant);
         }
-        if (!isAutoModel(entry.providerID, entry.modelID)) addRecentModel(entry.providerID, entry.modelID);
+        if (!remote && !isAutoModel(entry.providerID, entry.modelID)) addRecentModel(entry.providerID, entry.modelID);
         closePicker();
-    }, [addRecentModel, closePicker, onChange, onVariantChange, pendingVariants]);
+    }, [remote, addRecentModel, closePicker, onChange, onVariantChange, pendingVariants]);
 
     const handleSelectNone = React.useCallback(() => {
         onChange('', '');
@@ -245,9 +249,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     const picker = (
         <ModelPickerList
             providers={providers}
-            providerOrder={providerOrder}
-            favoriteModels={favoriteModelsList}
-            recentModels={recentModelsList}
+            providerOrder={remote ? [] : providerOrder}
+            favoriteModels={remote ? [] : favoriteModelsList}
+            recentModels={remote ? [] : recentModelsList}
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
             onSelect={handleSelect}
@@ -264,8 +268,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             onSelectNone={handleSelectNone}
             onEscape={closePicker}
             tooltipsEnabled={tooltipsEnabled && (isActuallyMobile ? isMobilePanelOpen : isDropdownOpen)}
-            isFavorite={(entry) => isFavoriteModel(entry.providerID, entry.modelID)}
-            onToggleFavorite={(entry) => toggleFavoriteModel(entry.providerID, entry.modelID)}
+            isFavorite={(entry) => !remote && isFavoriteModel(entry.providerID, entry.modelID)}
+            onToggleFavorite={remote ? undefined : (entry) => toggleFavoriteModel(entry.providerID, entry.modelID)}
             onVariantKey={onVariantChange ? handleVariantKey : undefined}
             renderRowEnd={onVariantChange ? renderThinkingSlot : undefined}
             renderVersion={renderVersion}
@@ -277,7 +281,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             } : {
                 sectionRail: true,
                 stickyHeaders: false,
-                onReorderProvider: setProviderOrder,
+                onReorderProvider: remote ? undefined : setProviderOrder,
             })}
         />
     );
@@ -324,6 +328,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         );
     }
 
+    const showVariantMenu = !compact && displayReady && Boolean(onVariantChange) && currentVariants.length > 0 && !isAutoSelected;
+    const chevron = <Icon name="arrow-down-s" className="size-4 flex-shrink-0 text-muted-foreground" />;
+
     const trigger = (
         <DropdownMenuTrigger asChild>
             <button
@@ -331,7 +338,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 disabled={!canOpen}
                 className={cn(
                     className,
-                    'inline-grid h-8 w-max max-w-full min-w-0 grid-flow-col auto-cols-max items-center gap-1.5 rounded-md border-0 bg-transparent dark:bg-transparent px-1.5 -ms-1.5 shadow-none select-none transition-colors',
+                    INLINE_DROPDOWN_TRIGGER_CLASS,
+                    'gap-1.5 ps-1.5',
+                    showVariantMenu ? 'pe-0.5' : '-ms-1.5 pe-1.5',
                     canOpen ? 'cursor-pointer hover:bg-interactive-hover/50' : 'opacity-60 cursor-not-allowed',
                 )}
                 title={compact && displayReady && !triggerTooltip ? triggerLabel : undefined}
@@ -357,21 +366,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                 {triggerLabel}
                             </span>
                         )}
-                        {!compact && onVariantChange && currentVariants.length > 0 && !isAutoSelected && (
-                            <span className="flex flex-shrink-0 items-center gap-1">
-                                <span aria-hidden="true" className="typography-meta text-muted-foreground/60">/</span>
-                                <span className={cn('typography-meta font-medium whitespace-nowrap lowercase', getEffortToneClass(normalizedVariant))}>
-                                    {normalizedVariant ? formatEffortLabel(normalizedVariant) : t('chat.modelControls.default')}
-                                </span>
-                            </span>
-                        )}
                     </>
                 )}
+                {!compact && !showVariantMenu && chevron}
             </button>
         </DropdownMenuTrigger>
     );
 
-    return (
+    const modelMenu = (
         <DropdownMenu open={canOpen && isDropdownOpen} onOpenChange={(open) => {
             if (!open) closePicker();
             else if (canOpen) setIsDropdownOpen(true);
@@ -381,5 +383,38 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 {picker}
             </DropdownMenuContent>
         </DropdownMenu>
+    );
+
+    if (!showVariantMenu || !onVariantChange) return modelMenu;
+
+    const variantLabel = normalizedVariant ? formatEffortLabel(normalizedVariant) : t('chat.modelControls.default');
+    return (
+        <span className="-ms-1.5 inline-grid w-max max-w-full min-w-0 grid-flow-col auto-cols-max items-center">
+            {modelMenu}
+            <ThinkingLevelMenu
+                variants={currentVariants}
+                value={normalizedVariant}
+                onSelect={onVariantChange}
+                contentProps={{ portalToBody: dropdownPortalToBody }}
+                trigger={(
+                    <button
+                        type="button"
+                        disabled={!canOpen}
+                        aria-label={`${t('chat.modelControls.thinking')}: ${variantLabel}`}
+                        className={cn(
+                            INLINE_DROPDOWN_TRIGGER_CLASS,
+                            'flex-shrink-0 gap-1 ps-1 pe-1.5',
+                            canOpen ? 'cursor-pointer hover:bg-interactive-hover/50' : 'opacity-60 cursor-not-allowed',
+                        )}
+                    >
+                        <span aria-hidden="true" className="typography-meta text-muted-foreground/60">/</span>
+                        <span className={cn('typography-meta font-medium whitespace-nowrap lowercase', getEffortToneClass(normalizedVariant))}>
+                            {variantLabel}
+                        </span>
+                        {chevron}
+                    </button>
+                )}
+            />
+        </span>
     );
 };

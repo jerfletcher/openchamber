@@ -111,10 +111,10 @@ const expectText = (actual, step, what) => {
 
 // Files a step hands to the page (a drop from the desktop, a file picker),
 // written next to the scenario's artifacts, outside the project.
-const scratchFiles = (files, ctx) => files.map(({ name, content }) => {
+const scratchFiles = (files, ctx) => files.map(({ name, content, base64 }) => {
   const file = join(ctx.dir, "scratch", name)
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, Array.isArray(content) ? content.join("\n") : content)
+  writeFileSync(file, base64 === undefined ? (Array.isArray(content) ? content.join("\n") : content) : Buffer.from(base64, "base64"))
   return file
 })
 
@@ -371,7 +371,13 @@ const ACTIONS = {
     await ctx.page.endHtmlDrag(point)
   },
   async chooseFiles(step, ctx) {
-    await ctx.page.armFileChooser(scratchFiles(step.files, ctx))
+    await ctx.page.armFileChooser(scratchFiles(step.files, ctx), step.capture)
+  },
+  async fileChooserDone(step, ctx) {
+    const deadline = Date.now() + timeoutOf(step)
+    while (!ctx.page.fileChooserSettled && Date.now() < deadline) await wait(150)
+    if (!ctx.page.fileChooserSettled) fail("the file chooser did not finish")
+    if (ctx.page.fileChooserError) fail(ctx.page.fileChooserError)
   },
   async download(step, ctx) {
     const deadline = Date.now() + timeoutOf(step)
@@ -514,8 +520,15 @@ const ACTIONS = {
   },
   async remember(step, ctx) {
     const target = resolveTarget(step, ctx)
-    const value = await ctx.page.evaluate(`(${ctx.page.query(target)}[${target.index}] ?? null)?.getAttribute(${JSON.stringify(step.attr)}) ?? null`)
-    if (value === null) fail(`${describe(step)} has no ${step.attr}`)
+    const property = step.property ?? step.attr
+    const read = step.property
+      ? `getComputedStyle(element).getPropertyValue(${JSON.stringify(property)}).trim()`
+      : `element.getAttribute(${JSON.stringify(property)})`
+    const value = await ctx.page.evaluate(`(() => {
+      const element = ${ctx.page.query(target)}[${target.index}]
+      return element ? ${read} : null
+    })()`)
+    if (value === null || (step.property && !value)) fail(`${describe(step)} has no ${property}`)
     ctx.vars[step.as] = value
   },
   async clipboard(step, ctx) {
@@ -558,6 +571,7 @@ const ACTIONS = {
   async style(step, ctx) {
     if (!step.property || step.equals === undefined) fail("style needs a CSS property and an equals value")
     const target = resolveTarget(step, ctx)
+    const expected = fill(step.equals, step, ctx.vars)
     const deadline = Date.now() + timeoutOf(step)
     let actual = null
     do {
@@ -565,11 +579,11 @@ const ACTIONS = {
         const element = ${ctx.page.query(target)}[${target.index}]
         return element ? getComputedStyle(element).getPropertyValue(${JSON.stringify(step.property)}).trim() : null
       })()`)
-      if (actual === step.equals) return
+      if (actual === expected) return
       if (Date.now() >= deadline) break
       await wait(150)
     } while (Date.now() < deadline)
-    fail(`${describe(step)} ${step.property} is ${JSON.stringify(actual)}, expected ${JSON.stringify(step.equals)}`)
+    fail(`${describe(step)} ${step.property} is ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
   },
   async pause(step) {
     await wait(step.ms)

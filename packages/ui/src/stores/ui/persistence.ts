@@ -1,4 +1,4 @@
-import { createDeferredSafeJSONStorage, getSafeStorage } from '../utils/safeStorage';
+import { createDeferredSafeJSONStorage, getSafeStorage, type DeferredPersistStorage } from '../utils/safeStorage';
 import { contextWindowOwnerId } from '@/lib/contextWindow/role';
 import { createContextWindowUIStorage } from '@/lib/contextWindow/storage';
 import type { ContextWindowRecord } from '@/lib/contextWindow/layoutState';
@@ -17,9 +17,29 @@ import { withoutForeignComparisons, sanitizeContextPanelByDirectory } from './co
 import { getActiveTiledSessionId } from './preferenceActions';
 import type { LegacyZoneSizes, UIStore } from './types';
 
+let adoptingDepth = 0;
+
+export const adoptWithoutSaving = (apply: () => void): void => {
+  adoptingDepth += 1;
+  try {
+    apply();
+  } finally {
+    adoptingDepth -= 1;
+  }
+};
+
+const skippingAdoptions = <S>(storage: DeferredPersistStorage<S> | undefined): DeferredPersistStorage<S> | undefined => (
+  storage && {
+    ...storage,
+    setItem: (name, value) => {
+      if (adoptingDepth > 0 && !storage.hasPendingWrite(name)) return;
+      return storage.setItem(name, value);
+    },
+  }
+);
+
 const uiStorePersistOptions = {
   name: 'ui-store',
-  storage: createDeferredSafeJSONStorage(),
   version: 33,
   migrate: (persistedState, version) => {
     if (!persistedState || typeof persistedState !== 'object') {
@@ -48,12 +68,8 @@ const uiStorePersistOptions = {
     if (version < 33) state.keepEarlierReplies = true;
 
     if (version < 30) {
-      state.chatWidth = state.wideChatLayoutEnabled === true ? 'wider' : 'default';
+      state.chatWidth = state.wideChatLayoutEnabled === true ? 'full' : 'default';
       delete state.wideChatLayoutEnabled;
-    }
-
-    if (version < 32 && state.chatWidth === 'full') {
-      state.chatWidth = 'wider';
     }
 
     if (version < 21 && state.workStatusHiddenSectionsExplicit !== true) {
@@ -324,6 +340,7 @@ const uiStorePersistOptions = {
     sessionRecapEnabled: state.sessionRecapEnabled,
     sessionSuggestionEnabled: state.sessionSuggestionEnabled,
     sessionWorkEnabled: state.sessionWorkEnabled,
+    sessionDoneHintEnabled: state.sessionDoneHintEnabled,
     sessionReviewOfferEnabled: state.sessionReviewOfferEnabled,
     sessionGoalEnabled: state.sessionGoalEnabled,
     sessionGoalChecker: state.sessionGoalChecker,
@@ -347,6 +364,7 @@ const uiStorePersistOptions = {
     fileEditorWrapLines: state.fileEditorWrapLines,
     confirmFileTreeMove: state.confirmFileTreeMove,
     layoutAnimations: state.layoutAnimations,
+    sidebarEdgePeekEnabled: state.sidebarEdgePeekEnabled,
     openLinksInBrowserPanel: state.openLinksInBrowserPanel,
     liveBrowserTabLimit: state.liveBrowserTabLimit,
     agentBrowserSharesLogins: state.agentBrowserSharesLogins,
@@ -394,6 +412,7 @@ const uiStorePersistOptions = {
     diffFileTreeWidth: state.diffFileTreeWidth,
     walkthroughTocWidth: state.walkthroughTocWidth,
     gitChangesViewMode: state.gitChangesViewMode,
+    gitShowAllRepositories: state.gitShowAllRepositories,
     lastGitPanelScope: state.lastGitPanelScope,
     toolJsonViewMode: state.toolJsonViewMode,
     nativeNotificationsEnabled: state.nativeNotificationsEnabled,
@@ -469,6 +488,7 @@ const uiStorePersistOptions = {
     showSplitAssistantMessageActions: state.showSplitAssistantMessageActions,
     allowPromptingSubagentSessions: state.allowPromptingSubagentSessions,
     savePastedImagesAsFiles: state.savePastedImagesAsFiles,
+    snippetPickerEnabled: state.snippetPickerEnabled,
     keepModelOnAgentSwitch: state.keepModelOnAgentSwitch,
     draftStartersVisible: state.draftStartersVisible,
     shortcutOverrides: state.shortcutOverrides,
@@ -484,7 +504,9 @@ const uiStorePersistOptions = {
 export const contextWindowPersistOptions = (): PersistOptions<UIStore, unknown> => {
   const ownerId = contextWindowOwnerId();
   const layoutStorage = ownerId ? createDeferredSafeJSONStorage<ContextWindowRecord>() : undefined;
-  if (!ownerId || !layoutStorage) return uiStorePersistOptions;
+  if (!ownerId || !layoutStorage) {
+    return { ...uiStorePersistOptions, storage: skippingAdoptions(createDeferredSafeJSONStorage()) };
+  }
   return {
     ...uiStorePersistOptions,
     partialize: (state) => ({ ...uiStorePersistOptions.partialize(state), contextPanelByDirectory: state.contextPanelByDirectory }),

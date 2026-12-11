@@ -21,7 +21,7 @@ const lookupFrom = (integrations: readonly IntegrationInfo[]): Lookup => ({
 
 interface ClaudeCodeSignInProps {
   onSignedIn: () => void | Promise<void>;
-  notConnected: React.ReactNode;
+  notConnected?: React.ReactNode;
 }
 
 export const ClaudeCodeSignIn: React.FC<ClaudeCodeSignInProps> = ({ onSignedIn, notConnected }) => {
@@ -48,7 +48,7 @@ export const ClaudeCodeSignIn: React.FC<ClaudeCodeSignInProps> = ({ onSignedIn, 
   }, []);
 
   if (lookup.state === 'loading') return null;
-  if (!lookup.connected) return notConnected;
+  if (notConnected !== undefined && !lookup.connected) return notConnected;
 
   const methods = getSignInMethods(lookup.integration);
   return (

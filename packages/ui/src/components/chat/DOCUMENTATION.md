@@ -99,9 +99,12 @@ OpenCode access.
 - Goal creation requires an available progress-checking model and the web
   server's loop; managing an existing goal remains available without that model.
   VS Code does not offer arming because its extension cannot drive the loop.
-- Goal dialog updates seed only untouched input, including an asynchronously
-  loaded file objective. Completed goals remain read-only because saving over
-  the outcome would create another active goal.
+- Updates to the goal the dialog shows seed only untouched input, including an
+  asynchronously loaded file objective; a replaced or removed goal starts the
+  form over from the goal as it is now. Completed goals remain read-only because
+  saving over the outcome would create another active goal. A Save edits only
+  the goal the form was filled from: when that goal completed or was replaced
+  before the Save landed, the Save fails with the update toast.
 - Goal usage stays absent until accounting supplies a number or a budget makes
   it useful. The goal's audit can continue after the agent becomes idle.
 - Review offers inspect the whole working tree because sessions sharing a
@@ -194,6 +197,8 @@ OpenCode access.
   than the heading's line (Noto Sans SC, Segoe UI) would otherwise lose the
   tails of p, y and g. Older WebKit (iOS 15) keeps the two-way clip through the
   `@supports` guard, so a long name never spills over the text after it.
+  In the compact heading, punctuation glued to the name's last grapheme stays
+  inside the name's span, so the line cannot break between them.
 - File reference ranges parse before single-line suffixes so `:10-20` cannot
   truncate to `:10`. Fenced-output matching requires an extension-bearing path
   and does not recognize backslash-separated Windows paths; inline-code
@@ -226,6 +231,13 @@ OpenCode access.
   presentation stays separate from the composer's own status bar.
 
 ## Decisions
+
+### Why effort keeps its own menu beside the model and not only the picker chip
+
+The model trigger once carried "/ medium" inside it, and effort changed only by
+clicking the chip on a row of the model picker. People missed the direct pick:
+a click on the level now opens a menu of levels, while the chip in the picker
+still cycles. Settings' `ModelSelector` draws the same pair of triggers.
 
 ### Why composer highlighting uses positional emphasis and not every delimiter
 
