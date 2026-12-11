@@ -2,12 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { resolveTiledLayout, shouldCollapseSwarmToSingle } from './tiledLayout';
 
 describe('shouldCollapseSwarmToSingle', () => {
-  test('auto collapses at zero or one active agents', () => {
+  test('auto collapses only at zero active subagents', () => {
     expect(shouldCollapseSwarmToSingle('auto', 0)).toBe(true);
-    expect(shouldCollapseSwarmToSingle('auto', 1)).toBe(true);
   });
 
-  test('auto keeps tiles once activity rises above one agent', () => {
+  test('auto pops tiles for a single active subagent', () => {
+    expect(shouldCollapseSwarmToSingle('auto', 1)).toBe(false);
+    expect(resolveTiledLayout('auto', 1).slotCap).toBe(1);
+  });
+
+  test('auto keeps tiles for parallel subagents', () => {
     expect(shouldCollapseSwarmToSingle('auto', 2)).toBe(false);
     expect(shouldCollapseSwarmToSingle('auto', 5)).toBe(false);
   });

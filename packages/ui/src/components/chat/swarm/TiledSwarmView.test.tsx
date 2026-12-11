@@ -84,7 +84,7 @@ mock.module('@/components/chat/swarm/tiledLayout', () => ({
     slotCap: layout === 'split-2' ? 1 : layout === 'columns-3' ? 2 : 3,
   }),
   shouldCollapseSwarmToSingle: (layout: UIState['tiledSwarmLayout'], activeCount: number, hasPinnedSlot = false) => (
-    layout === 'auto' && activeCount <= 1 && !hasPinnedSlot
+    layout === 'auto' && activeCount === 0 && !hasPinnedSlot
   ),
 }));
 await mockPartial('@/sync/session-ui-store', () => import('@/sync/session-ui-store'), {
@@ -281,12 +281,15 @@ describe('TiledSwarmView preset', () => {
     uiState.tiledSwarmLayout = 'grid-4';
   });
 
-  test('auto layout collapses again once activity drops back to one agent', () => {
+  test('auto layout pops tiles for a single active subagent (lead idle)', () => {
     uiState.tiledSwarmLayout = 'auto';
     currentSessionId = 'lead';
     liveSessions = [session('lead'), session('a', 'lead'), session('b', 'lead')];
     sessionStatuses = { a: { type: 'busy' } };
-    expect(renderPreset().single).toBe(true);
+    const props = renderPreset();
+    expect(props.activeCount).toBe(1);
+    expect(props.single).toBe(false);
+    expect(props.sessionIds?.length).toBeGreaterThanOrEqual(2);
     sessionStatuses = {};
     uiState.tiledSwarmLayout = 'grid-4';
   });
