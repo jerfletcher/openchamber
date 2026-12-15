@@ -160,7 +160,6 @@ export const ChatViewport = React.memo(({
     ), [isLoadingOlder, onLoadOlder, showLoadOlderButton, t]);
 
     const tailDefaultPx = compactTail ? 8 : FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX;
-    const tailGapPx = compactTail ? 12 : FLOATING_COMPOSER_GAP_PX;
     const listFooter = React.useMemo(() => (
         <>
             <SessionErrorNotice sessionId={currentSessionId} directory={directory} />
@@ -193,12 +192,10 @@ export const ChatViewport = React.memo(({
     }, []);
     const timelineRootStyle = React.useMemo((): React.CSSProperties & Record<'--chat-tail-reserve', string> => ({
         '--chat-tail-reserve': floatingComposer
-            ? `calc(${sessionIsWorking
-                ? `max(var(--chat-composer-tail-inset, ${tailDefaultPx}px), var(--chat-composer-inset, 0px) + ${tailGapPx}px)`
-                : `var(--chat-composer-tail-inset, ${tailDefaultPx}px)`} + var(--chat-floating-panel-reserve, 0px))`
+            ? `calc(var(--chat-composer-tail-inset, ${tailDefaultPx}px) + var(--chat-floating-panel-reserve, 0px))`
             : (isMobile ? '40px' : '10vh'),
         display: showingTranscript ? undefined : 'none',
-    }), [compactTail, floatingComposer, isMobile, sessionIsWorking, showingTranscript, tailDefaultPx, tailGapPx]);
+    }), [compactTail, floatingComposer, isMobile, showingTranscript, tailDefaultPx]);
     useTimelineReveal({ timelineRootRef, scrollRef, revealGate, showingTranscript: transcriptVisible, endPinningReleased });
 
     const scrollContainerProps = React.useMemo(() => ({
