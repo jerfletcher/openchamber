@@ -2260,6 +2260,29 @@ filter would otherwise drop every machine session before ownership sees it.
 A machine that is offline uses the existing read-only session behavior. VS Code
 shows no machine sessions or groups.
 
+### Separate by machine
+
+The display menu's Separate by machine (`splitByComputer`,
+`sidebarSplitByComputer`, off by default) shows while a machine is paired. It
+gives each computer a heading with its own list below: this computer with its
+sections first, then each machine that has projects
+(`sections/sidebarComputers.ts`). It works while all projects are listed by
+project (`isSplitByComputer`); the list by time, one project at a time and a
+focused section stay as they are.
+
+A machine's list holds every project it has, with the icon and color set there.
+A repository both computers have is then listed under each, so no hub root
+takes it (`useMergedHubRoots`). The sections are the machine's own: it reports
+them to the hub with its projects, and a section with nothing to show is left
+out. An older machine reports none and gets the default ones. Their ids carry
+the machine's id (`<node>/<section>`), so folding one leaves this computer's
+section of the same name alone; they cannot be dragged or edited here. Folders
+are this computer's: the ones made on the machine do not show.
+
+Rows below a machine's heading carry `underMachine`, which drops the server
+icon and the machine's name the heading already says (`works/underMachine.ts`).
+A folded heading shows what runs below it, as a folded section does.
+
 ### Why a machine's own project is a project header and not only a row in Settings
 
 Work on a machine whose repository this computer does not have had no place in
@@ -2311,6 +2334,18 @@ live session of the project is left on the machine. The OpenCode project list
 is always this server's own (`opencodeClient.listProjects` asks without a
 folder); it used to follow the open folder, so with a machine session open it
 held the machine's projects under the machine's paths.
+
+Which folders to ask about, and which sessions sit in a known folder, is
+answered once per folder in each pass, never once per session
+(`useGoneFolderProbe`, `knownActiveSessionDirectory` in
+`list/sessionCollection.ts`). Thousands of sessions share a few dozen folders,
+and matching every session's folder against every project and worktree took 18%
+of the main thread on a 1,800-session account, on every session list update.
+The candidate lists keep their identity while their folders are the same
+(`useSameFolderList`), so what reads them does not rerun. The presence check
+still runs again on each session list update (`useCheckedFolders`' second
+argument), within its 60 s recheck window, so a folder that comes back is seen
+without refocusing the window.
 
 ### Why only a reported machine worktree is a worktree row
 

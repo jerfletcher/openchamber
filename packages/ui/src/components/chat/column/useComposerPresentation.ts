@@ -2,11 +2,13 @@ import React from 'react';
 import {
     forgetComposerSlot,
     recordComposerSlotHeight,
+    workingTailInset,
 } from '@/components/chat/composer/state/composerTailInset';
 import {
     publishComposerInsets,
     withdrawComposerInsets,
 } from '@/components/chat/composer/state/composerInsetReaders';
+import { useComposerWorkingReserve } from '@/hooks/useComposerWorkingReserve';
 
 const DRAFT_EXIT_DURATION_MS = 120;
 const COMPOSER_MOVE_DURATION_MS = 180;
@@ -19,6 +21,7 @@ export const useComposerPresentation = ({
     useCompactDraftLayout,
     compactTail = false,
     clearMaterializedDraftSession,
+    working,
 }: {
     currentSessionId: string | null;
     materializedDraftSessionId: string | null;
@@ -27,6 +30,7 @@ export const useComposerPresentation = ({
     useCompactDraftLayout: boolean;
     compactTail?: boolean;
     clearMaterializedDraftSession: (sessionId: string) => void;
+    working: boolean;
 }) => {
     const composerSlotRef = React.useRef<HTMLDivElement | null>(null);
     const [composerSlotNode, setComposerSlotNode] = React.useState<HTMLDivElement | null>(null);
@@ -45,6 +49,9 @@ export const useComposerPresentation = ({
         || (previousDraftOpenRef.current && !draftOpen && shouldAnimateDraftTransition);
     const draftLayoutVisible = draftOpen || draftPresentationExiting;
     const floatingComposer = !draftLayoutVisible && !isDesktopExpandedInput;
+    const workingRef = React.useRef(working);
+    workingRef.current = working;
+    const publishSlotRef = React.useRef<(() => void) | null>(null);
     React.useLayoutEffect(() => {
         const slot = composerSlotNode;
         const column = slot?.parentElement;
@@ -60,19 +67,22 @@ export const useComposerPresentation = ({
                 return;
             }
             const { tailInset, grown } = recordComposerSlotHeight(column, height, !transient);
-            publishComposerInsets(column, { inset: height, tailInset });
+            publishComposerInsets(column, { inset: height, tailInset: workingTailInset(column, tailInset, height, workingRef.current) });
             column.toggleAttribute('data-composer-grown', grown);
         };
+        publishSlotRef.current = update;
         const observer = new ResizeObserver(update);
         observer.observe(slot);
         update();
         return () => {
+            publishSlotRef.current = null;
             observer.disconnect();
             forgetComposerSlot(column);
             withdrawComposerInsets(column);
             column.removeAttribute('data-composer-grown');
         };
     }, [composerSlotNode, floatingComposer, compactTail]);
+    useComposerWorkingReserve(composerSlotNode?.parentElement ?? null, working, publishSlotRef);
 
     React.useLayoutEffect(() => {
         if (draftOpen) {

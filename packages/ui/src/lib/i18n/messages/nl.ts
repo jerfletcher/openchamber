@@ -11,6 +11,7 @@ import { routingI18n } from './routing.i18n';
 import { pluginPanelI18n } from './plugin-panel.i18n';
 import { surfacePanelI18n } from './surface-panel.i18n';
 import { fileArtifactsI18n } from './file-artifacts.i18n';
+import { imageViewerI18n } from './image-viewer.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileDownloadsI18n } from './file-downloads.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
@@ -57,6 +58,7 @@ import { opencodeToolOutputI18n } from './opencode-tool-output.i18n';
 import { agentStatusI18n } from './agent-status.i18n';
 import { androidWidgetsI18n } from './android-widgets.i18n';
 import { selectionApprovalI18n } from './selection-approval.i18n';
+import { pendingSteerI18n } from './pending-steer.i18n';
 import { snippetsI18n } from './snippets.i18n';
 import { sidebarWorkI18n } from './sidebar-work.i18n';
 import { machinesInWindowI18n } from './machines-in-window.i18n';
@@ -236,6 +238,7 @@ export const dict: LocaleDictionary = {
   'gitView.publish.succeeded': 'Gepusht',
   ...settingsDict,
   ...selectionApprovalI18n.nl,
+  ...pendingSteerI18n.nl,
   ...linearIssuePickerI18n.nl,
   ...machineWorkI18n.nl,
   ...referencePickerI18n.nl,
@@ -247,6 +250,7 @@ export const dict: LocaleDictionary = {
   ...pluginPanelI18n.nl,
   ...surfacePanelI18n.nl,
   ...fileArtifactsI18n.nl,
+  ...imageViewerI18n.nl,
   ...fileContentSearchI18n.nl,
   ...fileDownloadsI18n.nl,
   ...fileEditorAidsI18n.nl,
@@ -2153,6 +2157,7 @@ export const dict: LocaleDictionary = {
   'chat.extensionWait.title': 'Wacht op {title}',
   'chat.extensionWait.status.waking': 'wekt de agent',
   'chat.extensionWait.actions.stop': 'Stoppen met wachten',
+  'chat.extensionWait.actions.stopAll': 'Alles stoppen',
   'chat.extensionWait.toast.stopFailed': 'Kan de server niet bereiken om het wachten te stoppen. Probeer het opnieuw.',
   'chat.draftDirtyNotice.tooltip': 'Er staan niet-gecommitte wijzigingen op deze branch.\nEen nieuwe sessie kan daar een conflict mee veroorzaken. Commit ze eerst of gebruik een andere worktree.',
   'chat.draftDirtyNotice.label': 'Niet-gecommitte wijzigingen',

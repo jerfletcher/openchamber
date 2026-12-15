@@ -11,6 +11,7 @@ import { routingI18n } from './routing.i18n';
 import { pluginPanelI18n } from './plugin-panel.i18n';
 import { surfacePanelI18n } from './surface-panel.i18n';
 import { fileArtifactsI18n } from './file-artifacts.i18n';
+import { imageViewerI18n } from './image-viewer.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileDownloadsI18n } from './file-downloads.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
@@ -57,6 +58,7 @@ import { opencodeToolOutputI18n } from './opencode-tool-output.i18n';
 import { agentStatusI18n } from './agent-status.i18n';
 import { androidWidgetsI18n } from './android-widgets.i18n';
 import { selectionApprovalI18n } from './selection-approval.i18n';
+import { pendingSteerI18n } from './pending-steer.i18n';
 import { snippetsI18n } from './snippets.i18n';
 import { sidebarWorkI18n } from './sidebar-work.i18n';
 import { machinesInWindowI18n } from './machines-in-window.i18n';
@@ -175,6 +177,7 @@ export const dict: LocaleDictionary = {
   'sessions.sidebar.projectAction.active': 'Action du projet en cours',
   ...settingsDict,
   ...selectionApprovalI18n.fr,
+  ...pendingSteerI18n.fr,
   'gitView.operation.title': 'Opération Git',
   'gitView.operation.recovery.storage': 'OpenChamber ne peut pas enregistrer ici l’état des transferts Git. Autorisez le stockage du site et rechargez ; d’ici là, push et pull sont en pause.',
   'gitView.operation.recovery.capacity': 'Trop de transferts Git inachevés sont enregistrés. Vérifiez ceux ci-dessous avant d’en lancer un autre.',
@@ -247,6 +250,7 @@ export const dict: LocaleDictionary = {
   ...pluginPanelI18n.fr,
   ...surfacePanelI18n.fr,
   ...fileArtifactsI18n.fr,
+  ...imageViewerI18n.fr,
   ...fileContentSearchI18n.fr,
   ...fileDownloadsI18n.fr,
   ...fileEditorAidsI18n.fr,
@@ -1910,6 +1914,7 @@ export const dict: LocaleDictionary = {
   'chat.extensionWait.title': 'En attente de {title}',
   'chat.extensionWait.status.waking': 'réveille l\'agent',
   'chat.extensionWait.actions.stop': "Arrêter d'attendre",
+  'chat.extensionWait.actions.stopAll': 'Tout arrêter',
   'chat.extensionWait.toast.stopFailed': "Impossible de joindre le serveur pour arrêter l'attente. Réessaie.",
   'chat.draftDirtyNotice.tooltip': 'Vous avez des modifications non commitées sur cette branche.\nUne nouvelle session pourrait entrer en conflit avec elles. Vous voudrez peut-être les commiter d’abord ou utiliser un autre worktree.',
   'chat.draftDirtyNotice.label': 'Modifications non commitées',

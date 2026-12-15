@@ -47,7 +47,7 @@ type BaseRoutesOptions =
   & Required<Omit<ServerStatusDependencies, 'express' | 'uiAuthController' | 'tunnelAuthController'>>
   & Required<Omit<AuthAndAccessDependencies, 'express' | 'uiAuthController' | 'clientRevoker' | 'verifyAccountGrant'>>
   & Pick<AuthAndAccessDependencies, 'clientRevoker' | 'verifyAccountGrant'>
-  & Required<Omit<CommonRequestDependencies, 'express'>>
+  & Required<Omit<CommonRequestDependencies, 'express' | 'authenticateBearerToken'>>
   & Required<Omit<Notifications, 'uiAuthController' | keyof SessionSnapshots>>
   & Required<Omit<OpenChamberRouteDependencies, 'desktopUpdater'>>
   & { desktopUpdater: OpenChamberRouteDependencies['desktopUpdater'] }
@@ -157,6 +157,11 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       console.log('UI password protection enabled for browser sessions');
     }
 
+    registerCommonRequestMiddleware(app, {
+      express, verboseRequestLogs, skipBodyParsing,
+      authenticateBearerToken: remoteClientAuthRuntime.authenticateBearerToken,
+    });
+
     registerServerStatusRoutes(app, {
       express,
       process,
@@ -172,8 +177,6 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       uiAuthController,
       readOpenCodeLoad,
     });
-
-    registerCommonRequestMiddleware(app, { express, verboseRequestLogs, skipBodyParsing });
 
     registerAgentToolRoutes(app, { express, agentToolRuntime });
     limitFailoverRuntime?.registerRoutes(app, express);

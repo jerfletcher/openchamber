@@ -36,7 +36,7 @@ const startMachine = (serverId) => new Promise((resolve) => {
     }
     const body = req.url === '/health' ? { serverId }
       : req.url === '/api/openchamber/node/status' ? { v: 1, serverId, name: 'studio', version: '9.9.9', platform: 'linux', capabilities: [], slots: { total: 1, busy: 0, free: 1 } }
-        : req.url === '/api/openchamber/node/projects' ? { projects: machine.projects ?? [] } : { ok: true };
+        : req.url === '/api/openchamber/node/projects' ? { projects: machine.projects ?? [], sidebar: machine.sidebar } : { ok: true };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   });
   server.listen(0, '127.0.0.1', () => {
@@ -87,7 +87,7 @@ it('forwards through a verified route while the last-seen record is being saved'
   }
 });
 
-it('reads the project report again when the machine says a worktree changed', async () => {
+it('reads the project report again when the machine says a worktree or its sidebar changed', async () => {
   const machine = await startMachine('srv');
   const project = (worktrees) => ({ directory: '/srv/app', name: 'app', identity: null, defaultBranch: 'main', worktrees });
   machine.projects = [project([])];
@@ -100,6 +100,23 @@ it('reads the project report again when the machine says a worktree changed', as
     await vi.waitFor(() => expect(host.liveOf(node.id).projects).toEqual([project([])]));
     // A worktree made on the machine after the last read: the next scheduled probe is a minute away.
     machine.projects = [project([{ directory: '/srv/.wt/fix', branch: 'fix' }])];
+    host.rereadProjects(node.id);
+    await vi.waitFor(() => expect(host.liveOf(node.id).projects).toEqual(machine.projects));
+    const lastWorktrees = machine.projects[0].worktrees;
+    machine.projects = [
+      { ...project([]), name: 'renamed', worktreesUnread: true },
+      { ...project([]), directory: '/srv/other', worktreesUnread: true },
+    ];
+    host.rereadProjects(node.id);
+    await vi.waitFor(() => expect(host.liveOf(node.id).projects).toMatchObject([
+      { name: 'renamed', worktrees: lastWorktrees },
+      { directory: '/srv/other', worktrees: [] },
+    ]));
+    machine.sidebar = { sections: [], hiddenSections: ['work'] };
+    host.rereadProjects(node.id);
+    await vi.waitFor(() => expect(host.liveOf(node.id).sidebar).toEqual(machine.sidebar));
+    expect(host.liveOf(node.id).projects[0].worktrees).toEqual(lastWorktrees);
+    machine.projects = [project([])];
     host.rereadProjects(node.id);
     await vi.waitFor(() => expect(host.liveOf(node.id).projects).toEqual(machine.projects));
   } finally {
@@ -273,5 +290,29 @@ it('notices at once that a machine revoked the hub, without waiting for the next
     expect(await refused).toBe(true);
   } finally {
     host.close();
+  }
+});
+
+it('invalidates cached known machines immediately when setAgents, setAuto, or rename runs', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openchamber-known-cache-'));
+  const registry = createNodeRegistry({ directory });
+  const { node } = await registry.add({ name: 'studio', serverId: 'srv-studio', source: 'pairing', routes: [{ kind: 'direct', url: 'http://127.0.0.1:9999' }], clientId: 'hub', token: 'oc_client_hub', last: null });
+  const clock = 1_000_000;
+  const host = createNodesHost({ registry, hubIdentity: async () => ({ serverId: 'hub', label: 'hub', version: '1' }), controlDirectory: null, installSpec: () => '', relayClient: { appVersion: '1', platform: 'test' }, relay: fakeRelay, isBlocked: () => false, now: () => clock });
+  try {
+    await host.setAgents(node.id, true);
+    expect((await host.known()).find((entry) => entry.id === node.id)?.agents).toBe(true);
+
+    await host.setAgents(node.id, false);
+    expect((await host.known()).find((entry) => entry.id === node.id)?.agents).toBe(false);
+
+    await host.setAuto(node.id, false);
+    expect((await host.known()).find((entry) => entry.id === node.id)?.auto).toBe(false);
+
+    await host.rename(node.id, 'studio-renamed');
+    expect((await host.known()).find((entry) => entry.id === node.id)?.name).toBe('studio-renamed');
+  } finally {
+    host.close();
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });

@@ -9,7 +9,6 @@ import MessageList, { type MessageListHandle } from '../MessageList';
 import type { TimelineRevealGate } from '../timelineRevealGate';
 import {
     FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX,
-    FLOATING_COMPOSER_GAP_PX,
 } from '@/components/chat/composer/state/composerTailInset';
 import { registerComposerInsetReader } from '@/components/chat/composer/state/composerInsetReaders';
 import { SessionErrorNotice } from '@/components/chat/SessionErrorNotice';
@@ -169,7 +168,7 @@ export const ChatViewport = React.memo(({
 
             <div className="relative flex-shrink-0" data-tail-reserve="" style={TAIL_RESERVE_HEIGHT}>
                 {floatingComposer && currentSessionId && !compactTail ? (
-                    <div className="oc-recap-hint pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-300 ease-out">
+                    <div key={currentSessionId} className="oc-recap-hint pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-300 ease-out">
                         <div className="chat-message-column">
                             <SessionRecapNote sessionId={currentSessionId} directory={directory} isMobile={isMobile} />
                         </div>

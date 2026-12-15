@@ -46,7 +46,7 @@ import { SortableSidebarSection } from './SortableSidebarSection';
 import { sectionDragId, sectionIdOfRow } from './sectionDrag';
 import { sessionDetailedRowPaddingLeft, sessionTreeTextInset } from '../sessions/sessionTreeGeometry';
 import { FolderFailureText } from '../list/FolderFailureText';
-import { SessionSidebarActivityHeader, SessionSidebarCaption, SessionSidebarDateHeading } from '../sessionSidebarHeaderPresentation';
+import { SessionSidebarActivityHeader, SessionSidebarCaption, SessionSidebarComputerHeading, SessionSidebarDateHeading } from '../sessionSidebarHeaderPresentation';
 import { ACTIVITY_TITLE_KEY, isBuiltinActivityKey } from '../sessionSidebarActivityLabels';
 import { useSidebarPages } from '../pages/useSidebarPages';
 import { SidebarPageRow } from '../pages/SidebarPageRow';
@@ -304,7 +304,7 @@ function SessionProjectScrollerComponent({ model, view, actions }: SessionProjec
     const groups = new Map<string, string>();
     let caption = PROJECTS_SORT_GROUP;
     for (const row of model.rowModel.rows) {
-      if (row.kind === 'caption') caption = row.caption;
+      if (row.kind === 'caption' && !row.computer) caption = row.caption;
       else if (row.kind === 'project-header') groups.set(row.section.project.id, caption);
     }
     return groups;
@@ -391,7 +391,7 @@ function SessionProjectScrollerComponent({ model, view, actions }: SessionProjec
       return <SortableProjectItem
         id={project.id}
         sortGroup={sortGroup}
-        disabled={model.singleProjectMode || model.state.editingId !== null
+        disabled={model.singleProjectMode || model.state.editingId !== null || row.underMachine
           || (sortGroup === PROJECTS_SORT_GROUP && (!registered || view.projectSortOrder !== 'manual'))}
         projectLabel={label}
         projectDescription={formatPathForDisplay(machinePathOf(project.normalizedPath), view.homeDirectory)}
@@ -601,15 +601,17 @@ function SessionProjectScrollerComponent({ model, view, actions }: SessionProjec
     }
     if (row.kind === 'status') return renderStatus(row);
     if (row.kind === 'caption') {
+      const statusIndicator = row.collapsed && row.collapsedNodes && row.collapsedNodes.length > 0
+        ? <CollapsedSessionActivityIndicator nodes={row.collapsedNodes} />
+        : null;
+      if (row.computer) return <SessionSidebarComputerHeading nodeId={row.computer.nodeId} label={row.label} collapsed={row.collapsed} alwaysShowActions={view.alwaysShowActions} statusIndicator={statusIndicator} onToggle={() => toggleProjectsCaption(row, { model })} />;
       return sortableSection(row, row.label ?? t('sessions.sidebar.activity.projectsTitle'), <SessionSidebarCaption
         label={row.label}
         preview={row.preview === true}
         collapsed={row.collapsed}
         alwaysShowActions={view.alwaysShowActions}
         addsProjects={row.caption === 'projects'}
-        statusIndicator={row.collapsed && row.collapsedNodes && row.collapsedNodes.length > 0
-          ? <CollapsedSessionActivityIndicator nodes={row.collapsedNodes} />
-          : null}
+        statusIndicator={statusIndicator}
         onToggle={() => toggleProjectsCaption(row, { model })}
       />);
     }
