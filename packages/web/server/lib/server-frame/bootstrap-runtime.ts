@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import type { Server } from 'node:http';
 import { directoryGate } from '../directory-reachability/gate.js';
 import { registerNotificationEmitRoutes } from '../notifications/emit-route.js';
 import { registerFreePortRoute } from './free-port-route.js';
+import { publishDockerHealthTarget } from './docker-health-target.js';
 import { registerAgentsOffRoute } from '../client-auth/agents-off-route.js';
 import { registerHubExchangeRoute } from '../client-auth/hub-exchange-route.js';
 import { registerHttpResponseDiagnostics } from './core-routes.js';
@@ -62,6 +64,13 @@ type BaseRoutesOptions =
     pluginNotificationEmitter: Parameters<typeof registerNotificationEmitRoutes>[1]['emitter'];
   };
 
+export const configureHttpServer = (server: Server, dockerHealthTarget: string | undefined) => {
+  const containerInstanceId = publishDockerHealthTarget(server, dockerHealthTarget);
+  server.keepAliveTimeout = 125_000;
+  server.headersTimeout = 126_000;
+  return containerInstanceId;
+};
+
 export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
   const {
     createUiAuth,
@@ -82,6 +91,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       openchamberVersion,
       runtimeName,
       serverStartedAt,
+      containerInstanceId,
       gracefulShutdown,
       isHubCaller,
       getHealthSnapshot,
@@ -163,11 +173,11 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
     });
 
     registerServerStatusRoutes(app, {
-      express,
       process,
       openchamberVersion,
       runtimeName,
       serverStartedAt,
+      containerInstanceId,
       gracefulShutdown,
       getHealthSnapshot,
       getServerId,

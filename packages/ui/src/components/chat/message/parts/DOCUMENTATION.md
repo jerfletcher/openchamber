@@ -118,6 +118,7 @@ Use this doc when you ask an agent to change tool/header/description behavior.
   - In the mobile layout (`useUIStore.isMobile`) the page has no full screen or download: it is already as wide as the screen.
   - Full screen opens the page in a dialog, inset from its edges and as tall as the page up to the window, past which the page scrolls. Download saves the page with the theme it was viewed in; on Capacitor it goes through the native share sheet, and VS Code shows no download because its bridge has no save route for HTML.
   - A page can name an image file on the machine by its absolute path (`renderPageImages.ts`). The page cannot read files, so before drawing it the chat asks the image grant route for the paths the page names (the server checks them against the call's stored HTML; see `packages/web/server/lib/markdown-image-grants/`), reads each through `/api/fs/raw` as a data URL and puts it in place of the path. A data URL, not the asset URL: the asset URL carries the URL auth token, which the page's script would see. The page is drawn once its images are in, never before and again after, since a second draw reloads it and drops what the user typed; meanwhile its reserved space shows a loading line and full screen is hidden, since the dialog would draw the page twice too. The wait has one 30 s deadline for the grant request and every read together, the same as chat markdown's document image reads: past it the page draws with the images that arrived, so a request that never answers cannot leave a waiting page blank with nothing to answer on. A page drawn at the deadline is not remembered, so scrolling back to it tries its images again. The deadline is a plain timer on its own controller (`runBeforeDeadline`), not `AbortSignal.any` or `AbortSignal.timeout`: iOS WebViews before 17.4 lack them, and the throw there would draw every such page without images. The chat sends every path the page names in one request with the page's call id, and the server shows them in page order while their files add up to 25 MB; the agent's tool result names the rest. An image that does not load keeps its path. VS Code reads workspace images through its file bridge, one by one in page order up to the same 25 MB, since no server weighs the page there, and has no temporary-directory images. A page that scrolls away is remembered with its images in place so it comes back without reading them again; remembered pages are bounded by their total length, 100 MB of characters (about a byte each), and past it the oldest go and read their images again when scrolled back to.
+  - Clicking a loaded base64 raster `data:image/` `<img>` inside a rendered page opens it in the chat picture viewer (`ToolOutputDialog`, which renders `ImagePreviewCard` or `ImagePreviewPhone`) with the page's other previewable pictures as a gallery in document order. Because the frame is sandboxed without `allow-same-origin`, the bootstrap marks `html[data-oc-image-preview]` (so `cursor: zoom-in` appears only in live framed pages, not in shared or downloaded static HTML), attaches a shared no-op `click` listener to each `<img>` on `DOMContentLoaded` and capture-phase `load` (without a direct click listener on the `<img>`, Mobile WebKit/iOS neither synthesizes `click` nor focuses the `<iframe>` on tap), schedules a one-shot bubble listener on `window` from capture phase (so page click handlers on the `<img>`, `document`, or `window` can call `preventDefault()` or `stopPropagation()` first), skips unloaded or `aria-hidden` images and any image inside or acting as an interactive control (`a[href]`, `button`, `[role="button"]`, `[role="link"]`, `[role="option"]`, `[role="radio"]`, `[role="checkbox"]`, `[role="tab"]`, `[role="menuitem"]`, `[role="switch"]`, `[tabindex]:not([tabindex="-1"])`, `[onclick]`, `label`, `summary`, `.oc-option`, `.oc-button`), and posts `openchamber:html-render:open-image` with only base64 raster `data:image/` URLs (`png`, `jpeg`/`jpg`, `gif`, `webp`, `avif`; never `http(s):`, `svg+xml`, or non-base64 data, so an opaque-origin frame never causes the host document to issue a network request or follow a redirect). The host drops `open-image` messages before parsing unless `document.activeElement === frame` and `navigator.userActivation` is active when supported (matching the submit gate for iOS 15.5–16.3, and preventing an unfocused frame from triggering multi-megabyte regex scans), checks gallery count (100), per-image length (36 MB), aggregate gallery length (48 MB) before running the data-URL regex, and index bounds, ignores the message while page annotation mode is active, and normalizes untrusted `alt`/`title` filenames through `pictureDisplayName` within its 120-character cap (stripping `\p{Cc}`, `\p{Cf}`, and trailing `…`) against the validated MIME type before passing them to the viewer so Download/Share never saves raster bytes under an attacker-chosen extension or flips `isSvgPicture`. Before opening the viewer, the host moves focus out of the `<iframe>` onto a sibling leaf `tabIndex={-1}` element outside the frame (and passes that leaf as `trigger`/`returnFocus`, never a container wrapping the `<iframe>`: Base UI's `FloatingFocusManager` calls `getFirstTabbableElement(returnElement)` when returning focus to a `tabIndex={-1}` element, so a wrapper containing the `<iframe>` would hand focus right back into the frame on close while `userActivation` is still live). Moving focus to the leaf blocks a polling script from reopening the viewer and lets keyboard navigation reach the viewer dialog immediately. Inline pages open through `onShowPopup` (falling back to a local `ToolOutputDialog` kept mounted through its exit animation); fullscreen pages open `ToolOutputDialog` as a nested Base UI `Dialog` above the fullscreen dialog (`z-[70]`), keeping focus trapping, gallery stepping, zoom, and Escape/Back isolation intact.
   - VS Code's webview CSP allows inline scripts but no remote ones, and a `srcdoc` page inherits that policy, so the tool description tells agents to draw with inline SVG or their own script.
   - A page is never folded away, and neither is the text of an earlier step that holds a UI block. The row build finds them (`getShownPages`) and keeps the row that draws them out of the fold, in a running turn and a settled one alike. A page sits where its call ran: the steps before it fold behind the header above it, what the agent did after it is drawn below, and the final answer follows without taking the page into its own row. The alternative moved the pages out of their steps, under the fold while the turn worked and above the answer's first text once it arrived, so a page changed rows the moment the answer landed.
   - A UI page has no selection menu of its own. A quote taken on one by an earlier build carries the source message and render part as its rendering identity (`page: { partId, kind: 'ui' }`), with offsets inside that page, and still reveals: the chat scrolls to the message that drew the page, since a page is drawn in that message's own row.
@@ -128,6 +129,10 @@ Use this doc when you ask an agent to change tool/header/description behavior.
   - Two text roles apply across blocks. Prose, including reasoning, tool markdown and subagent prompts, is upright sans at `--text-meta`. Code, including shell commands, tool parameters and text output, is mono with the code-block line height.
 
 ## Current important behavior
+
+### Why the fullscreen page pauses behind the picture viewer
+
+The picture viewer is a nested dialog in React and portals to the app's normal dialog layer. Portaling into the fullscreen page's dialog would put the viewer inside the parent's dimming filter, which also changes the containing block of the fixed viewer. While the viewer is open, only the page frame and its answer controls are inert. The viewer returns focus to the leaf outside that subtree, so focus cannot fall back into the page's frame. Annotation mode blocks picture opening in both page presentations, and a page click handler can remove its image before the bootstrap considers it for the gallery.
 
 ### Why editor interaction sends an empty dismissal report
 
@@ -286,9 +291,26 @@ temporary clone is attached, so a slow chunk cannot leave export-only content
 in the page. The download goes through a blob URL, because the desktop app
 titles its save dialog with the download URL and a data URL would put the
 whole image there. A dismissed save dialog or share sheet resolves as
-`canceled`: the caller shows nothing and keeps its state, where it used to
-report a failed image. The VS Code bridge waits on its file dialogs without a
-timeout, since the user can take longer than a request normally may.
+`canceled`: the caller keeps its state and a file-only export shows no toast.
+The VS Code bridge waits on its file dialogs without a timeout, since the user
+can take longer than a request normally may.
+
+### Why the destination is one setting and not two menu items
+
+`imageExportTarget` is a profile preference shared by the message menu, the
+split action, and selected-message export. It defaults to `file` and also
+accepts `clipboard` and `both`. An unrecognized saved value resolves to
+`file` for both the action label and delivery.
+A second menu item would repeat a choice most users make once.
+
+With `both`, the export copies the PNG before opening the save dialog, which
+can outlast the browser's user gesture. If copying fails, the export still
+saves the file and shows a warning. If the save is canceled, the toast reports
+whether copying succeeded or failed.
+
+Capacitor, insecure pages, and browsers without the image clipboard API
+hide the setting and use `file`. This fallback leaves the stored preference
+available on clients that can copy.
 
 ### Why image exports keep prose at the visible column width
 
@@ -574,9 +596,11 @@ settings that chose them. A stored `chatRenderMode: 'sorted'` has one effect
 left: it stops a stored Expanded mode from turning `keepEarlierReplies` on
 (`parseKeepEarlierReplies` in `lib/settings/parsers.ts`).
 
-When the window of a still growing group moves down a row, the row that
-leaves its top shrinks out while the new one grows in at its end
-(`engine/native/assistant/partMotion.ts`, skipped with reduced motion).
+Rows grow in until the preview fills. Then the oldest calls leave and the
+new ones take their place in the same frame. A batch can replace both a
+whole step and part of the next step. Growing the incoming calls from zero
+after dropping the old ones briefly shortened the group and moved the chat
+above it. Shrinking the old calls also cost a layout on every moving frame.
 
 A long turn is several list rows: a row per piece of a step, a step that ran
 dozens of calls cut every 24 parts, and a long answer cut between its blocks
@@ -877,8 +901,7 @@ native, unusable-patch and long-diagnostic cases.
   - A `lead.digest` write shows the changes in that call. Its result gives question and track IDs and a news count, so the view reads the input for the changed items. Reads and writes from before question cards carry the digest in the result and show that instead.
   - What the call named (a pull request or issue, a page, a session) is a text row that brightens on hover, with no fill. A web address opens through `ChatExternalLink`, where a link in the chat's text goes: an issue or pull request in the Tracker, a page in the browser panel, as the link settings say. A session opens through the column's `openSession`, so a pinned chat opens it inside itself.
   - Each view ends with one row of quiet text actions (`QuietAction`: muted text that brightens on hover, no fill and no padding, so its icon lines up with the content and no negative margin pushes it out of the row's scroll box, which clips it): where to open what the call made ("Open in Memory", "Open Scheduled tasks"), then "Show the raw answer". An open action shows only where a panel opens beside the chat, never on a phone or in VS Code, and not for an entry the agent saved into or listed from another project, since the panel shows the chat's project.
-  - A script that made several calls names OpenChamber's by their tools' display names ("OpenChamber Web ×3"), never by verbs: Code Mode reports a call as completed even when its envelope says `ok: false`. OpenCode's namespace tools fail their own call, so each of theirs that completed is named by its verb ("Listed worktrees, Renamed the session") and a failed one by the tool's name.
-  - A script whose calls all went to one namespace (`executeNamespace`: `opencode`, one OpenChamber tool, or the part before the dot such as `linear`) is titled by that namespace with its icon in place of "Script", and its calls go by what they did inside it: OpenCode's by verb, OpenChamber's by action ("OpenChamber Web · browser.open, browser.click ×2"), others by their name within the namespace ("Linear · list_issues ×2"). A script mixing namespaces stays "Script".
+  - Code Mode reports a call as completed even when the action failed. `script-calls.ts` checks the call's own versioned OpenChamber report and action before using a success verb. For one call a matching result envelope can confirm the action too. A bare `true` confirms nothing. `session.send` shows the target session and prompt from the input even if the script discarded the answer.
   - The view pieces both families share (fields, lists, link rows, the actions row) live in `ToolResultParts.tsx`; the raw switch context and the panel check in `toolResultContext.ts`.
 - OpenCode's `opencode` namespace tools (sessions, worktrees, models, MCP resources, schedules, artifacts) run behind Code Mode; an `execute` script that made exactly one such call shows as that tool's row (`soleNamedCall`), titled "OpenCode" with OpenCode's own mark (the `opencode` sprite glyph):
   - The description is the tool's verb once the call succeeded ("Renamed the session · Voice models"), else the tool's name. Success is the call's own status in `metadata.toolCalls`, never the script's: a namespace tool fails its call, and a script can catch that and still finish. History pages keep that metadata, so a reloaded row shows the verb without the result.
@@ -890,16 +913,16 @@ native, unusable-patch and long-diagnostic cases.
 - `@pierre/diffs` highlights with `DIFFS_HIGHLIGHTER` from `@/lib/shiki/diffsHighlighter`: `highlights` wherever WebAssembly with SIMD runs, `shiki-js` otherwise. The library allows one highlighter type per thread and throws on a second, so the worker pool in `DiffWorkerProvider.tsx` and every main-thread `File`, `PatchDiff` and `FileDiff` pass that same value. Highlights has no lexer for some languages, and the per-thread rule leaves no Shiki fallback in files and diffs, so `diffsHighlighter.ts` maps the readable ones to a close relative (templates to HTML, ini-style files to TOML, `.env` to bash); the rest render as plain text. Highlights lexers cannot backtrack, so the JS/TS `template-call` hang from openchamber/openchamber#2587 does not reach diffs. On the `shiki-js` fallback the stack is still unprotected: its `langs` accepts `SupportedLanguages` strings only, leaving no place for a sanitized `LanguageRegistration`.
 - OpenCode 2 Code Mode arrives as one tool, `execute`, whose input is a short
   JS script (`input.code`) calling the MCP and integration tools as functions.
-  The row is named **Script** (`toolHelpers.ts`), uses the `braces` icon, and is
-  described by `metadata.toolCalls`: the called tool names deduplicated in
-  first-seen order with a `×N` repeat count, at most four named and the rest
-  counted as `+N more`. That is the `tools` description kind in
-  `@/lib/opencode/tools`; while the script is running, or if it called nothing,
-  the row falls back to the script's first line, capped like a shell command.
-  The expanded body replaces the generic input preview with the script as
-  highlighted JavaScript, then the call list (tool name, its arguments as
-  one-line JSON, error calls in the error colour), then the normal output
-  section. `metadata.truncated` adds a plain note with `metadata.outputPath` as
+  `scriptPresentation` keeps Script for zero calls, names a single call by
+  its tool, and summarizes multiple calls as Actions with repeat counts,
+  active calls, failures and interruptions. The script can fail independently.
+  Both rows open a live group and fold it on completion unless the reader
+  inspected it. `ScriptBody` uses the turn fold's height spring. Children
+  keep their start index across progress updates. Long groups show the first
+  eight plus active, failed and interrupted calls until expanded in full.
+  Calls have inputs but no general per-call output. Never infer one from the
+  script. Shared changes, result and source belong to the parent.
+  `metadata.truncated` adds a plain note with `metadata.outputPath` as
   text: the app has no open-file affordance for a path outside the project.
   The status pill says `running a script`, or `calling <tool>` once
   `metadata.toolCalls` names one (`hooks/useAssistantStatus.ts`).
@@ -1037,8 +1060,8 @@ contains the body the highlighter needs.
 
 The header needs only the opening words. Repeated unmatched Markdown delimiters
 make stripping a complete long trace expensive, so the preview bounds its input
-before applying those patterns. A genuinely live reasoning block still mounts
-its busy header before its first complete block is committed.
+before applying those patterns. The busy header appears with the first visible
+text, even before a complete block is committed. Empty traces take no space.
 
 ### Why code views tokenize whole blocks and not individual lines
 
@@ -1105,9 +1128,9 @@ Why: only navigation tools use the compact static path; all other tools need obs
   (`lib/messages/inlineMessageLinks.ts`) that `markdown/MarkdownLink.tsx`
   renders as a chip; the plain-text path builds the same chip directly.
   Brackets around anything that is not an attachment stay text.
-  In a sent message a citation opens what its attachment chip above the
-  message opens: one resolver (`lib/messages/attachmentPreview.ts`) decides for
-  both, and `message/useOpenAttachment.ts` carries it out per runtime. An image
+  In a sent message a citation opens what the file's tile above the message
+  opens. Both use `lib/messages/attachmentPreview.ts` to resolve the target
+  and `message/useOpenAttachment.ts` to open it per runtime. An image
   opens the viewer, text sent inline (a pasted text, a picked text file) the
   text dialog, a PDF sent inline the document dialog (the Files view's PDF
   preview, `ToolOutputDialog`; not in VS Code, whose webview policy blocks

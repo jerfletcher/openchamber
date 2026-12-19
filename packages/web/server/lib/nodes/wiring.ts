@@ -11,7 +11,7 @@ import { areRemoteMachinesBlocked, REMOTE_MACHINES_BLOCKED_ERROR } from '../ente
 import type { JsonValue } from '../event-stream/contracts.js';
 import { isJsonObject } from '../event-stream/guards.js';
 import type { createGlobalMessageStreamHub } from '../event-stream/global-hub.js';
-import { getRemotes, getWorktrees, runGitCommand } from '../git/service.js';
+import { getRemotes, getWorktrees, resolveWorktreeTopLevel, runGitCommand } from '../git/service.js';
 import type { SettingsReadOptions } from '../settings/settings-runtime.js';
 import type { UpdateSettingsFromDisk } from '../settings/settings-write-queue.js';
 import { createDispatchOutboxStore, DISPATCH_OUTBOX_HINT } from '../node-self/outbox.js';
@@ -309,6 +309,7 @@ export function createMachinesRuntime<Settings>({ dataDir, pendingWorkflowNodes,
   const projects = createNodeProjectsReader({
     readProjects: async () => projectEntries((await readMachineSettings(readSettings)).projects),
     readRemotes: async (projectDirectory) => (await getRemotes(projectDirectory)).map((remote) => ({ name: remote.name, fetchUrl: remote.fetchUrl })),
+    readPrefix: async (projectDirectory) => (await resolveWorktreeTopLevel(projectDirectory)).prefix,
     readDefaultBranch,
     readWorktrees: async (projectDirectory) => (await getWorktrees(projectDirectory)).flatMap(({ path, branch, title, pinnedAt, pinList }) =>
       path ? [{ path, branch, ...(title && { title }), ...(pinnedAt !== undefined && { pinnedAt }), ...(pinList && { pinList }) }] : []),
@@ -576,7 +577,7 @@ export function createMachinesRuntime<Settings>({ dataDir, pendingWorkflowNodes,
   let workflowAgents: ReturnType<typeof registerNodeWorkflowAgents> | undefined;
   const registerRoutes = (app: Application, express: ExpressFactory, tunnelScope: { classifyRequestScope: (req: Request) => string }, workflow: Pick<NodeWorkflowAgentsOptions, 'sessions' | 'schemaEnabled' | 'holdAnswer' | 'poolMailbox'>) => {
     const agentsOffFor = async (req: Request) => (await clientOf(req))?.client?.agentsOff;
-    registerHubAgentGate(app, agentsOffFor);
+    registerHubAgentGate(app, agentsOffFor, express);
     workflowAgents = registerNodeWorkflowAgents(app, { ...workflow, dataDir, hubOf: hubCallerOf, agentsOff: agentsOffFor, outbox: () => outbox, reserveSlot });
     registerNodeSelfRoutes(app, { readStatus: status.read, readProjects: projects, readSidebar: async () => nodeSidebarOf(await readSettings({ surface: process.env.OPENCHAMBER_RUNTIME === 'desktop' ? 'desktop' : 'web' })), isActiveClientToken: async (token, req) => Boolean(await authenticateClientToken(token, req)), hubOf: hubCallerOf, agentsOff: agentsOffFor, outbox, writeSlotSetting });
     registerNodesRoutes(app, {

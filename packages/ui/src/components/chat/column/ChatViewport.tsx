@@ -2,6 +2,7 @@ import React from 'react';
 import { SessionRecapNote } from '@/components/chat/SessionRecapSpacer';
 import type { Message, Part } from '@/lib/opencode/model';
 import { ChatColumnSessionContext, type ChatColumnSession } from '../chatColumnSession';
+import { ChatGuestMachine } from './ChatGuestMachine';
 import { ChatTranscriptContext } from './ChatTranscriptContext';
 import { Button } from '@/components/ui/button';
 import { KeepAlive } from '@/components/ui/KeepAlive';
@@ -73,7 +74,6 @@ type ChatViewportProps = {
     onLoadEarlierPrompts: () => void;
 };
 
-const TAIL_RESERVE_HEIGHT: React.CSSProperties = { height: 'var(--chat-tail-reserve)' };
 const retainedTimelines = () => (isMobileSurfaceRuntime() ? 1 : 4);
 
 export const ChatViewport = React.memo(({
@@ -160,12 +160,20 @@ export const ChatViewport = React.memo(({
     ), [isLoadingOlder, onLoadOlder, showLoadOlderButton, t]);
 
     const tailDefaultPx = compactTail ? 8 : FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX;
+    const attachEndFade = React.useCallback((node: HTMLDivElement | null) => registerComposerInsetReader(node), []);
+    const attachTailReserve = React.useCallback((node: HTMLDivElement | null) => registerComposerInsetReader(node), []);
+
+    const tailReserveStyle = React.useMemo((): React.CSSProperties => ({
+        height: floatingComposer
+            ? `calc(var(--chat-composer-tail-inset, ${tailDefaultPx}px) + var(--chat-floating-panel-reserve, 0px))`
+            : (isMobile ? '40px' : '10vh'),
+    }), [floatingComposer, isMobile, tailDefaultPx]);
     const listFooter = React.useMemo(() => (
         <>
             <SessionErrorNotice sessionId={currentSessionId} directory={directory} />
             {formsInChat && currentSessionId ? <TranscriptForms sessionId={currentSessionId} directory={directory} /> : null}
 
-            <div className="relative flex-shrink-0" data-tail-reserve="" style={TAIL_RESERVE_HEIGHT}>
+            <div className="relative flex-shrink-0" data-tail-reserve="" ref={attachTailReserve} style={tailReserveStyle}>
                 {floatingComposer && currentSessionId && !compactTail ? (
                     <div key={currentSessionId} className="oc-recap-hint pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-300 ease-out">
                         <div className="chat-message-column">
@@ -175,7 +183,7 @@ export const ChatViewport = React.memo(({
                 ) : null}
             </div>
         </>
-    ), [compactTail, currentSessionId, directory, floatingComposer, formsInChat, isMobile]);
+    ), [attachTailReserve, compactTail, currentSessionId, directory, floatingComposer, formsInChat, isMobile, tailReserveStyle]);
 
     const endFadeStyle: React.CSSProperties & Record<'--chat-status-row-clearance', string> = {
         '--chat-status-row-clearance': `${statusRowClearance}px`,
@@ -184,19 +192,11 @@ export const ChatViewport = React.memo(({
     const timelineRootRef = React.useRef<HTMLDivElement | null>(null);
     const attachTimelineRoot = React.useCallback((node: HTMLDivElement | null) => {
         timelineRootRef.current = node;
-        const release = registerComposerInsetReader(node);
-        return () => {
-            timelineRootRef.current = null;
-            release?.();
-        };
     }, []);
-    const timelineRootStyle = React.useMemo((): React.CSSProperties & Record<'--chat-tail-reserve', string> => ({
-        '--chat-tail-reserve': floatingComposer
-            ? `calc(var(--chat-composer-tail-inset, ${tailDefaultPx}px) + var(--chat-floating-panel-reserve, 0px))`
-            : (isMobile ? '40px' : '10vh'),
+    const timelineRootStyle = React.useMemo((): React.CSSProperties => ({
         display: showingTranscript ? undefined : 'none',
-    }), [compactTail, floatingComposer, isMobile, showingTranscript, tailDefaultPx]);
-    useTimelineReveal({ timelineRootRef, scrollRef, revealGate, showingTranscript: transcriptVisible, endPinningReleased });
+    }), [showingTranscript]);
+    useTimelineReveal({ timelineRootRef, scrollRef, revealGate, showingTranscript: transcriptVisible, endPinningReleased, skipSettle: sessionIsWorking });
 
     const scrollContainerProps = React.useMemo(() => ({
         className: 'absolute inset-0 overflow-y-auto overflow-x-hidden z-0 chat-scroll overlay-scrollbar-target',
@@ -234,27 +234,29 @@ export const ChatViewport = React.memo(({
                     >
                         <ChatTranscriptContext.Provider value={tableExpansion}>
                             <ChatColumnSessionContext.Provider value={session}>
-                                <MessageList
-                                    key={currentSessionKey}
-                                    ref={messageListRef}
-                                    sessionKey={currentSessionId}
-                                    messages={renderedMessages}
-                                    sessionIsWorking={sessionIsWorking}
-                                    activeStreamingMessageId={streamingMessageId}
-                                    activeStreamingPhase={activeStreamingPhase}
-                                    retryOverlay={retryOverlay}
-                                    isLoadingOlder={isLoadingOlder}
-                                    scrollToBottom={scrollToBottom}
-                                    endPinningReleased={endPinningReleased}
-                                    directory={directory}
-                                    registerList={registerSessionList}
-                                    onIsAtEndChange={onIsAtEndChange}
-                                    onListMetricsChange={onListMetricsChange}
-                                    onTimelineDataChange={onTimelineDataChange}
-                                    listHeader={listHeader}
-                                    listFooter={listFooter}
-                                    scrollContainerProps={scrollContainerProps}
-                                />
+                                <ChatGuestMachine>
+                                    <MessageList
+                                        key={currentSessionKey}
+                                        ref={messageListRef}
+                                        sessionKey={currentSessionId}
+                                        messages={renderedMessages}
+                                        sessionIsWorking={sessionIsWorking}
+                                        activeStreamingMessageId={streamingMessageId}
+                                        activeStreamingPhase={activeStreamingPhase}
+                                        retryOverlay={retryOverlay}
+                                        isLoadingOlder={isLoadingOlder}
+                                        scrollToBottom={scrollToBottom}
+                                        endPinningReleased={endPinningReleased}
+                                        directory={directory}
+                                        registerList={registerSessionList}
+                                        onIsAtEndChange={onIsAtEndChange}
+                                        onListMetricsChange={onListMetricsChange}
+                                        onTimelineDataChange={onTimelineDataChange}
+                                        listHeader={listHeader}
+                                        listFooter={listFooter}
+                                        scrollContainerProps={scrollContainerProps}
+                                    />
+                                </ChatGuestMachine>
                             </ChatColumnSessionContext.Provider>
                         </ChatTranscriptContext.Provider>
                     </KeepAlive>
@@ -262,6 +264,7 @@ export const ChatViewport = React.memo(({
                     <div
                         aria-hidden="true"
                         className="chat-scroll-fade chat-scroll-fade--end"
+                        ref={attachEndFade}
                         style={endFadeStyle}
                     />
                     <OverlayScrollbar

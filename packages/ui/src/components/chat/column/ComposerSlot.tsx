@@ -14,6 +14,8 @@ import { registerFloatingPanelClearanceReader } from '@/components/chat/composer
 import ScrollToBottomButton from '../components/ScrollToBottomButton';
 import { StatusRowContainer } from '../StatusRowContainer';
 import { ChatInput } from '../ChatInput';
+import { ConversationContext } from '@/components/dictation/ConversationContext';
+import { BackgroundConversation, VoiceDestination } from './BackgroundConversation';
 import { PermissionDock } from '../PermissionDock';
 import { FormDock } from '../FormDock';
 import { MessageSelectionBar } from '../messageSelection/MessageSelectionBar';
@@ -181,13 +183,17 @@ export const ComposerSlot: React.FC<{
     const { pinned } = useChatColumnActions();
     const showConnectionNotice = useChatActionUnavailable() && active && !pinned;
     const keepComposerMounted = useSlotHasComposerRecording(recordingSlot);
+    const voice = React.useContext(ConversationContext);
+    const background = voice.detached ? voice.instance : null;
+    const fallback = promptReadOnly || messageSelectionActive;
+    const showDestination = background && fallback;
     return (
         <div
             ref={attachComposerSlot}
             data-composer-slot={floatingComposer ? 'floating' : 'flow'}
             className={cn(
                 'z-10 flex min-h-0',
-                showConnectionNotice && 'flex-col',
+                (showConnectionNotice || showDestination) && 'flex-col',
                 floatingComposer
                     ? 'absolute inset-x-0 bottom-0'
                     : 'relative',
@@ -206,6 +212,12 @@ export const ComposerSlot: React.FC<{
                 />
             )}
             {active && !pinned ? <ConnectionNoticeHost /> : null}
+            {background?.target.sessionId && (
+                <BackgroundConversation conversation={background} sessionId={background.target.sessionId} />
+            )}
+            {showDestination && background.target.sessionId && (
+                <VoiceDestination conversation={background} sessionId={background.target.sessionId} fallback={fallback} />
+            )}
             {promptReadOnly && messageSelectionActive && currentSessionId ? (
                 <div className="chat-input-column w-full pb-4">
                     <ComposerRecordingSlotContext.Provider value={recordingSlot}>

@@ -1,6 +1,6 @@
 {
   "name": "@openchamber/sdk",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "description": "Contract for OpenChamber guests: manifest parse and iframe host bridge.",
   "private": false,
   "license": "MIT",
@@ -51,12 +51,14 @@
     "scripts/check-guest.ts",
     "README.md",
     "API.md",
+    "PROJECT_KNOWLEDGE.md",
+    "WORKFLOW_RUNS.md",
     "DOCUMENTATION.md",
     "GUEST_SERVICES.md",
     "LICENSE"
   ],
   "dependencies": {
-    "@openuidev/lang-core": "1.0.2",
+    "@openuidev/lang-core": "1.3.0",
     "zod": "^4.3.6"
   }
 }

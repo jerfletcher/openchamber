@@ -913,8 +913,8 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
       }
 
       res.setHeader('content-type', result.contentType);
-      const visible = rootsOnlyWhenAsked(req.get('x-openchamber-roots-only'), hiddenSessions ? hiddenSessions.filterSessionList(result.payload) : result.payload);
-      const hostList = await overlayOwnedStateOnList(sanitizeSessionListPayload(visible));
+      const visible = hiddenSessions ? hiddenSessions.filterSessionList(result.payload) : result.payload;
+      const hostList = rootsOnlyWhenAsked(req.get('x-openchamber-roots-only'), await overlayOwnedStateOnList(sanitizeSessionListPayload(visible)));
       const listQuery = new URL(upstreamPath, 'http://localhost').searchParams;
       const scopedToDirectory = Boolean(listQuery.get('directory') || req.get('x-opencode-directory'));
       const merged: unknown = page.merge && mergeSpaceSessionList ? await mergeSpaceSessionList(hostList, page.limit, page.machineId) : hostList;

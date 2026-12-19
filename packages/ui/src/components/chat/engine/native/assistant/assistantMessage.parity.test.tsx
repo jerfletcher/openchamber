@@ -135,6 +135,7 @@ beforeEach(() => {
         HTMLAnchorElement: browser.HTMLAnchorElement, Event: browser.Event, CustomEvent: browser.CustomEvent,
         MouseEvent: browser.MouseEvent, KeyboardEvent: browser.KeyboardEvent, WheelEvent: browser.WheelEvent, Range: browser.Range,
         DOMParser: browser.DOMParser, XMLSerializer: browser.XMLSerializer,
+        isSecureContext: false, ClipboardItem: undefined,
         MutationObserver: browser.MutationObserver, ResizeObserver: browser.ResizeObserver,
         IntersectionObserver: browser.IntersectionObserver, getComputedStyle: browser.getComputedStyle.bind(browser),
         requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
@@ -400,11 +401,32 @@ test('step actions follow the text without inserting a turn footer', async () =>
     await compare({ ...assistant([response, tool('bash')], { finish: 'tool-calls' }),
         turnGroupingContext: { ...turn, isLastAssistantInTurn: false } });
 });
+test('the split image action follows the destination in both renderers', async () => {
+    class TestClipboardItem { constructor(readonly items: Record<string, Blob>) {} }
+    Object.defineProperty(globalThis, 'isSecureContext', { value: true });
+    Object.defineProperty(globalThis, 'ClipboardItem', { value: TestClipboardItem });
+    Object.defineProperty(browser.navigator, 'clipboard', { value: { write: async () => undefined } });
+    useUIStore.setState({ showSplitAssistantMessageActions: true, imageExportTarget: 'clipboard' });
+    const { native, react } = await draw({ ...assistant([response, tool('bash')], { finish: 'tool-calls' }),
+        turnGroupingContext: { ...turn, isLastAssistantInTurn: false } });
+    const nativeButton = native.querySelector('button[aria-label="Copy as image"]');
+    const reactButton = react.querySelector('button[aria-label="Copy as image"]');
+    expect(nativeButton?.getAttribute('data-row-tooltip')).toBe('Copy as image');
+    expect(reactButton).not.toBeNull();
+
+    await act(async () => useUIStore.setState({ imageExportTarget: 'both' }));
+    expect(nativeButton?.getAttribute('data-row-tooltip')).toBe('Save and copy image');
+    expect(reactButton?.getAttribute('aria-label')).toBe('Save and copy image');
+});
 test('each slice keeps its answer range, selection key and footer placement', async () => {
     const value = assistant([text(`${'A paragraph. '.repeat(160)}\n\nSecond paragraph.`)]);
     const boundary = { partId: 'text', offset: 12 * 80 };
     const first = await draw({ ...value, slice: { to: boundary, index: 0, count: 2 } });
     expect(markup(first.native)).toBe(markup(first.react));
+    // The transcript builds each slice row as its own view.
+    view?.element.remove();
+    view?.dispose();
+    view = undefined;
     const last = await draw({ ...value, slice: { from: boundary, index: 1, count: 2 } }, 'default', first.hub);
     expect(markup(last.native)).toBe(markup(last.react));
 });
