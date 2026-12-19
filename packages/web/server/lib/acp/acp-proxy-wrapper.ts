@@ -224,7 +224,9 @@ export const registerAcpProxyRoutes = (ctx: AcpProxyRouteContext): void => {
         payload: {
           text: promptData.text || '',
         },
-        delivery: userMsg?.delivery === 'queue' ? 'queue' : 'express',
+        delivery: userMsg?.delivery === 'queue'
+          ? 'queue'
+          : (userMsg?.delivery === 'steer' ? 'steer' : 'express'),
       };
       return res.json({ data: userInbox });
     } catch (err) {

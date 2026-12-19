@@ -53,6 +53,10 @@ export interface AcpSessionBridgeOptions extends AcpRuntimeOptions {
 
 interface TurnAbortController extends AbortController {
   finalizeOpenParts?: (endTime?: number) => void;
+  superseded?: boolean;
+  inPrompt?: boolean;
+  assistantMsg?: DynamicRecord;
+  assistantMsgId?: string;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Bridge session objects carry dynamic OpenChamber/ACP wire shapes.
@@ -262,6 +266,7 @@ export class AcpSessionBridge extends EventEmitter {
   eventHub: AcpBridgeEventHub | null;
   uiBroadcaster: ((payload: unknown) => void) | null;
   _eventSeq: number;
+  _msgSeq: number;
   _geminiDb?: DatabaseSync | null;
   _customGetGeminiDb?: (() => DatabaseSync | null) | undefined;
 
@@ -281,6 +286,7 @@ export class AcpSessionBridge extends EventEmitter {
     this.uiBroadcaster = typeof options.broadcastUiEvent === 'function' ? options.broadcastUiEvent : null;
     this._customGetGeminiDb = typeof options.getGeminiDb === 'function' ? options.getGeminiDb : undefined;
     this._eventSeq = 0;
+    this._msgSeq = 0;
     this.loadFromDisk();
     this.loadDeletedHistorical();
 
@@ -1709,7 +1715,8 @@ export class AcpSessionBridge extends EventEmitter {
     const now = Date.now();
     session.time = session.time || {};
     session.time.viewed = now;
-    const userMsgId = promptData.id || `msg_${now.toString(36)}_u`;
+    const msgSeq = ++this._msgSeq;
+    const userMsgId = promptData.id || `msg_${now.toString(36)}_${msgSeq}_u`;
     const userMsg: DynamicRecord = {
       id: userMsgId,
       sessionID: sessionId,
@@ -1720,7 +1727,10 @@ export class AcpSessionBridge extends EventEmitter {
       content: [{ id: `${userMsgId}:text:0`, sessionID: sessionId, messageID: userMsgId, type: 'text', text }],
     };
 
-    const isQueued = this.activeTurns.has(sessionId);
+    const activeCtrl = this.activeTurns.get(sessionId);
+    const canSteer = Boolean(activeCtrl && this._canSteerMidTurn(session, activeCtrl));
+    const isQueued = Boolean(activeCtrl && !canSteer);
+    const delivery = canSteer ? 'steer' : (isQueued ? 'queue' : 'express');
 
     this.emitEvent({
       type: 'session.inbox.enqueued',
@@ -1729,7 +1739,7 @@ export class AcpSessionBridge extends EventEmitter {
         inboxID: userMsgId,
         item: {
           type: 'user',
-          delivery: isQueued ? 'queue' : 'express',
+          delivery,
           payload: { text },
         },
       },
@@ -1743,8 +1753,54 @@ export class AcpSessionBridge extends EventEmitter {
       return { ...userMsg, delivery: 'queue' };
     }
 
+    if (canSteer && activeCtrl) {
+      this._supersedeActiveTurn(sessionId, activeCtrl, directory, now);
+    }
+
     this._deliverAndExecuteTurn(sessionId, session, userMsg, promptData, directory);
-    return { ...userMsg, delivery: 'express' };
+    return { ...userMsg, delivery };
+  }
+
+  _canSteerMidTurn(session: DynamicRecord, activeCtrl: TurnAbortController): boolean {
+    if (session?.agent !== 'antigravity') return false;
+    if (!activeCtrl.inPrompt || activeCtrl.signal.aborted || activeCtrl.superseded) return false;
+    const acpSessionId = session.acpSessionId;
+    if (!acpSessionId) return false;
+    if (typeof this.runtime.isSessionAlive === 'function') {
+      return this.runtime.isSessionAlive(acpSessionId);
+    }
+    return Boolean(this.runtime.getSession?.(acpSessionId));
+  }
+
+  _supersedeActiveTurn(
+    sessionId: string,
+    prevCtrl: TurnAbortController,
+    directory: string,
+    now = Date.now(),
+  ): void {
+    prevCtrl.superseded = true;
+    if (typeof prevCtrl.finalizeOpenParts === 'function') {
+      prevCtrl.finalizeOpenParts(now);
+    }
+    const prevAssistant = prevCtrl.assistantMsg;
+    const prevAssistantId = prevCtrl.assistantMsgId;
+    if (prevAssistant) {
+      prevAssistant.time = { ...(prevAssistant.time || {}), completed: now };
+      prevAssistant.finish = 'stop';
+    }
+    if (prevAssistantId) {
+      this.emitEvent({
+        type: 'session.step.ended',
+        data: {
+          sessionID: sessionId,
+          assistantMessageID: prevAssistantId,
+          finish: 'stop',
+          cost: prevAssistant?.cost || 0,
+          tokens: prevAssistant?.tokens || { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        created: now,
+      }, directory);
+    }
   }
 
   _deliverAndExecuteTurn(
@@ -1779,7 +1835,7 @@ export class AcpSessionBridge extends EventEmitter {
     }
 
     // 2. Assistant Message
-    const assistantMsgId = `msg_${(now + 1).toString(36)}_a`;
+    const assistantMsgId = `msg_${(now + 1).toString(36)}_${++this._msgSeq}_a`;
     const sessionAgent = session.agent || 'antigravity';
     const cfg = this.getAgentConfig(sessionAgent);
     const providerID = session.model?.providerID || cfg?.providerId || sessionAgent;
@@ -1842,6 +1898,8 @@ export class AcpSessionBridge extends EventEmitter {
     }, directory);
 
     const abortCtrl: TurnAbortController = new AbortController();
+    abortCtrl.assistantMsg = assistantMsg;
+    abortCtrl.assistantMsgId = assistantMsgId;
     this.activeTurns.set(sessionId, abortCtrl);
 
     // Launch background turn execution
@@ -1858,6 +1916,7 @@ export class AcpSessionBridge extends EventEmitter {
     files: unknown[] = [],
   ): Promise<void> {
     let acpSession: DynamicRecord | null = null;
+    let onAbort: (() => void) | null = null;
     const assistantMsgId = assistantMsg.id;
     let nextReasoningOrdinal = 0;
     let nextTextOrdinal = 0;
@@ -1921,7 +1980,7 @@ export class AcpSessionBridge extends EventEmitter {
 
       this._syncAcpSessionState(session, acpSession, directory);
 
-      if (abortCtrl.signal.aborted) return;
+      if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
 
       const rawModelId = session.model?.id || 'gemini-3.8-flash';
       const baseModelId = ACP_MODEL_NORM[rawModelId] || rawModelId;
@@ -1946,7 +2005,7 @@ export class AcpSessionBridge extends EventEmitter {
         }
       }
 
-      const onAbort = (): void => {
+      onAbort = (): void => {
         if (acpSession?.sessionId && typeof this.runtime.cancel === 'function') {
           this.runtime.cancel(acpSession.sessionId).catch(() => {});
         }
@@ -1973,8 +2032,9 @@ export class AcpSessionBridge extends EventEmitter {
         for (const notice of notices) this.emit('notice', { sessionID: sessionId, ...notice });
       }
 
+      abortCtrl.inPrompt = true;
       const promptResult = await this.runtime.prompt(acpSession.sessionId, promptBlocks, (chunk: DynamicRecord) => {
-        if (abortCtrl.signal.aborted) return;
+        if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
 
         if (this._applyAcpChunk(session, chunk, directory)) {
           return;
@@ -2087,7 +2147,20 @@ export class AcpSessionBridge extends EventEmitter {
         } else if (chunk.type === 'tool_update' && chunk.update) {
           const update = chunk.update as DynamicRecord;
           const callID = update.toolCallId || update.callID || update.id;
-          const toolPart = parts.find((p) => p.type === 'tool' && (p.callID === callID || p.id === callID));
+          let toolPart = parts.find((p) => p.type === 'tool' && (p.callID === callID || p.id === callID));
+          let targetAssistantMsgId = assistantMsgId;
+          if (!toolPart && callID && Array.isArray(session.messages)) {
+            for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+              const candidateMsg = session.messages[i];
+              if (candidateMsg?.type !== 'assistant' || !Array.isArray(candidateMsg.content)) continue;
+              const match = candidateMsg.content.find((p: DynamicRecord) => p.type === 'tool' && (p.callID === callID || p.id === callID));
+              if (match) {
+                toolPart = match;
+                targetAssistantMsgId = candidateMsg.id || assistantMsgId;
+                break;
+              }
+            }
+          }
           if (toolPart) {
             if (typeof update.kind === 'string' && update.kind) toolPart.kind = update.kind;
             if (typeof update.title === 'string' && update.title) toolPart.title = update.title;
@@ -2176,7 +2249,7 @@ export class AcpSessionBridge extends EventEmitter {
                 type: 'session.tool.updated',
                 data: {
                   sessionID: sessionId,
-                  assistantMessageID: assistantMsgId,
+                  assistantMessageID: targetAssistantMsgId,
                   id: toolPart.callID || toolPart.id,
                   name: toolPart.name,
                   status: update.status,
@@ -2198,7 +2271,7 @@ export class AcpSessionBridge extends EventEmitter {
                 type: 'session.tool.success',
                 data: {
                   sessionID: sessionId,
-                  assistantMessageID: assistantMsgId,
+                  assistantMessageID: targetAssistantMsgId,
                   id: toolPart.callID || toolPart.id,
                   content: toolPart.state.content,
                   ...(toolPart.state.metadata ? { metadata: toolPart.state.metadata } : {}),
@@ -2216,7 +2289,7 @@ export class AcpSessionBridge extends EventEmitter {
                 type: 'session.tool.failed',
                 data: {
                   sessionID: sessionId,
-                  assistantMessageID: assistantMsgId,
+                  assistantMessageID: targetAssistantMsgId,
                   id: toolPart.callID || toolPart.id,
                   error: toolPart.state.error,
                   content: toolPart.state.content,
@@ -2260,7 +2333,7 @@ export class AcpSessionBridge extends EventEmitter {
         }
       }) as DynamicRecord | undefined;
 
-      if (abortCtrl.signal.aborted) return;
+      if (abortCtrl.signal.aborted || abortCtrl.superseded || this.activeTurns.get(sessionId) !== abortCtrl) return;
 
       const completedTime = Date.now();
       for (const p of parts) {
@@ -2346,7 +2419,7 @@ export class AcpSessionBridge extends EventEmitter {
         properties: { sessionID: sessionId, outcome: 'succeeded' },
       }, directory);
     } catch (err) {
-      if (abortCtrl.signal.aborted) return;
+      if (abortCtrl.signal.aborted || abortCtrl.superseded || this.activeTurns.get(sessionId) !== abortCtrl) return;
       const failedTime = Date.now();
       const structuredError = { type: 'Error', message: err instanceof Error ? err.message : String(err) };
       for (const p of parts) {
@@ -2413,21 +2486,28 @@ export class AcpSessionBridge extends EventEmitter {
         properties: { sessionID: sessionId, outcome: 'failed' },
       }, directory);
     } finally {
-      this.activeTurns.delete(sessionId);
-      if (session?.time) delete session.time.busy;
-      // A finished turn cannot still be waiting on the user: a prompt left over
-      // would show forever and then 404 when answered. `cancelled` is the only
-      // honest answer for a request nobody can act on any more.
-      this.cancelPermissions(sessionId);
-      this.cancelQuestions(sessionId);
-      // Do NOT close acpSession! Keep ACP session alive across turns for conversation memory!
-      if (!abortCtrl.signal.aborted) {
-        const queue = this.pendingTurns.get(sessionId);
-        if (queue && queue.length > 0) {
-          const nextTurn = queue.shift();
-          if (queue.length === 0) this.pendingTurns.delete(sessionId);
-          if (nextTurn) {
-            this._deliverAndExecuteTurn(sessionId, session, nextTurn.userMsg, nextTurn.promptData, nextTurn.directory);
+      abortCtrl.inPrompt = false;
+      if (onAbort) {
+        abortCtrl.signal.removeEventListener('abort', onAbort);
+      }
+      const isCurrentTurn = this.activeTurns.get(sessionId) === abortCtrl;
+      if (isCurrentTurn) {
+        this.activeTurns.delete(sessionId);
+        if (session?.time) delete session.time.busy;
+        // A finished turn cannot still be waiting on the user: a prompt left over
+        // would show forever and then 404 when answered. `cancelled` is the only
+        // honest answer for a request nobody can act on any more.
+        this.cancelPermissions(sessionId);
+        this.cancelQuestions(sessionId);
+        // Do NOT close acpSession! Keep ACP session alive across turns for conversation memory!
+        if (!abortCtrl.signal.aborted && !abortCtrl.superseded) {
+          const queue = this.pendingTurns.get(sessionId);
+          if (queue && queue.length > 0) {
+            const nextTurn = queue.shift();
+            if (queue.length === 0) this.pendingTurns.delete(sessionId);
+            if (nextTurn) {
+              this._deliverAndExecuteTurn(sessionId, session, nextTurn.userMsg, nextTurn.promptData, nextTurn.directory);
+            }
           }
         }
       }

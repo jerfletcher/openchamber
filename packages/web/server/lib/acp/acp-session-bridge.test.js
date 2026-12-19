@@ -1764,4 +1764,164 @@ describe('AcpSessionBridge time.viewed persistence', () => {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('steers immediately on antigravity when a turn is already inPrompt and routes late tool_update to the earlier message', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-steer-'));
+    try {
+      const runtime = new MockRuntime();
+      const cancelCalls = [];
+      runtime.cancel = async (sid) => { cancelCalls.push(sid); };
+      const prompts = [];
+      runtime.prompt = (_sid, blocks, onChunk) => new Promise((resolve, reject) => {
+        const text = blocks.map((b) => b.text || '').join('');
+        prompts.push({ text, onChunk, resolve, reject });
+      });
+
+      const bridge = new AcpSessionBridge({ runtime, dataDir });
+      const events = [];
+      bridge.subscribeEvent((evt) => events.push(evt));
+
+      const session = bridge.createSession({ id: 'ses_agy_steer_1', directory: '/repo/steer', agent: 'antigravity' });
+      const first = await bridge.startTurn(session.id, { text: 'Start background task' });
+      expect(first.delivery).toBe('express');
+      await new Promise((r) => setTimeout(r, 15));
+      expect(prompts).toHaveLength(1);
+
+      // Start a tool call in Turn 1
+      prompts[0].onChunk({ type: 'tool', tool: { toolCallId: 'bg_tool_1', kind: 'execute', title: 'sleep 4' } });
+      const asst1 = session.messages.find((m) => m.type === 'assistant');
+      expect(asst1).toBeDefined();
+
+      // Send Turn 2 mid-turn while Turn 1 is inPrompt
+      const second = await bridge.startTurn(session.id, { text: 'Quick question?' });
+      expect(second.delivery).toBe('steer');
+      expect(second.id).not.toBe(first.id);
+      expect(cancelCalls).toEqual([]);
+      expect(events.some((e) => e.type === 'session.inbox.enqueued' && e.data?.inboxID === second.id && e.data?.item?.delivery === 'steer')).toBe(true);
+      await new Promise((r) => setTimeout(r, 15));
+      expect(prompts).toHaveLength(2);
+
+      // Turn 1 resolves (preempted by agy) — must NOT emit session.idle or clear activeTurns/busy
+      prompts[0].resolve({ stopReason: 'end_turn', usage: {} });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(bridge.activeTurns.has(session.id)).toBe(true);
+      expect(session.time.busy).toBeDefined();
+      expect(events.some((e) => e.type === 'session.idle')).toBe(false);
+
+      // Late tool_update arrives during Turn 2 for Turn 1's tool
+      prompts[1].onChunk({ type: 'tool_update', update: { toolCallId: 'bg_tool_1', status: 'completed', content: ['DONE'] } });
+      const toolPart = asst1.content.find((p) => p.callID === 'bg_tool_1');
+      expect(toolPart?.state?.status).toBe('completed');
+      expect(events.some((e) => e.type === 'session.tool.success' && e.data?.id === 'bg_tool_1' && e.data?.assistantMessageID === asst1.id)).toBe(true);
+
+      // Turn 2 completes cleanly
+      prompts[1].onChunk({ type: 'text', delta: '4' });
+      prompts[1].resolve({ stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 2, thoughtTokens: 0, cachedReadTokens: 0, cachedWriteTokens: 0 } });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(bridge.activeTurns.has(session.id)).toBe(false);
+      expect(session.time.busy).toBeUndefined();
+      expect(session.outcome).toBe('succeeded');
+      expect(events.filter((e) => e.type === 'session.idle')).toHaveLength(1);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('prevents stale/superseded turn errors and late abort settlements from clobbering a newer turn', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-stale-clobber-'));
+    try {
+      const runtime = new MockRuntime();
+      const prompts = [];
+      runtime.prompt = (_sid, blocks, onChunk) => new Promise((resolve, reject) => {
+        prompts.push({ text: blocks.map((b) => b.text || '').join(''), onChunk, resolve, reject });
+      });
+
+      const bridge = new AcpSessionBridge({ runtime, dataDir });
+      const events = [];
+      bridge.subscribeEvent((evt) => events.push(evt));
+
+      const session = bridge.createSession({ id: 'ses_agy_stale_1', directory: '/repo/stale', agent: 'antigravity' });
+
+      // Rapid steer + error in superseded turn
+      const u1 = await bridge.startTurn(session.id, { text: 't1' });
+      await new Promise((r) => setTimeout(r, 15));
+      const u2 = await bridge.startTurn(session.id, { text: 't2' });
+      const u3 = await bridge.startTurn(session.id, { text: 't3' });
+      expect(new Set([u1.id, u2.id, u3.id]).size).toBe(3);
+
+      prompts[0].reject(new Error('late t1 error'));
+      await new Promise((r) => setTimeout(r, 15));
+      expect(bridge.activeTurns.has(session.id)).toBe(true);
+      expect(session.outcome).toBeUndefined();
+      expect(events.some((e) => e.type === 'session.execution.failed')).toBe(false);
+
+      // Abort current turn and immediately start a new turn
+      expect(bridge.abortTurn(session.id)).toBe(true);
+      const u4 = await bridge.startTurn(session.id, { text: 't4' });
+      await new Promise((r) => setTimeout(r, 15));
+      const activeAfterU4 = bridge.activeTurns.get(session.id);
+      expect(activeAfterU4).toBeDefined();
+
+      // Aborted prompt settles later — must NOT delete u4 from activeTurns
+      prompts[prompts.length - 2]?.resolve({ stopReason: 'cancelled' });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(bridge.activeTurns.get(session.id)).toBe(activeAfterU4);
+      expect(session.time.busy).toBeDefined();
+
+      // Finish u4
+      prompts[prompts.length - 1].onChunk({ type: 'text', delta: 'ok' });
+      prompts[prompts.length - 1].resolve({ stopReason: 'end_turn', usage: {} });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(u4.id).toBeDefined();
+      expect(bridge.activeTurns.has(session.id)).toBe(false);
+      expect(session.time.busy).toBeUndefined();
+      expect(session.outcome).toBe('succeeded');
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps queueing mid-turn prompts for non-antigravity ACP agents even while inPrompt', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-claude-queue-'));
+    try {
+      const runtime = new MockRuntime();
+      const prompts = [];
+      runtime.prompt = (_sid, blocks, onChunk) => new Promise((resolve) => {
+        prompts.push({ text: blocks.map((b) => b.text || '').join(''), onChunk, resolve });
+      });
+
+      const bridge = new AcpSessionBridge({ runtime, dataDir });
+      const session = bridge.createSession({ id: 'ses_acp_claude-code_q1', directory: '/repo/c', agent: 'claude-code' });
+      const first = await bridge.startTurn(session.id, { text: 'First' });
+      expect(first.delivery).toBe('express');
+      await new Promise((r) => setTimeout(r, 15));
+      expect(prompts).toHaveLength(1);
+
+      const second = await bridge.startTurn(session.id, { text: 'Second' });
+      expect(second.delivery).toBe('queue');
+      expect(bridge.getPendingInbox(session.id)).toHaveLength(1);
+      expect(prompts).toHaveLength(1);
+
+      prompts[0].resolve({ usage: {} });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(prompts).toHaveLength(2);
+      prompts[1].resolve({ usage: {} });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(bridge.activeTurns.has(session.id)).toBe(false);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

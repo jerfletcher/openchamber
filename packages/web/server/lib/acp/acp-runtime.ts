@@ -122,6 +122,8 @@ export interface AcpSessionRecord {
   createdAt: number;
   updatedAt: number;
   busy?: boolean;
+  inFlightPromptCount?: number;
+  activePromptToken?: symbol | null;
   messages: Array<Record<string, unknown>>;
   pendingPermissions: Map<string, AcpPendingPermissionRecord>;
   pendingQuestions: Map<string, AcpPendingQuestionRecord>;
@@ -888,6 +890,9 @@ export class AcpRuntime extends EventEmitter {
     }
     session.updatedAt = Date.now();
     session.lastUsedAt = Date.now();
+    const promptToken = Symbol('prompt');
+    session.inFlightPromptCount = (session.inFlightPromptCount ?? 0) + 1;
+    session.activePromptToken = promptToken;
     session.busy = true;
 
     const userMsg = { id: `msg_${Date.now()}_u`, role: 'user', text: plainText, createdAt: Date.now() };
@@ -899,25 +904,42 @@ export class AcpRuntime extends EventEmitter {
 
     let unsub: (() => void) | null = null;
     if (onChunk) {
+      const isActivePrompt = () => session.activePromptToken === promptToken;
       const handler = (delta: string) => {
+        if (!isActivePrompt()) return;
         assistantText += delta;
         onChunk({ type: 'text', delta });
       };
       const thoughtHandler = (delta: string) => {
+        if (!isActivePrompt()) return;
         assistantThought += delta;
         onChunk({ type: 'thought', delta });
       };
       const toolHandler = (tool: Record<string, unknown>) => {
+        if (!isActivePrompt()) return;
         assistantTools.push(tool);
         onChunk({ type: 'tool', tool });
       };
       const toolUpdateHandler = (update: unknown) => {
+        if (!isActivePrompt()) return;
         onChunk({ type: 'tool_update', update });
       };
-      const planHandler = (entries: AcpPlanEntryNormalized[]) => onChunk({ type: 'plan', entries });
-      const modeHandler = (modeId: string | null) => onChunk({ type: 'mode', modeId });
-      const configHandler = (configOptions: AcpConfigOptionNormalized[]) => onChunk({ type: 'config_options', configOptions });
-      const commandsHandler = (availableCommands: AcpCommandNormalized[]) => onChunk({ type: 'commands', availableCommands });
+      const planHandler = (entries: AcpPlanEntryNormalized[]) => {
+        if (!isActivePrompt()) return;
+        onChunk({ type: 'plan', entries });
+      };
+      const modeHandler = (modeId: string | null) => {
+        if (!isActivePrompt()) return;
+        onChunk({ type: 'mode', modeId });
+      };
+      const configHandler = (configOptions: AcpConfigOptionNormalized[]) => {
+        if (!isActivePrompt()) return;
+        onChunk({ type: 'config_options', configOptions });
+      };
+      const commandsHandler = (availableCommands: AcpCommandNormalized[]) => {
+        if (!isActivePrompt()) return;
+        onChunk({ type: 'commands', availableCommands });
+      };
 
       session.emitter.on('text_delta', handler);
       session.emitter.on('thought_delta', thoughtHandler);
@@ -958,7 +980,13 @@ export class AcpRuntime extends EventEmitter {
 
       return result as { text?: string; usage?: Record<string, number> };
     } finally {
-      session.busy = false;
+      session.inFlightPromptCount = Math.max(0, (session.inFlightPromptCount ?? 1) - 1);
+      if (session.activePromptToken === promptToken) {
+        session.activePromptToken = null;
+      }
+      if (session.inFlightPromptCount === 0) {
+        session.busy = false;
+      }
       session.lastUsedAt = Date.now();
       if (unsub) unsub();
     }
