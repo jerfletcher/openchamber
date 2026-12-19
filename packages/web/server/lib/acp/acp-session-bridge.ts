@@ -32,6 +32,134 @@ const ACP_MODEL_NORM: Record<string, string> = {
 
 const ACP_VARIANTS = new Set(['low', 'medium', 'high']);
 
+const MAX_PERSISTED_TOOL_OUTPUT_CHARS = 32 * 1024;
+const SAVE_DEBOUNCE_MS = 250;
+const BACKUP_SIZE_THRESHOLD_BYTES = 20 * 1024 * 1024;
+
+const dirtyBridges = new Set<AcpSessionBridge>();
+let exitFlushRegistered = false;
+
+function registerDirtyBridge(bridge: AcpSessionBridge): void {
+  dirtyBridges.add(bridge);
+  if (!exitFlushRegistered) {
+    exitFlushRegistered = true;
+    process.on('exit', () => {
+      for (const b of Array.from(dirtyBridges)) {
+        b.flushToDiskSync();
+      }
+    });
+  }
+}
+
+function truncatePersistedText(text: string, maxChars = MAX_PERSISTED_TOOL_OUTPUT_CHARS): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)}\n...[truncated ${text.length - maxChars} chars for disk persistence]`;
+}
+
+function compactToolPartForDisk(part: DynamicRecord): DynamicRecord {
+  const out: DynamicRecord = { ...part };
+  if (!out.state || typeof out.state !== 'object') return out;
+  const st: DynamicRecord = { ...(out.state as DynamicRecord) };
+
+  if (st.metadata && typeof st.metadata === 'object' && !Array.isArray(st.metadata)) {
+    const md: DynamicRecord = { ...(st.metadata as DynamicRecord) };
+    if (out.rawInput !== undefined && md.rawInput !== undefined) {
+      delete md.rawInput;
+    }
+    if (md.diffs !== undefined || md.filediff !== undefined) {
+      delete md.filediff;
+      delete md.diffs;
+      if (typeof st.output === 'string' && st.output.trim().length > 0) {
+        delete md.diff;
+      } else if (typeof md.diff === 'string') {
+        md.diff = truncatePersistedText(md.diff);
+      }
+    }
+    if (Object.keys(md).length > 0) {
+      st.metadata = md;
+    } else {
+      delete st.metadata;
+    }
+  }
+
+  if (typeof st.output === 'string' && st.output.length > 0 && Array.isArray(st.content)) {
+    const joined = st.content
+      .map((item: unknown) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const rec = item as DynamicRecord;
+          if (rec.content && typeof rec.content === 'object' && typeof rec.content.text === 'string') {
+            return rec.content.text;
+          }
+          if (typeof rec.text === 'string') return rec.text;
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n');
+    if (!joined || joined.trim() === st.output.trim() || st.output.includes(joined.trim())) {
+      delete st.content;
+    }
+  }
+
+  if (st.input !== undefined && out.rawInput !== undefined) {
+    try {
+      if (JSON.stringify(out.rawInput) === JSON.stringify(st.input)) {
+        delete out.rawInput;
+      }
+    } catch {
+      // Ignore non-serializable inputs
+    }
+  }
+
+  if (typeof st.output === 'string') {
+    st.output = truncatePersistedText(st.output);
+  }
+
+  if (Array.isArray(st.content)) {
+    st.content = st.content.map((item: unknown) => {
+      if (!item || typeof item !== 'object') return item;
+      const rec = item as DynamicRecord;
+      if (typeof rec.text === 'string' && rec.text.length > MAX_PERSISTED_TOOL_OUTPUT_CHARS) {
+        return { ...rec, text: truncatePersistedText(rec.text) };
+      }
+      if (rec.content && typeof rec.content === 'object' && typeof rec.content.text === 'string' && rec.content.text.length > MAX_PERSISTED_TOOL_OUTPUT_CHARS) {
+        return { ...rec, content: { ...rec.content, text: truncatePersistedText(rec.content.text) } };
+      }
+      return item;
+    });
+  }
+
+  out.state = st;
+  return out;
+}
+
+export function serializeSessionForDisk(session: DynamicRecord): DynamicRecord {
+  if (!Array.isArray(session.messages) || session.messages.length === 0) {
+    return session;
+  }
+  let changedAnyMsg = false;
+  const messages = session.messages.map((msg: unknown) => {
+    if (!msg || typeof msg !== 'object') return msg;
+    const m = msg as DynamicRecord;
+    const field = Array.isArray(m.content) ? 'content' : (Array.isArray(m.parts) ? 'parts' : null);
+    if (!field) return msg;
+    const list = m[field] as unknown[];
+    let changed = false;
+    const nextList = list.map((item: unknown) => {
+      if (item && typeof item === 'object' && (item as DynamicRecord).type === 'tool') {
+        changed = true;
+        return compactToolPartForDisk(item as DynamicRecord);
+      }
+      return item;
+    });
+    if (!changed) return msg;
+    changedAnyMsg = true;
+    return { ...m, [field]: nextList };
+  });
+  return changedAnyMsg ? { ...session, messages } : session;
+}
+
 export interface AcpBridgeNotice {
   capability: string;
   kind: string;
@@ -269,6 +397,12 @@ export class AcpSessionBridge extends EventEmitter {
   _msgSeq: number;
   _geminiDb?: DatabaseSync | null;
   _customGetGeminiDb?: (() => DatabaseSync | null) | undefined;
+  _saveTimer: ReturnType<typeof setTimeout> | null;
+  _saveDirty: boolean;
+  _saveInFlight: Promise<void> | null;
+  _saveSeq: number;
+  _checkedLegacyBackup: boolean;
+  _saveDebounceMs: number;
 
   constructor(options: AcpSessionBridgeOptions = {}) {
     super();
@@ -287,6 +421,12 @@ export class AcpSessionBridge extends EventEmitter {
     this._customGetGeminiDb = typeof options.getGeminiDb === 'function' ? options.getGeminiDb : undefined;
     this._eventSeq = 0;
     this._msgSeq = 0;
+    this._saveTimer = null;
+    this._saveDirty = false;
+    this._saveInFlight = null;
+    this._saveSeq = 0;
+    this._checkedLegacyBackup = false;
+    this._saveDebounceMs = SAVE_DEBOUNCE_MS;
     this.loadFromDisk();
     this.loadDeletedHistorical();
 
@@ -1092,15 +1232,135 @@ export class AcpSessionBridge extends EventEmitter {
     }
   }
 
+  _serializeSessionsPayload(): string {
+    const data = Array.from(this.sessions.values())
+      .filter((s) => !s.isHistoricalGemini)
+      .map((s) => serializeSessionForDisk(s));
+    return JSON.stringify(data);
+  }
+
+  _makeBackupPath(): string {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    return `${this.storageFile}.bak-${stamp}`;
+  }
+
   saveToDisk(): void {
+    this._saveDirty = true;
+    registerDirtyBridge(this);
+    if (this._saveTimer) return;
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      void this._flushToDiskAsync();
+    }, this._saveDebounceMs);
+    if (typeof this._saveTimer.unref === 'function') {
+      this._saveTimer.unref();
+    }
+  }
+
+  async flushToDisk(): Promise<void> {
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+    }
+    if (this._saveInFlight) {
+      await this._saveInFlight;
+    }
+    if (this._saveDirty) {
+      await this._flushToDiskAsync();
+    }
+  }
+
+  async _flushToDiskAsync(): Promise<void> {
+    if (this._saveInFlight) {
+      await this._saveInFlight;
+      if (!this._saveDirty) return;
+    }
+    const run = async () => {
+      while (this._saveDirty) {
+        this._saveDirty = false;
+        const payload = this._serializeSessionsPayload();
+        const tmpFile = `${this.storageFile}.${process.pid}.${++this._saveSeq}.tmp`;
+        try {
+          await fs.promises.mkdir(this.dataDir, { recursive: true });
+          if (!this._checkedLegacyBackup) {
+            this._checkedLegacyBackup = true;
+            try {
+              const st = await fs.promises.stat(this.storageFile);
+              const nextBytes = Buffer.byteLength(payload, 'utf8');
+              if (st.size >= BACKUP_SIZE_THRESHOLD_BYTES && nextBytes < st.size / 2) {
+                const bakPath = this._makeBackupPath();
+                await fs.promises.copyFile(this.storageFile, bakPath);
+                console.info(
+                  `[acp-bridge] Backed up legacy sessions file (${(st.size / (1024 * 1024)).toFixed(1)} MB) to ${bakPath} before compacting to ${(nextBytes / (1024 * 1024)).toFixed(1)} MB`,
+                );
+              }
+            } catch {
+              // Storage file may not exist yet
+            }
+          }
+          await fs.promises.writeFile(tmpFile, payload, 'utf8');
+          await fs.promises.rename(tmpFile, this.storageFile);
+        } catch (err) {
+          console.warn('[acp-bridge] Failed to save sessions to disk:', err instanceof Error ? err.message : String(err));
+          try {
+            await fs.promises.unlink(tmpFile);
+          } catch {
+            // Ignore cleanup failure
+          }
+        }
+      }
+      dirtyBridges.delete(this);
+    };
+    this._saveInFlight = run();
+    try {
+      await this._saveInFlight;
+    } finally {
+      this._saveInFlight = null;
+    }
+  }
+
+  flushToDiskSync(): void {
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+    }
+    if (!this._saveDirty) {
+      dirtyBridges.delete(this);
+      return;
+    }
+    this._saveDirty = false;
+    dirtyBridges.delete(this);
+    const tmpFile = `${this.storageFile}.${process.pid}.${++this._saveSeq}.tmp`;
     try {
       if (!fs.existsSync(this.dataDir)) {
         fs.mkdirSync(this.dataDir, { recursive: true });
       }
-      const data = Array.from(this.sessions.values()).filter(s => !s.isHistoricalGemini);
-      fs.writeFileSync(this.storageFile, JSON.stringify(data, null, 2), 'utf8');
+      const payload = this._serializeSessionsPayload();
+      if (!this._checkedLegacyBackup && fs.existsSync(this.storageFile)) {
+        this._checkedLegacyBackup = true;
+        try {
+          const st = fs.statSync(this.storageFile);
+          const nextBytes = Buffer.byteLength(payload, 'utf8');
+          if (st.size >= BACKUP_SIZE_THRESHOLD_BYTES && nextBytes < st.size / 2) {
+            const bakPath = this._makeBackupPath();
+            fs.copyFileSync(this.storageFile, bakPath);
+            console.info(
+              `[acp-bridge] Backed up legacy sessions file (${(st.size / (1024 * 1024)).toFixed(1)} MB) to ${bakPath} before compacting to ${(nextBytes / (1024 * 1024)).toFixed(1)} MB`,
+            );
+          }
+        } catch {
+          // Ignore stat/backup errors
+        }
+      }
+      fs.writeFileSync(tmpFile, payload, 'utf8');
+      fs.renameSync(tmpFile, this.storageFile);
     } catch (err) {
       console.warn('[acp-bridge] Failed to save sessions to disk:', err instanceof Error ? err.message : String(err));
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // Ignore cleanup failure
+      }
     }
   }
 
@@ -1128,14 +1388,16 @@ export class AcpSessionBridge extends EventEmitter {
     if (!session && typeof sessionId === 'string' && (sessionId.startsWith('ses_agy_') || sessionId.startsWith('ses_acp_') || this.isHistoricalGeminiId(sessionId))) {
       session = this.loadHistoricalSession(sessionId);
     }
+    const transcriptConvId = session && typeof session.geminiConvId === 'string' && session.geminiConvId
+      ? session.geminiConvId
+      : (session && typeof session.acpSessionId === 'string' && session.acpSessionId ? session.acpSessionId : '');
     if (
       session
-      && typeof session.geminiConvId === 'string'
-      && session.geminiConvId
+      && transcriptConvId
       && (!Array.isArray(session.messages) || session.messages.length === 0)
       && !this.activeTurns.has(sessionId)
     ) {
-      const loaded = this.loadTranscriptMessages(session.geminiConvId, sessionId);
+      const loaded = this.loadTranscriptMessages(transcriptConvId, sessionId);
       if (loaded.length > 0) {
         session.messages = loaded;
       }

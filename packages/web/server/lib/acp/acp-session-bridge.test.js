@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
-import { AcpSessionBridge, buildPromptBlocks, buildPromptPayload } from './acp-session-bridge.js';
+import { AcpSessionBridge, buildPromptBlocks, buildPromptPayload, serializeSessionForDisk } from './acp-session-bridge.js';
 import EventEmitter from 'events';
 
 class MockRuntime extends EventEmitter {
@@ -1645,6 +1645,7 @@ describe('AcpSessionBridge time.viewed persistence', () => {
       const ok = bridge.updateSession(created.id, { time: { viewed: newViewed } });
       expect(ok).toBe(true);
       expect(bridge.sessions.get(created.id).time.viewed).toBe(newViewed);
+      await bridge.flushToDisk();
 
       // Reload from disk and verify viewed persisted
       const bridgeReloaded = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
@@ -1922,6 +1923,142 @@ describe('AcpSessionBridge time.viewed persistence', () => {
       expect(bridge.activeTurns.has(session.id)).toBe(false);
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('AcpSessionBridge async atomic persistence & compaction', () => {
+  it('compacts duplicate tool diff/rawInput/content fields and caps huge outputs without mutating live memory', () => {
+    const hugeOutput = 'x'.repeat(40 * 1024);
+    const liveSession = {
+      id: 'ses_compact_1',
+      agent: 'antigravity',
+      messages: [
+        {
+          id: 'msg_1',
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool',
+              tool: 'edit_file',
+              rawInput: { Path: '/a.ts', Target: 'old', Replacement: 'new' },
+              state: {
+                status: 'completed',
+                input: { Path: '/a.ts', Target: 'old', Replacement: 'new' },
+                output: '--- a/a.ts\n+++ b/a.ts\n-old\n+new',
+                content: [{ type: 'text', text: '--- a/a.ts\n+++ b/a.ts\n-old\n+new' }],
+                metadata: {
+                  title: 'edit_file',
+                  rawInput: { Path: '/a.ts', Target: 'old', Replacement: 'new' },
+                  diffs: [{ path: '/a.ts', oldText: 'old', newText: 'new', unified: '--- a/a.ts\n+++ b/a.ts\n-old\n+new' }],
+                  diff: '--- a/a.ts\n+++ b/a.ts\n-old\n+new',
+                  filediff: { file: '/a.ts', before: 'old', after: 'new' },
+                },
+              },
+            },
+            {
+              type: 'tool',
+              tool: 'run_command',
+              state: {
+                status: 'completed',
+                output: hugeOutput,
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const compacted = serializeSessionForDisk(liveSession);
+    const editDisk = compacted.messages[0].content[0];
+    expect(editDisk.rawInput).toBeUndefined();
+    expect(editDisk.state.content).toBeUndefined();
+    expect(editDisk.state.metadata.rawInput).toBeUndefined();
+    expect(editDisk.state.metadata.diffs).toBeUndefined();
+    expect(editDisk.state.metadata.diff).toBeUndefined();
+    expect(editDisk.state.metadata.filediff).toBeUndefined();
+    expect(editDisk.state.metadata.title).toBe('edit_file');
+    expect(editDisk.state.output).toContain('--- a/a.ts');
+
+    const cmdDisk = compacted.messages[0].content[1];
+    expect(cmdDisk.state.output.length).toBeLessThan(hugeOutput.length);
+    expect(cmdDisk.state.output).toContain('truncated');
+
+    // Live in-memory session must remain completely intact for UI diff viewer
+    const editLive = liveSession.messages[0].content[0];
+    expect(editLive.state.metadata.filediff).toEqual({ file: '/a.ts', before: 'old', after: 'new' });
+    expect(editLive.state.metadata.diffs).toHaveLength(1);
+    expect(editLive.state.content).toHaveLength(1);
+    expect(liveSession.messages[0].content[1].state.output.length).toBe(hugeOutput.length);
+  });
+
+  it('writes atomically via async debounce and leaves no temp files behind', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-atomic-save-'));
+    try {
+      const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      const created = bridge.createSession({ id: 'ses_atomic_1', directory: '/repo/a', agent: 'antigravity' });
+      bridge.updateSession(created.id, { title: 'Updated Title' });
+      await bridge.flushToDisk();
+
+      const files = fs.readdirSync(dataDir);
+      expect(files).toContain('acp-sessions.json');
+      expect(files.filter((f) => f.endsWith('.tmp'))).toHaveLength(0);
+
+      const savedRaw = fs.readFileSync(path.join(dataDir, 'acp-sessions.json'), 'utf8');
+      // Compact JSON (no pretty-print newlines)
+      expect(savedRaw.includes('\n')).toBe(false);
+      const parsed = JSON.parse(savedRaw);
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0].title).toBe('Updated Title');
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to acpSessionId when lazy-loading transcript.jsonl in getSession', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-lazy-home-'));
+    const dataDir = path.join(tmpHome, 'data');
+    const convId = 'test-conv-lazy-123';
+    const logsDir = path.join(tmpHome, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    const prevHome = process.env.HOME;
+    process.env.HOME = tmpHome;
+    try {
+      fs.mkdirSync(logsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(logsDir, 'transcript.jsonl'),
+        [
+          JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T00:00:00Z', content: '<USER_REQUEST>hello from gemini</USER_REQUEST>' }),
+          JSON.stringify({ step_index: 1, source: 'MODEL', created_at: '2026-12-08T00:00:01Z', content: 'hi back' }),
+        ].join('\n'),
+        'utf8',
+      );
+
+      const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      bridge.sessions.set('ses_lazy_acp_1', {
+        id: 'ses_lazy_acp_1',
+        acpSessionId: convId,
+        title: 'Lazy Session',
+        agent: 'antigravity',
+        directory: '/repo/l',
+        location: { directory: '/repo/l' },
+        time: { created: 1, updated: 1 },
+        messages: [],
+      });
+
+      const loaded = bridge.getSession('ses_lazy_acp_1');
+      expect(loaded).not.toBeNull();
+      expect(loaded.messages.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      process.env.HOME = prevHome;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
     }
   });
 });
