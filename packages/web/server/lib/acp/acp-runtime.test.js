@@ -946,4 +946,47 @@ describe('AcpRuntime session_info_update title forwarding', () => {
 
     runtime.closeSession(session.sessionId);
   });
+
+  it('probes live availableModels via mock ACP agent without leaving open sessions', async () => {
+    const LIVE_MODELS_SCRIPT = `
+const readline = require('node:readline');
+const send = (m) => console.log(JSON.stringify(m));
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: 'Mock AGY', version: '1' } } });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        sessionId: 'probe-1',
+        models: {
+          currentModelId: 'gemini-4-neon-xhigh',
+          availableModels: [
+            { modelId: 'gemini-4-neon-xhigh', name: 'Gemini Neon (XHigh)' },
+            { modelId: 'claude-sonnet-5-5-medium', name: 'Claude Sonnet 5.5 (Medium)' },
+          ],
+        },
+      },
+    });
+  }
+});
+`;
+    const runtime = new AcpRuntime({ agents: [mockAgent(LIVE_MODELS_SCRIPT)], idleTtlMs: 0 });
+    runtimes.push(runtime);
+
+    const events = [];
+    runtime.on('agent_models_updated', (ev) => events.push(ev));
+
+    const probed = await runtime.probeAgentModels('mock-acp', { cwd: process.cwd(), timeoutMs: 3000 });
+    expect(probed?.map((m) => m.id)).toEqual(['gemini-4-neon-xhigh', 'claude-sonnet-5-5-medium']);
+    expect(runtime.getAgentConfig('mock-acp')?.defaultModel).toBe('gemini-4-neon-xhigh');
+    expect(events).toHaveLength(1);
+    expect(runtime.activeSessions.size).toBe(0);
+  });
 });

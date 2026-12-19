@@ -177,6 +177,7 @@ export interface AcpSessionBridgeOptions extends AcpRuntimeOptions {
   eventHub?: AcpBridgeEventHub | null;
   broadcastUiEvent?: ((payload: unknown) => void) | null;
   getGeminiDb?: () => DatabaseSync | null;
+  warmUpModels?: boolean;
 }
 
 interface TurnAbortController extends AbortController {
@@ -436,7 +437,27 @@ export class AcpSessionBridge extends EventEmitter {
       this.runtime.on('question_request', (request: AcpPendingQuestionRecord) => this.handleQuestionRequest(request));
       this.runtime.on('question_settled', (settled: { requestId: string; sessionId: string; outcome: DynamicRecord }) => this.handleQuestionSettled(settled));
       this.runtime.on('session_title', (update: { sessionId?: string; title?: string }) => this.handleSessionTitle(update));
+      this.runtime.on('agent_models_updated', (update: { agentId?: string; models?: unknown[]; defaultModel?: string }) => {
+        this.emitEvent({
+          type: 'openchamber:acp-catalog-updated',
+          properties: {
+            agentId: update?.agentId || 'antigravity',
+            models: Array.isArray(update?.models) ? update.models : [],
+            defaultModel: update?.defaultModel || null,
+          },
+        }, 'global');
+      });
     }
+
+    const isTestEnv = Boolean(process.env.BUN_TEST || process.env.VITEST || process.env.NODE_ENV === 'test');
+    if (options.warmUpModels !== false && !isTestEnv && typeof this.runtime?.probeAgentModels === 'function') {
+      void this.runtime.probeAgentModels('antigravity').catch(() => {});
+    }
+  }
+
+  _getDefaultModelId(agentId = 'antigravity'): string {
+    const cfg = this.getAgentConfig(agentId);
+    return cfg?.defaultModel || cfg?.models?.[0]?.id || 'gemini-4-neon-high';
   }
 
   _applyAutoTitle(session: DynamicRecord | null, rawTitle: unknown, directory?: string): boolean {
@@ -998,7 +1019,7 @@ export class AcpSessionBridge extends EventEmitter {
           title,
           location: { directory: directory || (process.env.HOME || '/home/jeremy') },
           agent: 'antigravity',
-          model: { id: 'gemini-3.8-flash', providerID: 'antigravity' },
+          model: { id: this._getDefaultModelId('antigravity'), providerID: 'antigravity' },
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
           time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
@@ -1064,7 +1085,7 @@ export class AcpSessionBridge extends EventEmitter {
               type: 'assistant',
               role: 'assistant',
               agent: 'antigravity',
-              model: { id: 'gemini-3.8-flash', providerID: 'antigravity' },
+              model: { id: this._getDefaultModelId('antigravity'), providerID: 'antigravity' },
               cost: 0,
               tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
               content: [],
@@ -1184,7 +1205,7 @@ export class AcpSessionBridge extends EventEmitter {
         directory: resolvedDir,
         location: { directory: resolvedDir },
         agent: 'antigravity',
-        model: { id: 'gemini-3.8-flash', providerID: 'antigravity' },
+        model: { id: this._getDefaultModelId('antigravity'), providerID: 'antigravity' },
         cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
@@ -1217,7 +1238,7 @@ export class AcpSessionBridge extends EventEmitter {
 
   _sanitizeSession(session: DynamicRecord | null): DynamicRecord | null {
     if (!session || !Array.isArray(session.messages)) return session;
-    const sessionModel = session.model || { id: 'gemini-3.8-flash', providerID: 'antigravity' };
+    const sessionModel = session.model || { id: this._getDefaultModelId(session.agent || 'antigravity'), providerID: 'antigravity' };
     const sessionAgent = session.agent || 'antigravity';
     for (const msg of session.messages) {
       if (!msg) continue;
@@ -1555,7 +1576,7 @@ export class AcpSessionBridge extends EventEmitter {
     const cfg = this.getAgentConfig(agent) || this.getAgentConfig('antigravity');
     const agentId = cfg?.id || agent || 'antigravity';
     const providerID = cfg?.providerId || agentId;
-    const defaultModel = cfg?.defaultModel || 'gemini-3.8-flash';
+    const defaultModel = this._getDefaultModelId(agentId);
     const prefix = cfg?.sessionPrefix || (agentId === 'antigravity' ? 'ses_agy_' : `ses_acp_${agentId}_`);
     const folderLabel = cfg?.folderName || cfg?.name || 'ACP';
     const explicitId = typeof id === 'string' && id ? id : null;
@@ -1639,6 +1660,13 @@ export class AcpSessionBridge extends EventEmitter {
     }
     if (Array.isArray(acpSession.availableModels)) {
       session.availableModels = acpSession.availableModels;
+      if (acpSession.availableModels.length > 0 && typeof this.runtime?.updateAgentModels === 'function') {
+        this.runtime.updateAgentModels(
+          session.agent || 'antigravity',
+          acpSession.availableModels,
+          typeof acpSession.currentModelId === 'string' ? acpSession.currentModelId : undefined,
+        );
+      }
     }
     if (Array.isArray(acpSession.availableModes)) {
       session.availableModes = acpSession.availableModes;
@@ -1788,7 +1816,7 @@ export class AcpSessionBridge extends EventEmitter {
     const session = this.sessions.get(sessionId) || this.getSession(sessionId);
     if (!session) return false;
     const cfg = this.getAgentConfig(session.agent);
-    const defaultModel = cfg?.defaultModel || 'gemini-3.8-flash';
+    const defaultModel = this._getDefaultModelId(session.agent || 'antigravity');
     const modelObj = typeof model === 'object' && model !== null ? (model as DynamicRecord) : null;
     const modelId = typeof model === 'string' ? model : (typeof modelObj?.id === 'string' && modelObj.id ? modelObj.id : defaultModel);
     const resolvedModel = ACP_MODEL_NORM[modelId] || modelId;
@@ -2207,7 +2235,7 @@ export class AcpSessionBridge extends EventEmitter {
     const sessionAgent = session.agent || 'antigravity';
     const cfg = this.getAgentConfig(sessionAgent);
     const providerID = session.model?.providerID || cfg?.providerId || sessionAgent;
-    const rawModelId = session.model?.id || cfg?.defaultModel || 'gemini-3.8-flash-medium';
+    const rawModelId = session.model?.id || this._getDefaultModelId(sessionAgent);
     const modelId = ACP_MODEL_NORM[rawModelId] || rawModelId;
     const parts: DynamicRecord[] = [];
 
@@ -2350,7 +2378,7 @@ export class AcpSessionBridge extends EventEmitter {
 
       if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
 
-      const rawModelId = session.model?.id || 'gemini-3.8-flash';
+      const rawModelId = session.model?.id || this._getDefaultModelId(session.agent || 'antigravity');
       const baseModelId = ACP_MODEL_NORM[rawModelId] || rawModelId;
       const variant = ACP_VARIANTS.has(session.model?.variant) ? session.model.variant : null;
       await this._applyRuntimeModelAndVariant(acpSession.sessionId, baseModelId, variant, session, directory);

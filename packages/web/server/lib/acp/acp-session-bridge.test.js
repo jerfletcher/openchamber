@@ -312,7 +312,7 @@ describe('AcpSessionBridge', () => {
       expect(asstMsg.role).toBe('assistant');
       expect(asstMsg.model).toBeDefined();
       expect(asstMsg.model.providerID).toBe('antigravity');
-      expect(asstMsg.model.id).toBe('gemini-3.8-flash');
+      expect(asstMsg.model.id).toBe('gemini-4-neon-high');
     }
   });
 
@@ -430,7 +430,7 @@ describe('AcpSessionBridge', () => {
     const aug = bridge.getCatalogAugmentation();
     expect(aug.agents.some((a) => a.id === 'antigravity')).toBe(true);
     expect(aug.providers.some((p) => p.id === 'antigravity')).toBe(true);
-    expect(aug.models.some((m) => m.id === 'antigravity/gemini-3.8-flash' && m.variants.length === 3)).toBe(true);
+    expect(aug.models.some((m) => m.id === 'antigravity/gemini-4-neon-high' && m.variants.length === 3)).toBe(true);
   });
 
   it('emits wire events with id, created, and location that pass the UI event-pipeline wireEventSchema', async () => {
@@ -2387,6 +2387,37 @@ describe('AcpSessionBridge title sync & deduplication', () => {
       expect(reloadedSession.title).toBe('My Handcrafted Title');
     } finally {
       db.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('updates getCatalogAugmentation and emits catalog refresh when live availableModels arrive', async () => {
+    const fs = await import('fs');
+    const { AcpRuntime } = await import('./acp-runtime.js');
+    const runtime = new AcpRuntime({ idleTtlMs: 0 });
+    const dataDir = `/tmp/acp-test-catalog-${Date.now()}`;
+    const localBridge = new AcpSessionBridge({ runtime, dataDir });
+    const events = [];
+    localBridge.on('event', (ev) => events.push(ev));
+
+    try {
+      const updated = runtime.updateAgentModels('antigravity', [
+        { modelId: 'gemini-4-neon-xhigh', name: 'Gemini Neon (XHigh)' },
+        { modelId: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+      ], 'gemini-4-neon-xhigh');
+      expect(updated).toBe(true);
+
+      const aug = localBridge.getCatalogAugmentation();
+      const agyModels = aug.models.filter((m) => m.providerID === 'antigravity');
+      expect(agyModels.map((m) => m.modelID)).toEqual(['gemini-4-neon-xhigh', 'claude-opus-5-5-high']);
+      const agyAgent = aug.agents.find((a) => a.id === 'antigravity');
+      expect(agyAgent?.model).toEqual({ providerID: 'antigravity', modelID: 'gemini-4-neon-xhigh' });
+
+      const catalogEvent = events.find((e) => e.type === 'openchamber:acp-catalog-updated');
+      expect(catalogEvent).toBeDefined();
+      expect(catalogEvent.properties.defaultModel).toBe('gemini-4-neon-xhigh');
+    } finally {
+      runtime.closeAll();
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });

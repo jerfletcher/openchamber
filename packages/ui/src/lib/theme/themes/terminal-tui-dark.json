@@ -28,7 +28,7 @@
       "mutedForeground": "#7c828d",
       "elevated": "#13161b",
       "elevatedForeground": "#e2e5ea",
-      "overlay": "#050608cc",
+      "overlay": "#050608",
       "subtle": "#161a20"
     },
     "interactive": {

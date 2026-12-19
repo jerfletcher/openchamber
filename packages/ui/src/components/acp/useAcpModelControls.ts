@@ -129,7 +129,7 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
         // `AgentInfo.model` is an SDK `ModelRef`, whose model identifier is `id`.
         const modelId = agentDef?.model?.id
             || dedicatedProvider?.models?.[0]?.id
-            || (targetProviderId === 'antigravity' ? 'gemini-3.8-flash' : '');
+            || (targetProviderId === 'antigravity' ? 'gemini-4-neon-high' : '');
         return modelId ? { providerId: targetProviderId, modelId } : null;
     }, [providers]);
 

@@ -1395,6 +1395,15 @@ html[data-glass-redraw-guard] body::before {
   --oc-elevation-raised: none !important;
   --oc-elevation-floating: 0 0 0 1px var(--border) !important;
   --oc-glass-blur: 0px !important;
+  --oc-glass-opacity: 100% !important;
+  --oc-glass-popover-opacity: 100% !important;
+  --oc-glass-tooltip-opacity: 100% !important;
+  --oc-glass-saturation: 1 !important;
+  --surface-overlay: #050608 !important;
+}
+:root[data-theme-id="terminal-tui-dark"] :is(.oc-glass-popover, .oc-glass-tooltip, .oc-glass-panel) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 :root[data-theme-id="terminal-tui-dark"] .oc-tile-hover:hover {
   background-color: var(--surface-elevated);

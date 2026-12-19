@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import EventEmitter from 'node:events';
@@ -233,7 +234,7 @@ export const DEFAULT_ACP_AGENTS: AcpAgentConfig[] = [
     folderName: 'Antigravity',
     providerId: 'antigravity',
     providerName: 'Google Antigravity (ACP)',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-neon-high',
     sessionPrefix: 'ses_agy_',
     description: 'Autonomous coding agent powered by Google Gemini, Claude, and your Google AI Pro subscription.',
     command: 'agy',
@@ -243,10 +244,29 @@ export const DEFAULT_ACP_AGENTS: AcpAgentConfig[] = [
     // function otherwise; the client never turns it on by itself.
     skipPermissions: false,
     models: [
-      { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
-      { id: 'gemini-4-argon', name: 'Gemini 4 Argon', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
-      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
-      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-neon-high', name: 'Gemini Neon (High)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-neon-xhigh', name: 'Gemini Neon (XHigh)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-neon-medium', name: 'Gemini Neon (Medium)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-neon-low', name: 'Gemini Neon (Low)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-carbon-medium', name: 'Gemini Carbon (Medium)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-carbon-high', name: 'Gemini Carbon (High)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-carbon-low', name: 'Gemini Carbon (Low)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-helium-high', name: 'Gemini Helium (High)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-helium-xhigh', name: 'Gemini Helium (XHigh)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-helium-medium', name: 'Gemini Helium (Medium)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-helium-low', name: 'Gemini Helium (Low)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-hydrogen-high', name: 'Gemini Hydrogen (High)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-hydrogen-xhigh', name: 'Gemini Hydrogen (XHigh)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-hydrogen-medium', name: 'Gemini Hydrogen (Medium)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-hydrogen-low', name: 'Gemini Hydrogen (Low)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)', context: 1000000, output: 64000, variants: ['low', 'medium', 'high'] },
+      { id: 'claude-opus-5-5-low', name: 'Claude Opus 5.5 (Low)', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
+      { id: 'claude-opus-5-5-medium', name: 'Claude Opus 5.5 (Medium)', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
+      { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
+      { id: 'claude-sonnet-5-5-low', name: 'Claude Sonnet 5.5 (Low)', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
+      { id: 'claude-sonnet-5-5-medium', name: 'Claude Sonnet 5.5 (Medium)', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
+      { id: 'claude-sonnet-5-5-high', name: 'Claude Sonnet 5.5 (High)', context: 200000, output: 16000, variants: ['low', 'medium', 'high'] },
     ],
   },
   {
@@ -284,6 +304,9 @@ export class AcpRuntime extends EventEmitter {
   customAgents: AcpAgentConfig[];
   activeSessions: Map<string, AcpSessionRecord>;
   connectionPool: Map<string, PooledAcpConnection>;
+  liveModelsByAgent: Map<string, AcpAgentModelSpec[]>;
+  liveDefaultModelByAgent: Map<string, string>;
+  probeInFlight: Map<string, Promise<AcpAgentModelSpec[] | null>>;
   idleTtlMs: number;
   nextPermissionId: number;
   nextQuestionId: number;
@@ -295,6 +318,9 @@ export class AcpRuntime extends EventEmitter {
     this.customAgents = options.agents || [];
     this.activeSessions = new Map(); // sessionId -> { conn, agentId, cwd, models, currentModelId }
     this.connectionPool = new Map(); // `${agentId}:${effectiveCwd}` -> PooledAcpConnection
+    this.liveModelsByAgent = new Map();
+    this.liveDefaultModelByAgent = new Map();
+    this.probeInFlight = new Map();
     this.idleTtlMs = options.idleTtlMs ?? 20 * 60 * 1000;
     this.salContextResolver = options.resolveSalContext ?? resolveSalContext;
     // Permission and question ids are ours, not the agent's JSON-RPC id: they
@@ -307,8 +333,19 @@ export class AcpRuntime extends EventEmitter {
     }
   }
 
+  private withLiveModels(agent: AcpAgentConfig): AcpAgentConfig {
+    const liveModels = this.liveModelsByAgent.get(agent.id);
+    const liveDefault = this.liveDefaultModelByAgent.get(agent.id);
+    if (!liveModels && !liveDefault) return agent;
+    return {
+      ...agent,
+      ...(liveModels ? { models: liveModels } : {}),
+      ...(liveDefault ? { defaultModel: liveDefault } : {}),
+    };
+  }
+
   getRegisteredAgents(): AcpAgentConfig[] {
-    return [...this.customAgents, ...DEFAULT_ACP_AGENTS];
+    return [...this.customAgents, ...DEFAULT_ACP_AGENTS].map((a) => this.withLiveModels(a));
   }
 
   getAgentConfig(agentOrProviderId: string | null | undefined): AcpAgentConfig | null {
@@ -318,6 +355,111 @@ export class AcpRuntime extends EventEmitter {
 
   getAvailableAgents(): AcpAgentConfig[] {
     return this.getRegisteredAgents().filter((a) => checkBinaryExists(a.command));
+  }
+
+  updateAgentModels(
+    agentId: string,
+    availableModels: Array<{ modelId?: string; id?: string; name?: string }>,
+    currentModelId?: string | null,
+  ): boolean {
+    if (!agentId || !Array.isArray(availableModels) || availableModels.length === 0) return false;
+    const baseAgent = [...this.customAgents, ...DEFAULT_ACP_AGENTS].find((a) => a.id === agentId || a.providerId === agentId);
+    const resolvedAgentId = baseAgent?.id || agentId;
+    const existingStaticById = new Map((baseAgent?.models || []).map((m) => [m.id, m]));
+    const nextModels: AcpAgentModelSpec[] = [];
+    const seen = new Set<string>();
+    for (const raw of availableModels) {
+      const id = (typeof raw?.modelId === 'string' && raw.modelId) || (typeof raw?.id === 'string' && raw.id) || '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const staticMatch = existingStaticById.get(id);
+      const isClaude = id.startsWith('claude-');
+      nextModels.push({
+        id,
+        name: (typeof raw?.name === 'string' && raw.name) || staticMatch?.name || id,
+        context: staticMatch?.context || (isClaude ? 200000 : 1000000),
+        output: staticMatch?.output || (isClaude ? 16000 : 64000),
+        variants: staticMatch?.variants ?? ['low', 'medium', 'high'],
+      });
+    }
+    if (nextModels.length === 0) return false;
+    const nextDefault = (typeof currentModelId === 'string' && currentModelId.trim())
+      || nextModels[0]!.id;
+    const prevModels = this.liveModelsByAgent.get(resolvedAgentId);
+    const prevDefault = this.liveDefaultModelByAgent.get(resolvedAgentId);
+    const modelsSame = prevModels
+      && prevModels.length === nextModels.length
+      && prevModels.every((m, idx) => m.id === nextModels[idx]?.id && m.name === nextModels[idx]?.name);
+    if (modelsSame && prevDefault === nextDefault) {
+      return false;
+    }
+    this.liveModelsByAgent.set(resolvedAgentId, nextModels);
+    this.liveDefaultModelByAgent.set(resolvedAgentId, nextDefault);
+    this.emit('agent_models_updated', {
+      agentId: resolvedAgentId,
+      models: nextModels,
+      defaultModel: nextDefault,
+    });
+    return true;
+  }
+
+  async probeAgentModels(
+    agentId = 'antigravity',
+    { cwd = os.homedir(), timeoutMs = 5000 }: { cwd?: string; timeoutMs?: number } = {},
+  ): Promise<AcpAgentModelSpec[] | null> {
+    const existing = this.probeInFlight.get(agentId);
+    if (existing) return existing;
+
+    const task = (async (): Promise<AcpAgentModelSpec[] | null> => {
+      const agent = this.getAgentConfig(agentId);
+      if (!agent || !checkBinaryExists(agent.command)) return null;
+      const resolvedCommand = resolveBinaryPath(agent.command);
+      if (!resolvedCommand) return null;
+      const effectiveCwd = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
+      const conn = new AcpConnection(resolvedCommand, buildAgentArgs(agent), { cwd: effectiveCwd });
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        conn.start();
+        const result = await Promise.race([
+          (async () => {
+            await conn.request('initialize', {
+              protocolVersion: ACP_PROTOCOL_VERSION,
+              clientCapabilities: { elicitation: { form: {} } },
+              clientInfo: { name: 'openchamber', title: 'OpenChamber', version: '2.6.1' },
+            });
+            const sessionResult = await conn.request('session/new', {
+              cwd: effectiveCwd,
+              mcpServers: [],
+            });
+            return normalizeSessionConfig(sessionResult);
+          })(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`ACP model probe timed out after ${timeoutMs}ms`)), timeoutMs);
+          }),
+        ]);
+        if (result.availableModels.length > 0) {
+          this.updateAgentModels(agent.id, result.availableModels, result.currentModelId);
+          return this.liveModelsByAgent.get(agent.id) || null;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        if (timer) clearTimeout(timer);
+        try {
+          conn.close();
+        } catch { /* ignore */ }
+      }
+    })();
+
+    this.probeInFlight.set(agentId, task);
+    try {
+      return await task;
+    } finally {
+      if (this.probeInFlight.get(agentId) === task) {
+        this.probeInFlight.delete(agentId);
+      }
+    }
   }
 
   private applySessionUpdate(
@@ -673,6 +815,9 @@ export class AcpRuntime extends EventEmitter {
     sessionData.availableModes = config.availableModes;
     sessionData.currentModeId = config.currentModeId;
     sessionData.configOptions = config.configOptions;
+    if (config.availableModels.length > 0) {
+      this.updateAgentModels(agentId, config.availableModels, config.currentModelId);
+    }
 
     entry.sessionsById.set(sessionId, sessionData);
     const meta = sessionResult?._meta && typeof sessionResult._meta === 'object'
@@ -821,7 +966,10 @@ export class AcpRuntime extends EventEmitter {
     }
     const result = await session.conn.request('session/resume', { sessionId, ...(cwd ? { cwd } : {}) });
     const config = normalizeSessionConfig(result);
-    if (config.availableModels.length) session.availableModels = config.availableModels;
+    if (config.availableModels.length) {
+      session.availableModels = config.availableModels;
+      this.updateAgentModels(session.agentId, config.availableModels, config.currentModelId);
+    }
     if (config.currentModelId) session.currentModelId = config.currentModelId;
     if (config.availableModes.length) session.availableModes = config.availableModes;
     if (config.currentModeId) session.currentModeId = config.currentModeId;
