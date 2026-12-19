@@ -856,3 +856,94 @@ describe('AcpRuntime interactive ask_question / elicitation/create', () => {
     runtime.closeSession(session.sessionId);
   });
 });
+
+const TITLE_UPDATE_AGENT_SCRIPT = `
+const readline = require('node:readline');
+const send = (message) => console.log(JSON.stringify(message));
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentCapabilities: {},
+        agentInfo: { name: 'Title Agent', version: '1.0.0' },
+      },
+    });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_title_1' } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: 'sess_title_1',
+        update: { sessionUpdate: 'session_info_update', title: 'Live Prompt Title' },
+      },
+    });
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: 'sess_title_1',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } },
+      },
+    });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+    setTimeout(() => {
+      send({
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: {
+          sessionId: 'sess_title_1',
+          update: { sessionUpdate: 'session_info_update', title: 'Post-Turn Refined Title' },
+        },
+      });
+    }, 30);
+  }
+});
+`;
+
+describe('AcpRuntime session_info_update title forwarding', () => {
+  const runtimes = [];
+
+  afterAll(() => {
+    for (const runtime of runtimes) runtime.closeAll();
+  });
+
+  it('forwards session_info_update title chunks during prompt and emits session_title after prompt resolves', async () => {
+    const runtime = new AcpRuntime({ agents: [mockAgent(TITLE_UPDATE_AGENT_SCRIPT)], idleTtlMs: 0 });
+    runtimes.push(runtime);
+    const session = await runtime.createSession({ agentId: 'mock-acp', cwd: process.cwd() });
+
+    const chunks = [];
+    const runtimeTitleEvents = [];
+    runtime.on('session_title', (ev) => runtimeTitleEvents.push(ev));
+
+    await runtime.prompt(session.sessionId, 'Hello title', (chunk) => chunks.push(chunk));
+
+    expect(chunks).toContainEqual({ type: 'title', title: 'Live Prompt Title' });
+    expect(runtimeTitleEvents).toContainEqual({ sessionId: session.sessionId, title: 'Live Prompt Title' });
+
+    // Wait for async post-turn session_info_update
+    const started = Date.now();
+    while (runtimeTitleEvents.length < 2 && Date.now() - started < 2000) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    expect(runtimeTitleEvents).toContainEqual({ sessionId: session.sessionId, title: 'Post-Turn Refined Title' });
+    const latest = runtime.getSession(session.sessionId);
+    expect(latest.title).toBe('Post-Turn Refined Title');
+    expect(latest.agentTitle).toBe('Post-Turn Refined Title');
+
+    runtime.closeSession(session.sessionId);
+  });
+});

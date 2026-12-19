@@ -2120,3 +2120,274 @@ describe('AcpSessionBridge async atomic persistence & compaction', () => {
     }
   });
 });
+
+describe('AcpSessionBridge title sync & deduplication', () => {
+  it('forwards live session_info_update titles (during and after prompt), emits session.renamed, and persists', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-title-live-'));
+    try {
+      const runtime = new MockRuntime();
+      runtime.createSession = async ({ agentId, cwd }) => {
+        runtime.sessions.set('conv-live-title-1', { agentId, cwd });
+        return { sessionId: 'conv-live-title-1', agentId };
+      };
+      runtime.prompt = async (acpSessionId, _blocks, onChunk) => {
+        // Simulate runtime firing both runtime-level session_title and onChunk title
+        runtime.emit('session_title', { sessionId: acpSessionId, title: 'Coloring Remix Engagement' });
+        onChunk({ type: 'title', title: 'Coloring Remix Engagement' });
+        onChunk({ type: 'text', delta: 'Checked engagement.' });
+        return { stopReason: 'end_turn' };
+      };
+
+      const bridge = new AcpSessionBridge({ runtime, dataDir });
+      const renamedEvents = [];
+      bridge.on('event', (ev) => {
+        if (ev.type === 'session.renamed') renamedEvents.push(ev);
+      });
+
+      const session = bridge.createSession({
+        id: 'ses_live_title_1',
+        directory: '/repo/title',
+        agent: 'antigravity',
+      });
+      await bridge.startTurn(session.id, { text: 'How is coloring remix engagement now across Pinterest and site?', directory: '/repo/title' });
+      await new Promise((r) => setTimeout(r, 80));
+
+      expect(session.title).toBe('Coloring Remix Engagement');
+      // Only one session.renamed for the AI title (deduped between runtime event and onChunk)
+      const aiRenames = renamedEvents.filter((e) => e.data?.title === 'Coloring Remix Engagement');
+      expect(aiRenames).toHaveLength(1);
+      expect(aiRenames[0].data.sessionID).toBe('ses_live_title_1');
+
+      // Async post-turn session_info_update arrives after prompt() resolved
+      runtime.emit('session_title', { sessionId: 'conv-live-title-1', title: 'Coloring Remix Engagement And Updates' });
+      expect(session.title).toBe('Coloring Remix Engagement And Updates');
+      expect(renamedEvents.some((e) => e.data?.title === 'Coloring Remix Engagement And Updates')).toBe(true);
+
+      await bridge.flushToDisk();
+      const reloaded = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      expect(reloaded.sessions.get('ses_live_title_1').title).toBe('Coloring Remix Engagement And Updates');
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('syncs titles from conversation_summaries.db onto acpSessionId-linked sessions and deduplicates getGeminiHistorySessions while preserving child parentID', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+    const { DatabaseSync } = await import('node:sqlite');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-title-db-'));
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT,
+          preview TEXT,
+          last_modified_time TEXT,
+          workspace_uris TEXT,
+          step_count INTEGER,
+          parent_conversation_id TEXT,
+          nesting_depth INTEGER
+        );
+      `);
+      db.prepare(`
+        INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        '784f5cb8-conv',
+        'Coloring Remix Engagement And Updates',
+        'How is coloring remix engagement now',
+        '2026-12-19T01:00:00Z',
+        JSON.stringify(['file:///repo/title']),
+        8,
+        null,
+        0,
+      );
+      db.prepare(`
+        INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        'child-of-784f5cb8',
+        'Analytics Subagent Check',
+        'Check analytics',
+        '2026-12-19T01:01:00Z',
+        JSON.stringify(['file:///repo/title']),
+        3,
+        '784f5cb8-conv',
+        1,
+      );
+      db.prepare(`
+        INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        'standalone-hist-1',
+        'Standalone Historical Session',
+        'Standalone preview',
+        '2026-12-19T00:30:00Z',
+        JSON.stringify(['file:///repo/title']),
+        5,
+        null,
+        0,
+      );
+
+      const bridge = new AcpSessionBridge({
+        runtime: new MockRuntime(),
+        dataDir,
+        getGeminiDb: () => db,
+      });
+
+      const renamedEvents = [];
+      bridge.on('event', (ev) => {
+        if (ev.type === 'session.renamed') renamedEvents.push(ev);
+      });
+
+      const existing = bridge.createSession({
+        id: 'ses_d73eba2e_live',
+        directory: '/repo/title',
+        agent: 'antigravity',
+      });
+      existing.title = 'How is coloring remix engagement now';
+      existing.acpSessionId = '784f5cb8-conv';
+
+      const listed = bridge.listSessions('/repo/title');
+      // Must NOT duplicate 784f5cb8-conv as ses_agy_784f5cb8-conv
+      expect(listed.some((s) => s.id === 'ses_agy_784f5cb8-conv')).toBe(false);
+
+      const liveEntry = listed.find((s) => s.id === 'ses_d73eba2e_live');
+      expect(liveEntry).toBeDefined();
+      expect(liveEntry.title).toBe('Coloring Remix Engagement And Updates');
+
+      // Standalone historical session still appears
+      expect(listed.some((s) => s.id === 'ses_agy_standalone-hist-1')).toBe(true);
+
+      // Subagent child still resolves parentID to ses_d73eba2e_live
+      const childEntry = listed.find((s) => s.id === 'ses_agy_child-of-784f5cb8');
+      expect(childEntry).toBeDefined();
+      expect(childEntry.parentID).toBe('ses_d73eba2e_live');
+
+      // session.renamed emitted once for the DB title sync
+      expect(renamedEvents).toHaveLength(1);
+      expect(renamedEvents[0].data).toEqual({
+        sessionID: 'ses_d73eba2e_live',
+        title: 'Coloring Remix Engagement And Updates',
+      });
+
+      // Subsequent DB title change syncs via getSession() too
+      db.prepare('UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?')
+        .run('Updated DB Title Via GetSession', '784f5cb8-conv');
+      const fetched = bridge.getSession('ses_d73eba2e_live');
+      expect(fetched.title).toBe('Updated DB Title Via GetSession');
+    } finally {
+      db.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks manual rename with customTitle: true and prevents DB, session_info_update, or turn-1 stub from overwriting it', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+    const { DatabaseSync } = await import('node:sqlite');
+
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-title-custom-'));
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT,
+          preview TEXT,
+          last_modified_time TEXT,
+          workspace_uris TEXT,
+          step_count INTEGER,
+          parent_conversation_id TEXT,
+          nesting_depth INTEGER
+        );
+      `);
+      db.prepare(`
+        INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, step_count, parent_conversation_id, nesting_depth)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        'conv-custom-1',
+        'AGY Auto Generated Title',
+        'Some prompt',
+        '2026-12-19T02:00:00Z',
+        JSON.stringify(['file:///repo/custom']),
+        4,
+        null,
+        0,
+      );
+
+      const runtime = new MockRuntime();
+      runtime.createSession = async ({ agentId, cwd }) => {
+        runtime.sessions.set('conv-custom-1', { agentId, cwd });
+        return { sessionId: 'conv-custom-1', agentId };
+      };
+      runtime.prompt = async (acpSessionId, _blocks, onChunk) => {
+        runtime.emit('session_title', { sessionId: acpSessionId, title: 'AGY Live Title Override Attempt' });
+        onChunk({ type: 'title', title: 'AGY Chunk Title Override Attempt' });
+        onChunk({ type: 'text', delta: 'ok' });
+        return { stopReason: 'end_turn' };
+      };
+
+      const bridge = new AcpSessionBridge({
+        runtime,
+        dataDir,
+        getGeminiDb: () => db,
+      });
+
+      const renamedEvents = [];
+      bridge.on('event', (ev) => {
+        if (ev.type === 'session.renamed') renamedEvents.push(ev);
+      });
+
+      const session = bridge.createSession({
+        id: 'ses_custom_rename_1',
+        directory: '/repo/custom',
+        agent: 'antigravity',
+      });
+
+      const updated = bridge.updateSession(session.id, { title: 'My Handcrafted Title' });
+      expect(updated).toBe(true);
+      expect(session.title).toBe('My Handcrafted Title');
+      expect(session.customTitle).toBe(true);
+      expect(renamedEvents).toHaveLength(1);
+      expect(renamedEvents[0].data).toEqual({ sessionID: 'ses_custom_rename_1', title: 'My Handcrafted Title' });
+
+      // Start turn 1 (stub + session_info_update + post-turn DB sync must NOT overwrite customTitle)
+      await bridge.startTurn(session.id, { text: 'First prompt that must not overwrite manual title', directory: '/repo/custom' });
+      await new Promise((r) => setTimeout(r, 80));
+
+      expect(session.title).toBe('My Handcrafted Title');
+      expect(session.acpSessionId).toBe('conv-custom-1');
+
+      // listSessions & getSession DB sync must NOT overwrite customTitle (and still deduplicate)
+      const listed = bridge.listSessions('/repo/custom');
+      expect(listed.some((s) => s.id === 'ses_agy_conv-custom-1')).toBe(false);
+      expect(listed.find((s) => s.id === 'ses_custom_rename_1').title).toBe('My Handcrafted Title');
+      expect(bridge.getSession('ses_custom_rename_1').title).toBe('My Handcrafted Title');
+
+      // Post-turn runtime event must NOT overwrite customTitle
+      runtime.emit('session_title', { sessionId: 'conv-custom-1', title: 'Late Override Attempt' });
+      expect(session.title).toBe('My Handcrafted Title');
+      // Still only the original manual rename event
+      expect(renamedEvents).toHaveLength(1);
+
+      // Verify customTitle persists across reload
+      await bridge.flushToDisk();
+      const reloaded = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir, getGeminiDb: () => db });
+      const reloadedSession = reloaded.getSession('ses_custom_rename_1');
+      expect(reloadedSession.customTitle).toBe(true);
+      expect(reloadedSession.title).toBe('My Handcrafted Title');
+    } finally {
+      db.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});

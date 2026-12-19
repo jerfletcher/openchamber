@@ -435,6 +435,65 @@ export class AcpSessionBridge extends EventEmitter {
       this.runtime.on('permission_settled', (settled: { requestId: string; sessionId: string; outcome: DynamicRecord }) => this.handlePermissionSettled(settled));
       this.runtime.on('question_request', (request: AcpPendingQuestionRecord) => this.handleQuestionRequest(request));
       this.runtime.on('question_settled', (settled: { requestId: string; sessionId: string; outcome: DynamicRecord }) => this.handleQuestionSettled(settled));
+      this.runtime.on('session_title', (update: { sessionId?: string; title?: string }) => this.handleSessionTitle(update));
+    }
+  }
+
+  _applyAutoTitle(session: DynamicRecord | null, rawTitle: unknown, directory?: string): boolean {
+    if (!session || session.customTitle === true) return false;
+    const nextTitle = typeof rawTitle === 'string' ? rawTitle.trim() : '';
+    if (!nextTitle || session.title === nextTitle) return false;
+    session.title = nextTitle;
+    if (!session.isHistoricalGemini) {
+      this.saveToDisk();
+    }
+    const resolvedDir = directory || session.location?.directory || 'global';
+    this.emitEvent({
+      type: 'session.renamed',
+      data: { sessionID: session.id, title: nextTitle },
+      properties: { sessionID: session.id, title: nextTitle },
+    }, resolvedDir);
+    return true;
+  }
+
+  handleSessionTitle(update: { sessionId?: string; title?: string } = {}): void {
+    const acpSessionId = typeof update?.sessionId === 'string' ? update.sessionId : '';
+    const title = typeof update?.title === 'string' ? update.title : '';
+    if (!acpSessionId || !title.trim()) return;
+    const session = this.findSessionByAcpId(acpSessionId);
+    if (!session) return;
+    this._applyAutoTitle(session, title, session.location?.directory || 'global');
+  }
+
+  _syncSessionTitleFromGeminiDb(session: DynamicRecord | null, directory?: string): boolean {
+    if (!session || session.customTitle === true) return false;
+    if (session.agent && session.agent !== 'antigravity') return false;
+    const candidateConvIds: string[] = [];
+    const acpConvId = typeof session.acpSessionId === 'string' ? session.acpSessionId.trim() : '';
+    const geminiConvId = typeof session.geminiConvId === 'string' ? session.geminiConvId.trim() : '';
+    if (acpConvId) candidateConvIds.push(acpConvId);
+    if (geminiConvId && geminiConvId !== acpConvId) candidateConvIds.push(geminiConvId);
+    if (candidateConvIds.length === 0) return false;
+
+    const db = this._getGeminiDb();
+    if (!db) return false;
+    try {
+      const stmt = db.prepare(`
+        SELECT title
+        FROM conversation_summaries
+        WHERE conversation_id = ?
+      `);
+      for (const convId of candidateConvIds) {
+        const row = stmt.get(convId) as { title?: string | null } | undefined;
+        const dbTitle = typeof row?.title === 'string' ? row.title.trim() : '';
+        if (dbTitle) {
+          return this._applyAutoTitle(session, dbTitle, directory);
+        }
+      }
+      return false;
+    } catch (e) {
+      console.warn('[acp-bridge] Error syncing session title from Gemini DB:', e instanceof Error ? e.message : String(e));
+      return false;
     }
   }
 
@@ -876,15 +935,18 @@ export class AcpSessionBridge extends EventEmitter {
       }
 
       const geminiConvToSessionId = new Map<string, string>();
+      const geminiConvToSession = new Map<string, DynamicRecord>();
       for (const session of this.sessions.values()) {
         if (typeof session?.id !== 'string' || !session.id) continue;
         const gConvId = typeof session?.geminiConvId === 'string' ? session.geminiConvId.trim() : '';
         if (gConvId) {
           geminiConvToSessionId.set(gConvId, session.id);
+          geminiConvToSession.set(gConvId, session);
         }
         const acpConvId = typeof session?.acpSessionId === 'string' ? session.acpSessionId.trim() : '';
         if (acpConvId) {
           geminiConvToSessionId.set(acpConvId, session.id);
+          geminiConvToSession.set(acpConvId, session);
         }
       }
 
@@ -893,7 +955,12 @@ export class AcpSessionBridge extends EventEmitter {
         const convId = String(row.conversation_id || '');
         if (!convId || !availableConvIds.has(convId)) continue;
         const sessionId = `ses_agy_${convId}`;
-        if (this.sessions.has(sessionId)) {
+        const ownedSession = this.sessions.get(sessionId) ?? geminiConvToSession.get(convId);
+        if (ownedSession) {
+          const dbTitle = typeof row.title === 'string' ? row.title.trim() : '';
+          if (dbTitle && (!ownedSession.agent || ownedSession.agent === 'antigravity')) {
+            this._applyAutoTitle(ownedSession, dbTitle);
+          }
           continue;
         }
 
@@ -1378,8 +1445,8 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   listSessions(directory: string | null = null): DynamicRecord[] {
-    const activeList = Array.from(this.sessions.values());
     const historical = this.getGeminiHistorySessions();
+    const activeList = Array.from(this.sessions.values());
     const all = [...activeList, ...historical];
     if (directory) {
       return all.filter((s) => !s.location?.directory || s.location.directory === directory);
@@ -1389,8 +1456,13 @@ export class AcpSessionBridge extends EventEmitter {
 
   getSession(sessionId: string): DynamicRecord | null {
     let session: DynamicRecord | null | undefined = this.sessions.get(sessionId);
+    let loadedFresh = false;
     if (!session && typeof sessionId === 'string' && (sessionId.startsWith('ses_agy_') || sessionId.startsWith('ses_acp_') || this.isHistoricalGeminiId(sessionId))) {
       session = this.loadHistoricalSession(sessionId);
+      loadedFresh = Boolean(session);
+    }
+    if (session && !loadedFresh) {
+      this._syncSessionTitleFromGeminiDb(session);
     }
     const transcriptConvId = session && typeof session.geminiConvId === 'string' && session.geminiConvId
       ? session.geminiConvId
@@ -1584,6 +1656,9 @@ export class AcpSessionBridge extends EventEmitter {
         properties: { sessionID: session.id, availableCommands: acpSession.availableCommands },
       }, directory);
     }
+    if (typeof acpSession.agentTitle === 'string' && acpSession.agentTitle.trim()) {
+      this._applyAutoTitle(session, acpSession.agentTitle, directory);
+    }
     if (changed) {
       this.saveToDisk();
       this.emitEvent({
@@ -1655,6 +1730,12 @@ export class AcpSessionBridge extends EventEmitter {
         type: 'openchamber:acp-commands',
         properties: { sessionID: session.id, availableCommands },
       }, directory);
+      return true;
+    }
+    if (chunk.type === 'title') {
+      if (typeof chunk.title === 'string' && chunk.title.trim()) {
+        this._applyAutoTitle(session, chunk.title, directory);
+      }
       return true;
     }
     return false;
@@ -1876,7 +1957,17 @@ export class AcpSessionBridge extends EventEmitter {
   ): boolean {
     const session = this.sessions.get(sessionId) || this.getSession(sessionId);
     if (!session) return false;
-    if (updates.title !== undefined) session.title = updates.title;
+    let titleChanged = false;
+    if (updates.title !== undefined) {
+      const nextTitle = typeof updates.title === 'string' ? updates.title.trim() : updates.title;
+      if (nextTitle !== session.title) {
+        session.title = nextTitle;
+        titleChanged = true;
+      }
+      if (typeof nextTitle === 'string' && nextTitle.length > 0) {
+        session.customTitle = true;
+      }
+    }
     if (updates.metadata !== undefined) session.metadata = updates.metadata;
     if (updates.permissions !== undefined) session.permissions = updates.permissions;
     if (updates.archived !== undefined) session.archived = updates.archived;
@@ -1889,6 +1980,14 @@ export class AcpSessionBridge extends EventEmitter {
     }
     session.time.updated = Date.now();
     this.saveToDisk();
+    if (titleChanged) {
+      const directory = session.location?.directory || 'global';
+      this.emitEvent({
+        type: 'session.renamed',
+        data: { sessionID: sessionId, title: session.title },
+        properties: { sessionID: sessionId, title: session.title },
+      }, directory);
+    }
     return true;
   }
 
@@ -2080,13 +2179,16 @@ export class AcpSessionBridge extends EventEmitter {
     const userMsgId = userMsg ? String(userMsg.id) : null;
     const now = Date.now();
 
-    if (userMsg && (session.messages.length === 0 || /^New .* Session$/.test(session.title || ''))) {
-      session.title = text.trim().slice(0, 36);
-      this.emitEvent({
-        type: 'session.renamed',
-        data: { sessionID: sessionId, title: session.title },
-        properties: { sessionID: sessionId, title: session.title },
-      }, directory);
+    if (userMsg && !session.customTitle && (session.messages.length === 0 || /^New .* Session$/.test(session.title || ''))) {
+      const stubTitle = text.trim().slice(0, 36);
+      if (stubTitle) {
+        session.title = stubTitle;
+        this.emitEvent({
+          type: 'session.renamed',
+          data: { sessionID: sessionId, title: session.title },
+          properties: { sessionID: sessionId, title: session.title },
+        }, directory);
+      }
     }
 
     delete session.outcome;
@@ -2660,6 +2762,10 @@ export class AcpSessionBridge extends EventEmitter {
       };
       session.messages.push(idleMsg);
 
+      if (!session.agent || session.agent === 'antigravity') {
+        this._syncSessionTitleFromGeminiDb(session, directory);
+      }
+
       this.saveToDisk();
 
       this.emitEvent({
@@ -2727,6 +2833,10 @@ export class AcpSessionBridge extends EventEmitter {
         error: structuredError,
       };
       session.messages.push(idleMsg);
+
+      if (!session.agent || session.agent === 'antigravity') {
+        this._syncSessionTitleFromGeminiDb(session, directory);
+      }
 
       this.saveToDisk();
 

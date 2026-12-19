@@ -82,7 +82,7 @@ export interface AcpPendingQuestionRecord {
 }
 
 export interface AcpPromptChunk {
-  type: 'text' | 'thought' | 'tool' | 'tool_update' | 'plan' | 'mode' | 'config_options' | 'commands';
+  type: 'text' | 'thought' | 'tool' | 'tool_update' | 'plan' | 'mode' | 'config_options' | 'commands' | 'title';
   delta?: string;
   tool?: Record<string, unknown>;
   update?: unknown;
@@ -90,6 +90,7 @@ export interface AcpPromptChunk {
   modeId?: string | null;
   configOptions?: AcpConfigOptionNormalized[];
   availableCommands?: AcpCommandNormalized[];
+  title?: string;
 }
 
 export interface AcpPromptBlock {
@@ -117,6 +118,7 @@ export interface AcpSessionRecord {
   availableCommands: AcpCommandNormalized[];
   usage: Record<string, unknown> | null;
   title: string;
+  agentTitle?: string;
   tier?: unknown;
   lastUsedAt: number;
   createdAt: number;
@@ -358,8 +360,13 @@ export class AcpRuntime extends EventEmitter {
         break;
       case 'session_info':
         if (normalized.title) {
-          sessionData.title = normalized.title;
-          sessionData.emitter.emit('title', normalized.title);
+          const nextTitle = normalized.title.trim();
+          if (nextTitle) {
+            sessionData.title = nextTitle;
+            sessionData.agentTitle = nextTitle;
+            sessionData.emitter.emit('title', nextTitle);
+            this.emit('session_title', { sessionId: sessionData.sessionId, title: nextTitle });
+          }
         }
         break;
       case 'usage':
@@ -689,6 +696,7 @@ export class AcpRuntime extends EventEmitter {
       availableModes: sessionData.availableModes,
       configOptions: sessionData.configOptions,
       availableCommands: sessionData.availableCommands,
+      agentTitle: sessionData.agentTitle,
     };
   }
 
@@ -861,6 +869,7 @@ export class AcpRuntime extends EventEmitter {
       agentId: session.agentId,
       agentName: session.agentInfo?.name || session.agentId,
       title: session.title,
+      agentTitle: session.agentTitle,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       currentModelId: session.currentModelId,
@@ -940,6 +949,10 @@ export class AcpRuntime extends EventEmitter {
         if (!isActivePrompt()) return;
         onChunk({ type: 'commands', availableCommands });
       };
+      const titleHandler = (title: string) => {
+        if (!isActivePrompt()) return;
+        onChunk({ type: 'title', title });
+      };
 
       session.emitter.on('text_delta', handler);
       session.emitter.on('thought_delta', thoughtHandler);
@@ -949,6 +962,7 @@ export class AcpRuntime extends EventEmitter {
       session.emitter.on('mode', modeHandler);
       session.emitter.on('config_options', configHandler);
       session.emitter.on('commands', commandsHandler);
+      session.emitter.on('title', titleHandler);
 
       unsub = () => {
         session.emitter.off('text_delta', handler);
@@ -959,6 +973,7 @@ export class AcpRuntime extends EventEmitter {
         session.emitter.off('mode', modeHandler);
         session.emitter.off('config_options', configHandler);
         session.emitter.off('commands', commandsHandler);
+        session.emitter.off('title', titleHandler);
       };
     }
 
