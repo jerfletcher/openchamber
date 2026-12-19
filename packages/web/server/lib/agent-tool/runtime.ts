@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { SETTINGS_PARAMETER_PROPERTIES, SETTINGS_TOOL_DESCRIPTION, SETTINGS_TOOL_NAME } from './settings-tool.js';
 
 import { asNonEmptyString, isBoolean, isRecord, isString } from '../shared/guards.js';
 import {
@@ -321,14 +322,6 @@ const USAGE_PARAMETER_PROPERTIES = {
   providerId: { type: 'string', description: 'One provider, such as claude or codex, from an earlier read; omit for every configured provider' },
 };
 
-const SETTINGS_PARAMETER_PROPERTIES = {
-  key: { type: 'string', description: 'settings.get/set/link: settings key name (for example themeId, defaultModel, showReasoningTraces)' },
-  value: { type: ['string', 'number', 'boolean', 'object', 'array', 'null'], description: 'settings.set: new value for key' },
-  changes: { type: 'object', description: 'settings.set: object of { [key]: value } pairs to update together' },
-  page: { type: 'string', description: 'settings.link: settings page slug (for example sessions, appearance, general, chat)' },
-  setting: { type: 'string', description: 'settings.link: exact setting item id (for example sessions.small-model, appearance.theme)' },
-};
-
 const TERMINAL_PARAMETER_PROPERTIES = {
   directory: { type: 'string', description: "terminal.list: an absolute folder to list instead of this session's" },
   sessionId: { type: 'string', description: 'terminal.read: a terminal id from terminal.list' },
@@ -366,10 +359,6 @@ const USAGE_TOOL_DESCRIPTION = "Provider usage limits as OpenChamber's Settings 
   + "ok false with configured true is a failed read, not zero usage; notConfigured lists providers without a credential. "
   + "Every call asks each provider again, sometimes with several requests, so read once per decision and never poll in a loop. fetchedAt is when the result was built; a provider that is rate limiting answers with its last sample.";
 
-const SETTINGS_TOOL_DESCRIPTION = "Read and update safe OpenChamber settings, or generate exact settings deep links (?settings=<page>&setting=<itemId>). "
-  + "Secrets, passwords, tokens and credentials are always redacted from reads and cannot be written. "
-  + "Use settings.link for browser-local preferences or to point the user directly to any settings page/control.";
-
 const TERMINAL_TOOL_DESCRIPTION = "Read OpenChamber's terminal panel: the terminals open in a folder and what they printed. "
   + "Read-only: nothing is typed, started or stopped, and the panel's own sessions are untouched. "
   + "terminal.list names them, then terminal.read returns the end of one's scrollback as plain text; truncated says older output is no longer held, and maxBytes asks for less. "
@@ -401,7 +390,7 @@ const SHARED_PARAMETER_NAMES = new Map([
   ['openchamber_knowledge', Object.keys(KNOWLEDGE_PARAMETER_PROPERTIES)],
   ['openchamber_secret', Object.keys(SECRET_PARAMETER_PROPERTIES)],
   ['openchamber_terminal', Object.keys(TERMINAL_PARAMETER_PROPERTIES)],
-  ['openchamber_settings', Object.keys(SETTINGS_PARAMETER_PROPERTIES)],
+  [SETTINGS_TOOL_NAME, Object.keys(SETTINGS_PARAMETER_PROPERTIES)],
   ['openchamber_actions', Object.keys(ACTIONS_PARAMETER_PROPERTIES)],
   ['openchamber_workflow', Object.keys(WORKFLOW_PARAMETER_PROPERTIES)],
 ]);
@@ -636,7 +625,7 @@ export const buildAgentToolEntries = ({ includeControl, includeSchedule, include
   }) : '',
   image: includeImage ? createToolEntry({ name: 'openchamber_image', description: IMAGE_TOOL_DESCRIPTION, definitions: OPENCHAMBER_IMAGE_ACTION_DEFINITIONS, parameters: IMAGE_PARAMETER_PROPERTIES, codeMode: false }) : '',
   usage: includeUsage ? createToolEntry({ name: 'openchamber_usage', description: USAGE_TOOL_DESCRIPTION, definitions: OPENCHAMBER_USAGE_ACTION_DEFINITIONS, parameters: USAGE_PARAMETER_PROPERTIES, codeMode: true }) : '',
-  settings: includeSettings ? createToolEntry({ name: 'openchamber_settings', description: SETTINGS_TOOL_DESCRIPTION, definitions: OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS, parameters: SETTINGS_PARAMETER_PROPERTIES, codeMode: true }) : '',
+  settings: includeSettings ? createToolEntry({ name: SETTINGS_TOOL_NAME, description: SETTINGS_TOOL_DESCRIPTION, definitions: OPENCHAMBER_SETTINGS_ACTION_DEFINITIONS, parameters: SETTINGS_PARAMETER_PROPERTIES, codeMode: true }) : '',
   terminal: includeTerminal ? createToolEntry({ name: 'openchamber_terminal', description: TERMINAL_TOOL_DESCRIPTION, definitions: OPENCHAMBER_TERMINAL_ACTION_DEFINITIONS, parameters: TERMINAL_PARAMETER_PROPERTIES, codeMode: true }) : '',
   actions: includeActions ? createToolEntry({ name: 'openchamber_actions', description: ACTIONS_TOOL_DESCRIPTION, definitions: OPENCHAMBER_PROJECT_ACTIONS_ACTION_DEFINITIONS, parameters: ACTIONS_PARAMETER_PROPERTIES, codeMode: true }) : '',
   workflow: includeWorkflow

@@ -47,8 +47,8 @@ export interface AcpProxyRouteContext {
   acpSessionBridge: AcpSessionBridgeProxy | null;
   parseJsonBody: RequestHandler;
   parsePromptJson: RequestHandler;
-  sessionIdFromRequest: (req: Request) => string;
-  messageIdFromRequest: (req: Request) => string;
+  sessionIdFromRequest?: (req: Request) => string;
+  messageIdFromRequest?: (req: Request) => string;
   createUpstreamReadSignal: (opts: { res?: Response | null; timeoutMs: number }) => AbortSignal;
   getRequestUpstreamPath: (req: Request) => Promise<string>;
   fetchSessionListPayload: (upstreamPath: string, opts?: { req?: Request | null; signal?: AbortSignal | null }) => Promise<{
@@ -71,6 +71,34 @@ export const attachAcpEventHub = (
   if (acpSessionBridge && hub) acpSessionBridge.setEventHub(hub);
 };
 
+/**
+ * The routed session id for the ACP checks that run ahead of the upstream read.
+ *
+ * Express fills `req.params` on a real request, but route-level unit tests call
+ * handlers directly with a bare request object. Reading the id off the path
+ * keeps ACP checks from turning a missing `params` into a TypeError.
+ */
+export const acpSessionIdFromRequest = (req: Request): string => {
+  const routed = req.params?.sessionID;
+  if (typeof routed === 'string' && routed.length > 0) return routed;
+  const raw = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
+    ? req.originalUrl
+    : (typeof req.url === 'string' ? req.url : '');
+  const match = /\/api\/session\/([^/?#]+)/.exec(raw);
+  return match?.[1] ? decodeURIComponent(match[1]) : '';
+};
+
+/** The routed message id, with the same params-tolerant contract as `acpSessionIdFromRequest`. */
+export const acpMessageIdFromRequest = (req: Request): string => {
+  const routed = req.params?.messageID;
+  if (typeof routed === 'string' && routed.length > 0) return routed;
+  const raw = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
+    ? req.originalUrl
+    : (typeof req.url === 'string' ? req.url : '');
+  const match = /\/api\/session\/[^/?#]+\/message\/([^/?#]+)/.exec(raw);
+  return match?.[1] ? decodeURIComponent(match[1]) : '';
+};
+
 export const mergeAcpSessionList = (
   acpSessionBridge: AcpSessionBridgeProxy | null,
   result: unknown,
@@ -83,6 +111,20 @@ export const mergeAcpSessionList = (
   return result;
 };
 
+export const mergeAcpSessionListForRequest = (
+  acpSessionBridge: AcpSessionBridgeProxy | null,
+  result: unknown,
+  upstreamPath: string,
+  req: Request,
+): unknown => {
+  const listQuery = new URL(upstreamPath, 'http://localhost').searchParams;
+  const directory = listQuery.get('directory') || req.get('x-opencode-directory') || null;
+  return mergeAcpSessionList(acpSessionBridge, result, {
+    hasCursor: Boolean(listQuery.get('cursor')),
+    directory,
+  });
+};
+
 export const subscribeAcpProxyEvents = (
   acpSessionBridge: AcpSessionBridgeProxy | null,
   onBlock: (block: string) => void,
@@ -93,9 +135,18 @@ export const subscribeAcpProxyEvents = (
 
 export const registerAcpProxyRoutes = (ctx: AcpProxyRouteContext): void => {
   const {
-    app, acpSessionBridge, parseJsonBody, parsePromptJson, sessionIdFromRequest, messageIdFromRequest,
-    createUpstreamReadSignal, getRequestUpstreamPath, fetchSessionListPayload, applyForwardProxyResponseHeaders,
-    sessionRouteErrorStatus, SESSION_UPSTREAM_TIMEOUT_MS,
+    app,
+    acpSessionBridge,
+    parseJsonBody,
+    parsePromptJson,
+    sessionIdFromRequest = acpSessionIdFromRequest,
+    messageIdFromRequest = acpMessageIdFromRequest,
+    createUpstreamReadSignal,
+    getRequestUpstreamPath,
+    fetchSessionListPayload,
+    applyForwardProxyResponseHeaders,
+    sessionRouteErrorStatus,
+    SESSION_UPSTREAM_TIMEOUT_MS,
   } = ctx;
 
   // ACP Autonomous Session & Catalog routes

@@ -14,6 +14,7 @@ import { CODE_FONT_OPTION_MAP, DEFAULT_MONO_FONT } from '@/lib/fontOptions';
 import { convertThemeToXterm } from '@/lib/terminalTheme';
 import { usePageColors } from '@/hooks/usePageColors';
 import { TerminalViewport, type TerminalController } from '@/components/terminal/TerminalViewport';
+import { TerminalSelectModeButton, useTerminalSelectMode } from './useTerminalSelectMode';
 import type { MonoFontOption } from '@/lib/fontOptions';
 import type { TerminalTheme } from '@/lib/terminalTheme';
 import { cn } from '@/lib/utils';
@@ -828,32 +829,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
         disconnectStream();
     }, [createTab, disconnectStream, terminalDirectory, setActiveTab]);
 
-    // Touch hosts have no keyboard shortcut for copy, so the toolbar offers the
-    // same action the desktop gets from Cmd/Ctrl+C on a selection.
-    const [isSelectMode, setIsSelectMode] = React.useState(true);
-    const handleToggleSelectMode = React.useCallback(() => {
-        const next = !isSelectMode;
-        setIsSelectMode(next);
-        terminalControllerRef.current?.setBypassMouseReporting(next);
-        toast.info(next ? 'Text selection mode enabled' : 'Terminal mouse mode enabled');
-    }, [isSelectMode]);
-    const handleCopySelection = React.useCallback(() => {
-        let text = terminalControllerRef.current?.getSelectionText() || terminalControllerRef.current?.getSelection()?.text;
-        let isScreenCopy = false;
-        if (!text) {
-            terminalControllerRef.current?.selectAll();
-            text = terminalControllerRef.current?.getSelectionText() || terminalControllerRef.current?.getSelection()?.text;
-            isScreenCopy = true;
-        }
-        if (!text) {
-            toast.error(t('terminalView.toast.copyFailed') || 'No text to copy');
-            return;
-        }
-        void copyTextToClipboard(text).then((result) => {
-            if (result.ok) toast.success(isScreenCopy ? 'Terminal text copied to clipboard' : (t('terminalView.toast.selectionCopied') || 'Copied to clipboard'));
-            else toast.error(t('terminalView.toast.copyFailed') || 'Copy failed');
-        });
-    }, [t]);
+    const { isSelectMode, handleToggleSelectMode, handleCopySelection } = useTerminalSelectMode(terminalControllerRef, t);
 
     const handlePasteClipboard = React.useCallback(() => {
         void terminalControllerRef.current?.pasteClipboard();
@@ -1354,18 +1330,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
                                     <Icon name="attachment-2" className="h-4 w-4" />
                                 </Button>
                             </ButtonTooltip>
-                            <ButtonTooltip label={isSelectMode ? 'Switch to Terminal Mouse Mode' : 'Switch to Text Select Mode'} side="bottom">
-                                <Button
-                                    type="button"
-                                    size="xs"
-                                    variant={isSelectMode ? 'secondary' : 'ghost'}
-                                    className="h-7 w-7 p-0"
-                                    onClick={handleToggleSelectMode}
-                                    aria-label="Toggle text selection mode"
-                                >
-                                    <Icon name={isSelectMode ? 'text' : 'terminal'} className="h-4 w-4" />
-                                </Button>
-                            </ButtonTooltip>
+                            <TerminalSelectModeButton isSelectMode={isSelectMode} onToggle={handleToggleSelectMode} />
                             <ButtonTooltip label={t('terminalView.actions.copySelection')} side="bottom">
                                 <Button
                                     type="button"

@@ -27,20 +27,8 @@ import { LiveDuration } from './LiveDuration';
 import { useDeferredExpandedContent } from '@/hooks/useDeferredExpandedContent';
 import { parseDiffStats, parseWriteLineCount } from './toolChangeSummary';
 import { getToolDescriptionPath, toolDisplayName, getToolDescription, describeOpenChamberRow, describeOpencodeRow } from './toolDescriptions';
-import type { AcpToolMetadataContext } from '@/lib/toolHelpers';
-import { getRelativePath } from './toolPaths';
+import { deriveAcpToolPresentation, resolveAcpIconTool } from './acpToolPresentation';
 import { SHELL_TOKEN_CLASS, tokenizeShellCommand } from './shellCommandPreview';
-
-const ACP_KIND_ICON_TOOL: Record<string, string> = {
-    read: 'read',
-    edit: 'edit',
-    delete: 'edit',
-    move: 'edit',
-    search: 'search',
-    execute: 'bash',
-    think: 'reasoning',
-    fetch: 'fetch',
-};
 import { OpenSubtaskButton } from './OpenSubtaskButton';
 import { renderAnimatedPathWithIcon } from './toolPathRendering';
 import { ToolRowBody } from './ToolRowBody';
@@ -115,36 +103,9 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     const script = scriptPresentation(part, currentDirectory, t);
     const descriptionPath = script ? null : getToolDescriptionPath(normalizedPart, state, currentDirectory);
     const stateOutput = stateWithData.output;
-    const partRecord = part as unknown as Record<string, unknown>;
-    const acpKind = typeof partRecord.kind === 'string'
-        ? partRecord.kind
-        : typeof metadata?.kind === 'string'
-            ? metadata.kind
-            : undefined;
-    const acpTitle = typeof partRecord.title === 'string'
-        ? partRecord.title
-        : typeof metadata?.title === 'string'
-            ? metadata.title
-            : undefined;
-    const rawAcpLocations = Array.isArray(partRecord.locations)
-        ? partRecord.locations
-        : Array.isArray(metadata?.locations)
-            ? metadata.locations
-            : [];
-    const acpLocationDescription = React.useMemo(() => {
-        for (const loc of rawAcpLocations) {
-            if (!loc || typeof loc !== 'object') continue;
-            const locPath = (loc as { path?: unknown }).path;
-            if (typeof locPath !== 'string' || !locPath.trim()) continue;
-            const rel = getRelativePath(locPath, currentDirectory);
-            const locLine = (loc as { line?: unknown }).line;
-            return typeof locLine === 'number' && Number.isFinite(locLine) ? `${rel}:${locLine}` : rel;
-        }
-        return '';
-    }, [currentDirectory, rawAcpLocations]);
-    const acpContext = React.useMemo<AcpToolMetadataContext | null>(
-        () => (acpKind || acpTitle ? { kind: acpKind, title: acpTitle } : null),
-        [acpKind, acpTitle],
+    const { acpKind, acpContext, acpLocationDescription } = React.useMemo(
+        () => deriveAcpToolPresentation(part, metadata, currentDirectory),
+        [part, metadata, currentDirectory],
     );
     const plainDescription = script?.detail ?? (getToolDescription(normalizedPart, state, currentDirectory, t) || acpLocationDescription);
     const builtInDescription = describeOpenChamberRow(normalizedPart, input, stateOutput, t)
@@ -156,9 +117,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     );
     const description = guestHeader?.subtitle ?? builtInDescription;
     const rowTool = script?.tool ?? (normalizedPartTool || part.tool);
-    const iconTool = (acpKind && rowTool === 'bash')
-        ? (ACP_KIND_ICON_TOOL[acpKind.toLowerCase()] ?? rowTool)
-        : rowTool;
+    const iconTool = resolveAcpIconTool(rowTool, acpKind);
     const displayName = guestHeader?.title ?? script?.title ?? toolDisplayName(rowTool, t, acpContext);
 
     const failureDetail = script?.issue || (isError && !isExpanded ? failureReason : undefined);

@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { openSubagentsPanel } from '@/components/chat/subagents/panel';
 import { WorkStatusCollapsibleSection } from './WorkStatusPrimitives';
 import { SubagentStatusRow } from './SubagentStatusRow';
-import { SubagentsTiledModal } from './SubagentsTiledModal';
+import { WorkStatusSubagentsForkActions } from './WorkStatusSubagentsForkActions';
 import { useReportWorkStatusPresence } from './presenceContext';
 import { useOpenChildSession } from './useOpenChildSession';
 import { useSubagentRows, type SubagentRow } from './useSubagentRows';
@@ -60,7 +60,6 @@ export const WorkStatusSubagentsSection: React.FC<Props> = ({ sessionId, directo
     hadChildren.current = present;
   }, [rows.length, setSectionExpanded]);
 
-  const [deckOpen, setDeckOpen] = React.useState(false);
   const openChildSession = useOpenChildSession(directory);
 
   useReportWorkStatusPresence('subagents', rows.length > 0);
@@ -78,110 +77,69 @@ export const WorkStatusSubagentsSection: React.FC<Props> = ({ sessionId, directo
   if (rows.length === 0) return null;
 
   const busyChildren = rows.filter((row) => row.busy).length;
-  const openSplit = (id: string) => useUIStore.getState().openTiledSwarmWithPin(id);
 
   return (
-    <>
-      <WorkStatusCollapsibleSection
-        id={SECTION_ID}
-        title={t('chat.workStatus.section.subagents')}
-        icon="ai-agent"
-        defaultExpanded
-        summary={busyChildren > 0 ? `${busyChildren}/${rows.length}` : rows.length}
-        titleAction={panelAvailable && directory ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="inline-flex shrink-0">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-6 shrink-0 text-muted-foreground"
-                  onClick={() => openSubagentsPanel(directory)}
-                  aria-label={t('chat.workStatus.subagent.openPanel')}
-                >
-                  <Icon name="external-link" className="size-[0.8125rem]" />
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={6}>{t('chat.workStatus.subagent.openPanel')}</TooltipContent>
-          </Tooltip>
-        ) : undefined}
-        action={
-          <>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-              onClick={(e) => {
-                e.stopPropagation();
-                setDeckOpen(true);
-              }}
-              title="Open Subagent Swarm Deck (Tiled Live View)"
-            >
-              <Icon name="layout" className="size-3 text-primary" />
-              <span>Tile View</span>
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-              onClick={(e) => {
-                e.stopPropagation();
-                openSplit(rows[0]?.child.id ?? '');
-              }}
-              title="Open the full-screen Swarm Split View"
-            >
-              <Icon name="fullscreen" className="size-3 text-primary" />
-              <span>Split</span>
-            </Button>
-          </>
-        }
+    <WorkStatusCollapsibleSection
+      id={SECTION_ID}
+      title={t('chat.workStatus.section.subagents')}
+      icon="ai-agent"
+      defaultExpanded
+      summary={busyChildren > 0 ? `${busyChildren}/${rows.length}` : rows.length}
+      titleAction={panelAvailable && directory ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex shrink-0">
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-6 shrink-0 text-muted-foreground"
+                onClick={() => openSubagentsPanel(directory)}
+                aria-label={t('chat.workStatus.subagent.openPanel')}
+              >
+                <Icon name="external-link" className="size-[0.8125rem]" />
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6}>{t('chat.workStatus.subagent.openPanel')}</TooltipContent>
+        </Tooltip>
+      ) : undefined}
+      action={<WorkStatusSubagentsForkActions rows={rows} directory={directory} onOpenChild={openChildSession} />}
+    >
+      <ScrollableOverlay
+        ref={setScrollElement}
+        outerClassName="max-h-[21rem]"
+        className={virtualize ? '[overflow-anchor:none]' : undefined}
+        disableHorizontal
       >
-        <ScrollableOverlay
-          ref={setScrollElement}
-          outerClassName="max-h-[21rem]"
-          className={virtualize ? '[overflow-anchor:none]' : undefined}
-          disableHorizontal
-        >
-          {virtualize ? (
-            <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
-              {virtualizer.getVirtualItems().map((item) => {
-                const row = rows[item.index];
-                if (!row) return null;
-                return (
-                  <div
-                    key={row.child.id}
-                    data-index={item.index}
-                    ref={isMobile ? virtualizer.measureElement : undefined}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${item.start}px)`,
-                    }}
-                  >
-                    <WorkStatusSubagentItem row={row} directory={directory} openChildSession={openChildSession} />
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            rows.map((row) => (
-              <WorkStatusSubagentItem key={row.child.id} row={row} directory={directory} openChildSession={openChildSession} />
-            ))
-          )}
-        </ScrollableOverlay>
-      </WorkStatusCollapsibleSection>
-      <SubagentsTiledModal
-        open={deckOpen}
-        onOpenChange={setDeckOpen}
-        rows={rows}
-        directory={directory}
-        onOpenChild={openChildSession}
-      />
-    </>
+        {virtualize ? (
+          <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const row = rows[item.index];
+              if (!row) return null;
+              return (
+                <div
+                  key={row.child.id}
+                  data-index={item.index}
+                  ref={isMobile ? virtualizer.measureElement : undefined}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${item.start}px)`,
+                  }}
+                >
+                  <WorkStatusSubagentItem row={row} directory={directory} openChildSession={openChildSession} />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          rows.map((row) => (
+            <WorkStatusSubagentItem key={row.child.id} row={row} directory={directory} openChildSession={openChildSession} />
+          ))
+        )}
+      </ScrollableOverlay>
+    </WorkStatusCollapsibleSection>
   );
 };

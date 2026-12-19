@@ -30,7 +30,7 @@ import type { OpenCodeTrust, OpenCodeTrustAnswer } from '../opencode-trust/index
 import type { createHiddenSessionRegistry } from './hidden-sessions.js';
 import type { createMcpOAuthSignIn } from './mcp-oauth.js';
 import type { createGlobalMessageStreamHub } from '../event-stream/global-hub.js';
-import { attachAcpEventHub, mergeAcpSessionList, registerAcpProxyRoutes, subscribeAcpProxyEvents } from '../acp/acp-proxy-wrapper.js';
+import { acpSessionIdFromRequest, attachAcpEventHub, mergeAcpSessionListForRequest, registerAcpProxyRoutes, subscribeAcpProxyEvents } from '../acp/acp-proxy-wrapper.js';
 import type { AcpSessionBridgeProxy } from '../acp/acp-proxy-wrapper.js';
 export type { AcpSessionBridgeProxy } from '../acp/acp-proxy-wrapper.js';
 import { readStoredSessionState, withoutRetiredMetadataKeys, withStoredSessionState } from './stored-session-state.js';
@@ -855,36 +855,6 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
     }
   };
 
-  /**
-   * The routed session id for the ACP checks that run ahead of the upstream read.
-   *
-   * Express fills `req.params` on a real request, but the route-level unit tests
-   * call these handlers directly with a bare request object, and every handler
-   * this merged into is path-driven (`getRequestUpstreamPath`) rather than
-   * params-driven. Reading the id off the path keeps the ACP checks from turning
-   * a missing `params` into a TypeError that escapes the route.
-   */
-  const sessionIdFromRequest = (req: Request): string => {
-    const routed = req.params?.sessionID;
-    if (typeof routed === 'string' && routed.length > 0) return routed;
-    const raw = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
-      ? req.originalUrl
-      : (typeof req.url === 'string' ? req.url : '');
-    const match = /\/api\/session\/([^/?#]+)/.exec(raw);
-    return match?.[1] ? decodeURIComponent(match[1]) : '';
-  };
-
-  /** The routed message id, with the same params-tolerant contract as `sessionIdFromRequest`. */
-  const messageIdFromRequest = (req: Request): string => {
-    const routed = req.params?.messageID;
-    if (typeof routed === 'string' && routed.length > 0) return routed;
-    const raw = typeof req.originalUrl === 'string' && req.originalUrl.length > 0
-      ? req.originalUrl
-      : (typeof req.url === 'string' ? req.url : '');
-    const match = /\/api\/session\/[^/?#]+\/message\/([^/?#]+)/.exec(raw);
-    return match?.[1] ? decodeURIComponent(match[1]) : '';
-  };
-
   const getRequestUpstreamPath = async (req: Request) => {
     const requestUrl = req.originalUrl.length > 0 ? req.originalUrl : req.url;
     return canonicalizeDirectoryQuery(withoutOwnOriginQuery(requestUrl));
@@ -915,10 +885,8 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
       res.setHeader('content-type', result.contentType);
       const visible = hiddenSessions ? hiddenSessions.filterSessionList(result.payload) : result.payload;
       const hostList = rootsOnlyWhenAsked(req.get('x-openchamber-roots-only'), await overlayOwnedStateOnList(sanitizeSessionListPayload(visible)));
-      const listQuery = new URL(upstreamPath, 'http://localhost').searchParams;
-      const scopedToDirectory = Boolean(listQuery.get('directory') || req.get('x-opencode-directory'));
       const merged: unknown = page.merge && mergeSpaceSessionList ? await mergeSpaceSessionList(hostList, page.limit, page.machineId) : hostList;
-      res.json(mergeAcpSessionList(acpSessionBridge, merged, { hasCursor: Boolean(listQuery.get('cursor')), directory: scopedToDirectory ? (listQuery.get('directory') || req.get('x-opencode-directory') || null) : null }));
+      res.json(mergeAcpSessionListForRequest(acpSessionBridge, merged, upstreamPath, req));
     } catch (error) {
       const status = sessionRouteErrorStatus(error);
       if (status === null) {
@@ -1049,7 +1017,7 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
   }
 
   registerAcpProxyRoutes({
-    app, acpSessionBridge, parseJsonBody, parsePromptJson, sessionIdFromRequest, messageIdFromRequest,
+    app, acpSessionBridge, parseJsonBody, parsePromptJson,
     createUpstreamReadSignal, getRequestUpstreamPath, fetchSessionListPayload, applyForwardProxyResponseHeaders,
     sessionRouteErrorStatus, SESSION_UPSTREAM_TIMEOUT_MS,
   });
@@ -1125,7 +1093,7 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
   // A client that asks for it gets message pages with finished tool results
   // shelled (see message-shells.js); anyone else reaches OpenCode untouched.
   app.get('/api/session/:sessionID/message', async function forwardMessageListRequest(req, res, next) {
-    const sessionID = sessionIdFromRequest(req);
+    const sessionID = acpSessionIdFromRequest(req);
     const keepWhole = parsePartShellsHeader(req.get(PART_SHELLS_HEADER));
     if (!keepWhole) return next();
     try {
