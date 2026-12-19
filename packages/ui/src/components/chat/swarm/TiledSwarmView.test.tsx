@@ -77,16 +77,6 @@ mock.module('@/components/chat/swarm/TiledSessionsView', () => ({
     return null;
   },
 }));
-mock.module('@/components/chat/swarm/tiledLayout', () => ({
-  resolveTiledLayout: (layout: UIState['tiledSwarmLayout']) => ({
-    effectiveLayout: layout === 'auto' ? 'grid-4' : layout,
-    gridClassName: '',
-    slotCap: layout === 'split-2' ? 1 : layout === 'columns-3' ? 2 : 3,
-  }),
-  shouldCollapseSwarmToSingle: (layout: UIState['tiledSwarmLayout'], activeCount: number, hasPinnedSlot = false) => (
-    layout === 'auto' && activeCount === 0 && !hasPinnedSlot
-  ),
-}));
 await mockPartial('@/sync/session-ui-store', () => import('@/sync/session-ui-store'), {
   useSessionUIStore: <R,>(selector: (state: { currentSessionId: string | null; setCurrentSession: (...args: unknown[]) => void }) => R): R => (
     selector({ currentSessionId, setCurrentSession: setCurrentSessionSpy })

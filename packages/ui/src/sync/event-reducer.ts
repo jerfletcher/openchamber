@@ -263,7 +263,12 @@ function applyToolTransition(part: ToolPart, transition: ToolTransition): ToolPa
       return {
         ...part,
         executed: transition.executed,
-        state: { status: "running", input: transition.input, time: { start: transition.start } },
+        state: compact({
+          status: "running",
+          input: transition.input,
+          metadata: transition.metadata,
+          time: { start: transition.start },
+        }),
       }
     case "progress":
       if (state.status !== "running") return part

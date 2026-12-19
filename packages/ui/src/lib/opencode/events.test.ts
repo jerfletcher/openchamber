@@ -323,6 +323,62 @@ describe("translateWireEvent", () => {
       },
     ])
 
+    const calledWithMeta = translateWireEvent({
+      ...base,
+      type: "session.tool.called",
+      durable,
+      data: {
+        sessionID: "ses_1",
+        assistantMessageID: "msg_a",
+        id: "call_1",
+        input: { command: "ls" },
+        executed: true,
+        metadata: { kind: "execute", title: "List files", sessionID: "ses_child_1" },
+      } as OpenCodeEvent["data"],
+    } as OpenCodeEvent)
+    expect(calledWithMeta).toEqual([
+      {
+        type: "message.tool.transition",
+        properties: {
+          sessionID: "ses_1",
+          messageID: "msg_a",
+          partID: "call_1",
+          transition: {
+            kind: "called",
+            input: { command: "ls" },
+            executed: true,
+            start: 1000,
+            metadata: { kind: "execute", title: "List files", sessionID: "ses_child_1" },
+          },
+        },
+      },
+    ])
+
+    const progress = translateWireEvent({
+      ...base,
+      type: "session.tool.progress",
+      data: {
+        sessionID: "ses_1",
+        assistantMessageID: "msg_a",
+        id: "call_1",
+        metadata: { kind: "execute", title: "Running", sessionID: "ses_child_1" },
+      },
+    })
+    expect(progress).toEqual([
+      {
+        type: "message.tool.transition",
+        properties: {
+          sessionID: "ses_1",
+          messageID: "msg_a",
+          partID: "call_1",
+          transition: {
+            kind: "progress",
+            metadata: { kind: "execute", title: "Running", sessionID: "ses_child_1" },
+          },
+        },
+      },
+    ])
+
     const success = translateWireEvent({
       ...base,
       type: "session.tool.success",

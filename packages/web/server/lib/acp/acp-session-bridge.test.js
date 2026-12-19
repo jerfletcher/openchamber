@@ -722,7 +722,7 @@ describe('AcpSessionBridge P0/P1 fixes', () => {
       before: 'const a = 1;',
       after: 'const a = 2;',
     });
-    expect(events.some((e) => e.type === 'session.tool.updated' && e.data?.status === 'in_progress')).toBe(true);
+    expect(events.some((e) => e.type === 'session.tool.progress' && e.data?.status === 'in_progress')).toBe(true);
   });
 
   it('tracks dynamic reasoningOrdinal and textOrdinal across tool calls', async () => {
@@ -1225,11 +1225,14 @@ describe('AcpSessionBridge invoke_subagent and rawOutput fallback', () => {
     );
     expect(childCreatedEvents).toHaveLength(1);
     expect(childCreatedEvents[0].properties.info.parentID).toBe('ses_agy_parent_1');
+    expect(typeof childCreatedEvents[0].created).toBe('number');
+    expect(Number.isFinite(childCreatedEvents[0].created)).toBe(true);
+    expect(childCreatedEvents[0].created).toBe(childSession.time.created);
 
-    const toolUpdated = events.find(
-      (e) => e.type === 'session.tool.updated' && e.data?.id === 'call_sub_1',
+    const toolProgress = events.find(
+      (e) => e.type === 'session.tool.progress' && e.data?.id === 'call_sub_1',
     );
-    expect(toolUpdated.data.metadata.sessionID).toBe('ses_agy_child-conv-123');
+    expect(toolProgress.data.metadata.sessionID).toBe('ses_agy_child-conv-123');
 
     const toolSuccess = events.find(
       (e) => e.type === 'session.tool.success' && e.data?.id === 'call_sub_1',
@@ -1460,10 +1463,10 @@ describe('AcpSessionBridge invoke_subagent and rawOutput fallback', () => {
     expect(childSession).toBeDefined();
     expect(childSession.parentID).toBe('ses_dac9_parent_1');
 
-    const toolUpdated = events.find(
-      (e) => e.type === 'session.tool.updated' && e.data?.id === 'call_sub_empty_1',
+    const toolProgress = events.find(
+      (e) => e.type === 'session.tool.progress' && e.data?.id === 'call_sub_empty_1',
     );
-    expect(toolUpdated.data.metadata.sessionID).toBe('ses_agy_child-db-fallback-2');
+    expect(toolProgress.data.metadata.sessionID).toBe('ses_agy_child-db-fallback-2');
 
     const toolSuccess = events.find(
       (e) => e.type === 'session.tool.success' && e.data?.id === 'call_sub_empty_1',
@@ -2056,6 +2059,61 @@ describe('AcpSessionBridge async atomic persistence & compaction', () => {
       const loaded = bridge.getSession('ses_lazy_acp_1');
       expect(loaded).not.toBeNull();
       expect(loaded.messages.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      process.env.HOME = prevHome;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+
+  it('populates sessionID, messageID, and state.time on historical transcript tool parts', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-transcript-tool-'));
+    const dataDir = path.join(tmpHome, 'data');
+    const convId = 'test-conv-tool-schema';
+    const logsDir = path.join(tmpHome, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    const prevHome = process.env.HOME;
+    process.env.HOME = tmpHome;
+    try {
+      fs.mkdirSync(logsDir, { recursive: true });
+      const tStart = '2026-12-10T01:00:00Z';
+      const tEnd = '2026-12-10T01:00:05Z';
+      fs.writeFileSync(
+        path.join(logsDir, 'transcript.jsonl'),
+        [
+          JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: tStart, content: '<USER_REQUEST>run subagent</USER_REQUEST>' }),
+          JSON.stringify({
+            step_index: 1,
+            source: 'MODEL',
+            created_at: tStart,
+            tool_calls: [{ name: 'invoke_subagent', args: { Role: 'Explorer', TypeName: 'explore', Prompt: 'inspect' } }],
+          }),
+          JSON.stringify({
+            step_index: 2,
+            source: 'MODEL',
+            type: 'GENERIC',
+            created_at: tEnd,
+            content: 'Created the following subagent:\n{\n  "conversationId": "child-hist-99"\n}',
+          }),
+        ].join('\n'),
+        'utf8',
+      );
+
+      const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+      const messages = bridge.loadTranscriptMessages(convId, 'ses_agy_parent_hist');
+      const assistant = messages.find((m) => m.role === 'assistant');
+      expect(assistant).toBeDefined();
+      const toolPart = assistant.content.find((p) => p.type === 'tool');
+      expect(toolPart).toBeDefined();
+      expect(toolPart.sessionID).toBe('ses_agy_parent_hist');
+      expect(toolPart.messageID).toBe(assistant.id);
+      expect(toolPart.state.time).toEqual({
+        start: new Date(tStart).getTime(),
+        end: new Date(tEnd).getTime(),
+      });
+      expect(toolPart.state.metadata?.sessionID).toBe('ses_agy_child-hist-99');
     } finally {
       process.env.HOME = prevHome;
       fs.rmSync(tmpHome, { recursive: true, force: true });

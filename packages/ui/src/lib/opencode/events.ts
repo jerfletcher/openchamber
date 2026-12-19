@@ -63,7 +63,7 @@ export type MessagePatch = {
 
 export type ToolTransition =
   | { kind: "input"; raw: string }
-  | { kind: "called"; input: Record<string, JsonValue>; executed: boolean; start: number }
+  | { kind: "called"; input: Record<string, JsonValue>; executed: boolean; start: number; metadata?: Metadata }
   | { kind: "progress"; metadata: Metadata }
   | { kind: "success"; output: string; attachments?: FilePart[]; metadata?: Metadata; executed: boolean; end: number }
   | { kind: "failed"; error: string; errorType?: string; output?: string; metadata?: Metadata; executed: boolean; end: number }
@@ -578,12 +578,18 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
       return [toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, { kind: "input", raw: event.data.text })]
     case "session.tool.called":
       return [
-        toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, {
-          kind: "called",
-          input: event.data.input,
-          executed: event.data.executed,
-          start: event.created,
-        }),
+        toolTransition(
+          event.data.sessionID,
+          event.data.assistantMessageID,
+          event.data.id,
+          compact({
+            kind: "called",
+            input: event.data.input,
+            executed: event.data.executed,
+            start: event.created,
+            metadata: (event.data as { metadata?: Metadata }).metadata,
+          }),
+        ),
       ]
     case "session.tool.progress":
       return [toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, { kind: "progress", metadata: event.data.metadata })]

@@ -1027,6 +1027,8 @@ export class AcpSessionBridge extends EventEmitter {
                 type: 'tool',
                 id: callID,
                 callID,
+                sessionID: sessionId,
+                messageID: currentAssistantMsg.id,
                 name: toolName,
                 tool: toolName,
                 args: toolInput,
@@ -1036,7 +1038,8 @@ export class AcpSessionBridge extends EventEmitter {
                   status: 'completed',
                   input: toolInput,
                   output: '',
-                  content: [{ type: 'text', text: '' }]
+                  content: [{ type: 'text', text: '' }],
+                  time: { start: ts, end: ts },
                 }
               };
               currentAssistantMsg.content.push(toolPart);
@@ -1049,6 +1052,7 @@ export class AcpSessionBridge extends EventEmitter {
                 toolPart.state.output = item.content;
                 toolPart.state.content = [{ type: 'text', text: item.content }];
                 toolPart.time.completed = ts;
+                toolPart.state.time = { start: toolPart.state.time?.start ?? toolPart.time.created ?? ts, end: ts };
                 if (toolPart.name === 'subagent') {
                   const conversationId = extractSubagentConversationId({}, item.content);
                   if (conversationId) {
@@ -2496,6 +2500,7 @@ export class AcpSessionBridge extends EventEmitter {
                   location: { directory },
                 },
                 properties: { info: childSession, session: childSession },
+                created: childNow,
               }, directory);
             }
 
@@ -2508,7 +2513,7 @@ export class AcpSessionBridge extends EventEmitter {
                 toolPart.state.content = [{ type: 'text', text: outputText }];
               }
               this.emitEvent({
-                type: 'session.tool.updated',
+                type: 'session.tool.progress',
                 data: {
                   sessionID: sessionId,
                   assistantMessageID: targetAssistantMsgId,
