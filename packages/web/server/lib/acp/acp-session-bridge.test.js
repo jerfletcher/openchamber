@@ -2422,3 +2422,237 @@ describe('AcpSessionBridge title sync & deduplication', () => {
     }
   });
 });
+
+describe('AcpSessionBridge subagent live transcript tailing', () => {
+  it('getMessages picks up new lines appended to transcript.jsonl even after initial load', async () => {
+    const fs = await import('fs');
+    const os = await import('os');
+    const path = await import('path');
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-tail-home-'));
+    const origHome = process.env.HOME;
+    process.env.HOME = tmpHome;
+
+    const convId = 'child-conv-refresh-1';
+    const childSessionId = `ses_agy_${convId}`;
+    const logDir = path.join(tmpHome, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    const transcriptPath = path.join(logDir, 'transcript.jsonl');
+
+    const dataDir = path.join(tmpHome, 'oc-data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir });
+
+    try {
+      bridge.sessions.set(childSessionId, {
+        id: childSessionId,
+        parentID: 'ses_parent_1',
+        title: 'Subagent',
+        directory: '/repo/tail',
+        location: { directory: '/repo/tail' },
+        agent: 'explore',
+        time: { created: Date.now(), updated: Date.now() },
+        geminiConvId: convId,
+        isHistoricalGemini: true,
+        messages: [],
+      });
+
+      // Initially empty
+      expect(bridge.getMessages(childSessionId, { order: 'asc' }).data).toEqual([]);
+
+      // Write first turn to transcript.jsonl
+      fs.writeFileSync(
+        transcriptPath,
+        JSON.stringify({
+          step_index: 0,
+          type: 'USER_INPUT',
+          content: '<USER_REQUEST>Find the bug</USER_REQUEST>',
+          created_at: '2026-12-19T00:00:00.000Z',
+        }) + '\n',
+      );
+
+      const firstLoad = bridge.getMessages(childSessionId, { order: 'asc' }).data;
+      expect(firstLoad).toHaveLength(1);
+      expect(firstLoad[0].text).toBe('Find the bug');
+
+      // Append assistant turn later (ensure mtime/size changes)
+      const prevStat = fs.statSync(transcriptPath);
+      fs.appendFileSync(
+        transcriptPath,
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'GENERIC',
+          content: 'Found it in foo.ts',
+          created_at: '2026-12-19T00:00:01.000Z',
+        }) + '\n',
+      );
+      const nextTime = new Date(prevStat.mtimeMs + 2000);
+      fs.utimesSync(transcriptPath, nextTime, nextTime);
+
+      const secondLoad = bridge.getMessages(childSessionId, { order: 'asc' }).data;
+      expect(secondLoad).toHaveLength(2);
+      expect(secondLoad[1].type).toBe('assistant');
+      expect(secondLoad[1].content.some((p) => p.type === 'text' && p.text === 'Found it in foo.ts')).toBe(true);
+    } finally {
+      bridge.close();
+      process.env.HOME = origHome;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+
+  it('tails active ses_agy_* child transcript live, emits wire events, and stops cleanly when parent turn ends', async () => {
+    const fs = await import('fs');
+    const os = await import('os');
+    const path = await import('path');
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-tail-live-'));
+    const origHome = process.env.HOME;
+    process.env.HOME = tmpHome;
+
+    const convId = 'child-conv-live-1';
+    const childSessionId = `ses_agy_${convId}`;
+    const logDir = path.join(tmpHome, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    const transcriptPath = path.join(logDir, 'transcript.jsonl');
+
+    const dataDir = path.join(tmpHome, 'oc-data');
+    fs.mkdirSync(dataDir, { recursive: true });
+
+    let releaseParentTurn;
+    const parentGate = new Promise((resolve) => {
+      releaseParentTurn = resolve;
+    });
+
+    class SubagentMockRuntime extends MockRuntime {
+      async prompt(sessionId, promptText, onChunk) {
+        onChunk({
+          type: 'tool',
+          tool: {
+            toolCallId: 'call_sub_1',
+            name: 'invoke_subagent',
+            rawInput: { TypeName: 'explore', Role: 'Code Researcher', Prompt: 'Inspect' },
+          },
+        });
+        onChunk({
+          type: 'tool_update',
+          update: {
+            toolCallId: 'call_sub_1',
+            status: 'in_progress',
+            rawOutput: { conversationId: convId },
+          },
+        });
+        await parentGate;
+        onChunk({
+          type: 'tool_update',
+          update: {
+            toolCallId: 'call_sub_1',
+            status: 'completed',
+            content: [{ type: 'text', text: `conversationId: ${convId}` }],
+          },
+        });
+        return { stopReason: 'end_turn' };
+      }
+    }
+
+    const bridge = new AcpSessionBridge({ runtime: new SubagentMockRuntime(), dataDir });
+    const captured = [];
+    bridge.subscribeEvent((evt) => captured.push(evt));
+
+    try {
+      const parent = bridge.createSession({ title: 'Parent', directory: '/repo/tail' });
+      const turnPromise = bridge.startTurn(parent.id, { text: 'Delegate work', directory: '/repo/tail' });
+
+      // Wait for tool_update to link child and start tailing
+      await new Promise((r) => setTimeout(r, 60));
+      expect(bridge._subagentTails.has(childSessionId)).toBe(true);
+
+      // Write child user + reasoning + tool_call to transcript.jsonl
+      fs.writeFileSync(
+        transcriptPath,
+        [
+          JSON.stringify({
+            step_index: 0,
+            type: 'USER_INPUT',
+            content: '<USER_REQUEST>Inspect</USER_REQUEST>',
+            created_at: '2026-12-19T00:00:00.000Z',
+          }),
+          JSON.stringify({
+            step_index: 1,
+            source: 'MODEL',
+            thinking: 'Checking files',
+            tool_calls: [{ name: 'read_file', args: { Path: '/repo/tail/a.ts' } }],
+            created_at: '2026-12-19T00:00:01.000Z',
+          }),
+        ].join('\n') + '\n',
+      );
+
+      // Wait for poller to pick up newly created transcript.jsonl and attach watcher
+      await new Promise((r) => setTimeout(r, 600));
+
+      const childEvents1 = captured.filter((e) => e.data?.sessionID === childSessionId);
+      expect(childEvents1.some((e) => e.type === 'session.execution.started')).toBe(true);
+      expect(childEvents1.some((e) => e.type === 'session.inbox.enqueued')).toBe(true);
+      expect(childEvents1.some((e) => e.type === 'session.step.started')).toBe(true);
+      expect(childEvents1.some((e) => e.type === 'session.reasoning.ended' && e.data?.text === 'Checking files')).toBe(true);
+      expect(childEvents1.some((e) => e.type === 'session.tool.called')).toBe(true);
+
+      // Append final assistant text and finish parent turn
+      const prevStat = fs.statSync(transcriptPath);
+      fs.appendFileSync(
+        transcriptPath,
+        [
+          JSON.stringify({
+            step_index: 2,
+            source: 'MODEL',
+            type: 'GENERIC',
+            content: 'file contents',
+            created_at: '2026-12-19T00:00:02.000Z',
+          }),
+          JSON.stringify({
+            step_index: 3,
+            source: 'MODEL',
+            type: 'GENERIC',
+            content: 'All done!',
+            created_at: '2026-12-19T00:00:03.000Z',
+          }),
+        ].join('\n') + '\n',
+      );
+      const nextTime = new Date(prevStat.mtimeMs + 2000);
+      fs.utimesSync(transcriptPath, nextTime, nextTime);
+
+      releaseParentTurn();
+      await turnPromise;
+      await new Promise((r) => setTimeout(r, 60));
+
+      // Tailer must have stopped cleanly and drained final text + idle
+      expect(bridge._subagentTails.has(childSessionId)).toBe(false);
+
+      const childEvents2 = captured.filter((e) => e.data?.sessionID === childSessionId || e.properties?.sessionID === childSessionId);
+      expect(childEvents2.some((e) => e.type === 'session.text.ended' && e.data?.text === 'All done!')).toBe(true);
+      expect(childEvents2.some((e) => e.type === 'session.step.ended')).toBe(true);
+      expect(childEvents2.some((e) => e.type === 'session.idle')).toBe(true);
+
+      // Verify wire events classify cleanly through UI event pipeline
+      const { classifyStreamPayload } = await import('../../../../ui/src/sync/event-pipeline.ts');
+      const syncEvents = [];
+      for (const wire of childEvents2) {
+        const classified = classifyStreamPayload(wire, '/repo/tail');
+        if (classified.kind === 'events') {
+          syncEvents.push(...classified.events.map((e) => e.event));
+        }
+      }
+      const syncTypes = syncEvents.map((e) => e.type);
+      expect(syncTypes).toContain('session.status');
+      expect(syncTypes).toContain('message.updated');
+      expect(syncTypes).toContain('message.part.updated');
+      expect(syncTypes).toContain('session.idle');
+
+      // Ensure bridge.close() is idempotent
+      bridge.close();
+      expect(bridge._subagentTails.size).toBe(0);
+    } finally {
+      bridge.close();
+      process.env.HOME = origHome;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+});

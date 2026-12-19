@@ -381,6 +381,29 @@ function parseTimestampMs(value: unknown): number | null {
   return null;
 }
 
+type SubagentTailPartSnapshot = {
+  type: 'reasoning' | 'text' | 'tool';
+  text?: string;
+  ordinal?: number;
+  status?: string;
+  output?: string;
+};
+
+type SubagentTailState = {
+  childSessionId: string;
+  parentSessionId: string;
+  convId: string;
+  transcriptPath: string;
+  directory: string;
+  watcher: fs.FSWatcher | null;
+  timer: ReturnType<typeof setInterval> | null;
+  debounceTimer: ReturnType<typeof setTimeout> | null;
+  startedEmitted: boolean;
+  activeAssistantMsgId: string | null;
+  emittedMsgIds: Set<string>;
+  emittedParts: Map<string, SubagentTailPartSnapshot>;
+};
+
 export class AcpSessionBridge extends EventEmitter {
   runtime: AcpRuntime;
   dataDir: string;
@@ -404,6 +427,8 @@ export class AcpSessionBridge extends EventEmitter {
   _saveSeq: number;
   _checkedLegacyBackup: boolean;
   _saveDebounceMs: number;
+  _transcriptStats: Map<string, { mtimeMs: number; size: number }>;
+  _subagentTails: Map<string, SubagentTailState>;
 
   constructor(options: AcpSessionBridgeOptions = {}) {
     super();
@@ -428,6 +453,8 @@ export class AcpSessionBridge extends EventEmitter {
     this._saveSeq = 0;
     this._checkedLegacyBackup = false;
     this._saveDebounceMs = SAVE_DEBOUNCE_MS;
+    this._transcriptStats = new Map();
+    this._subagentTails = new Map();
     this.loadFromDisk();
     this.loadDeletedHistorical();
 
@@ -1034,11 +1061,16 @@ export class AcpSessionBridge extends EventEmitter {
     }
   }
 
+  _getTranscriptPath(convId: string): string | null {
+    const cleanConvId = (convId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanConvId) return null;
+    return path.join(process.env.HOME || '/home/jeremy', '.gemini', 'antigravity-cli', 'brain', cleanConvId, '.system_generated', 'logs', 'transcript.jsonl');
+  }
+
   loadTranscriptMessages(convId: string, sessionId: string): DynamicRecord[] {
     const cleanConvId = (convId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!cleanConvId) return [];
-    const transcriptPath = path.join(process.env.HOME || '/home/jeremy', '.gemini', 'antigravity-cli', 'brain', cleanConvId, '.system_generated', 'logs', 'transcript.jsonl');
-    if (!fs.existsSync(transcriptPath)) return [];
+    const transcriptPath = this._getTranscriptPath(cleanConvId);
+    if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
 
     try {
       const raw = fs.readFileSync(transcriptPath, 'utf8');
@@ -1497,14 +1529,57 @@ export class AcpSessionBridge extends EventEmitter {
       const loaded = this.loadTranscriptMessages(transcriptConvId, sessionId);
       if (loaded.length > 0) {
         session.messages = loaded;
+        const tPath = this._getTranscriptPath(transcriptConvId);
+        if (tPath) {
+          try {
+            const st = fs.statSync(tPath);
+            this._transcriptStats.set(sessionId, { mtimeMs: st.mtimeMs, size: st.size });
+          } catch { /* ignore */ }
+        }
       }
     }
+    if (session && typeof sessionId === 'string' && sessionId.startsWith('ses_agy_') && this._isChildSubagentRunning(session)) {
+      const parentId = typeof session.parentID === 'string' ? session.parentID : '';
+      const dir = session.location?.directory || session.directory || 'global';
+      this._startSubagentTail(sessionId, parentId, dir);
+    }
     return session ? this._sanitizeSession(session) : null;
+  }
+
+  _refreshTranscriptIfChanged(sessionId: string, session: DynamicRecord): void {
+    if (!session || this.activeTurns.has(sessionId) || !session.isHistoricalGemini) return;
+    const transcriptConvId = typeof session.geminiConvId === 'string' && session.geminiConvId
+      ? session.geminiConvId
+      : (typeof session.acpSessionId === 'string' && session.acpSessionId ? session.acpSessionId : '');
+    if (!transcriptConvId) return;
+    const transcriptPath = this._getTranscriptPath(transcriptConvId);
+    if (!transcriptPath) return;
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(transcriptPath);
+    } catch {
+      return;
+    }
+    const prev = this._transcriptStats.get(sessionId);
+    if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size && Array.isArray(session.messages) && session.messages.length > 0) {
+      return;
+    }
+    const tail = this._subagentTails.get(sessionId);
+    if (tail) {
+      this._syncSubagentTranscript(tail);
+      return;
+    }
+    const loaded = this.loadTranscriptMessages(transcriptConvId, sessionId);
+    if (loaded.length > 0) {
+      session.messages = loaded;
+    }
+    this._transcriptStats.set(sessionId, { mtimeMs: st.mtimeMs, size: st.size });
   }
 
   getMessages(sessionId: string, query: unknown = {}): { data: DynamicRecord[]; cursor: DynamicRecord } {
     const session = this.getSession(sessionId);
     if (!session) return { data: [], cursor: {} };
+    this._refreshTranscriptIfChanged(sessionId, session);
     if (!session.isHistoricalGemini && Array.isArray(session.messages)) {
       let updated = false;
       for (const msg of session.messages) {
@@ -1628,6 +1703,8 @@ export class AcpSessionBridge extends EventEmitter {
       const session = this.sessions.get(sessionId);
       const directory = session?.location?.directory || 'global';
       this.abortTurn(sessionId);
+      this._stopSubagentTail(sessionId, { finalDrain: false });
+      this._stopChildTailsForParent(sessionId, 'failed');
       if (session?.acpSessionId) {
         this.runtime.closeSession(session.acpSessionId);
       }
@@ -2042,6 +2119,7 @@ export class AcpSessionBridge extends EventEmitter {
       if (typeof abortCtrl.finalizeOpenParts === 'function') {
         abortCtrl.finalizeOpenParts(abortTime);
       }
+      this._stopChildTailsForParent(sessionId, 'failed');
       const session = this.sessions.get(sessionId);
       const directory = session?.location?.directory || 'global';
       if (session) {
@@ -2635,6 +2713,9 @@ export class AcpSessionBridge extends EventEmitter {
             }
 
             const now = Date.now();
+            if (childSessionId && childSessionId.startsWith('ses_agy_') && (update.status === 'in_progress' || update.status === 'pending')) {
+              this._startSubagentTail(childSessionId, sessionId, directory);
+            }
             if (update.status === 'in_progress' || update.status === 'pending') {
               toolPart.state.status = 'running';
               toolPart.state.acpStatus = update.status;
@@ -2676,6 +2757,9 @@ export class AcpSessionBridge extends EventEmitter {
                 },
                 created: now,
               }, directory);
+              if (childSessionId && childSessionId.startsWith('ses_agy_')) {
+                this._stopSubagentTail(childSessionId, { finalDrain: true, outcome: 'succeeded' });
+              }
             } else if (update.status === 'error' || update.status === 'failed') {
               toolPart.time.completed = now;
               toolPart.state.status = 'error';
@@ -2695,6 +2779,9 @@ export class AcpSessionBridge extends EventEmitter {
                 },
                 created: now,
               }, directory);
+              if (childSessionId && childSessionId.startsWith('ses_agy_')) {
+                this._stopSubagentTail(childSessionId, { finalDrain: true, outcome: 'failed' });
+              }
             }
           }
         } else if (chunk.type === 'text' && chunk.delta) {
@@ -2897,6 +2984,7 @@ export class AcpSessionBridge extends EventEmitter {
       }
       const isCurrentTurn = this.activeTurns.get(sessionId) === abortCtrl;
       if (isCurrentTurn) {
+        this._stopChildTailsForParent(sessionId, session?.outcome === 'failed' ? 'failed' : 'succeeded');
         this.activeTurns.delete(sessionId);
         if (session?.time) delete session.time.busy;
         // A finished turn cannot still be waiting on the user: a prompt left over
@@ -2916,6 +3004,404 @@ export class AcpSessionBridge extends EventEmitter {
           }
         }
       }
+    }
+  }
+
+  _isChildSubagentRunning(session: DynamicRecord | null): boolean {
+    if (!session) return false;
+    if (session.status === 'running') return true;
+    const parentId = typeof session.parentID === 'string' ? session.parentID : '';
+    if (parentId && this.activeTurns.has(parentId)) return true;
+    return false;
+  }
+
+  _attachSubagentWatcher(tail: SubagentTailState): void {
+    if (tail.watcher || !fs.existsSync(tail.transcriptPath)) return;
+    try {
+      const watcher = fs.watch(tail.transcriptPath, () => {
+        if (tail.debounceTimer) return;
+        tail.debounceTimer = setTimeout(() => {
+          tail.debounceTimer = null;
+          if (this._subagentTails.get(tail.childSessionId) === tail) {
+            this._syncSubagentTranscript(tail);
+          }
+        }, 50);
+        if (typeof tail.debounceTimer.unref === 'function') tail.debounceTimer.unref();
+      });
+      watcher.on('error', () => {
+        try { watcher.close(); } catch { /* ignore */ }
+        if (tail.watcher === watcher) tail.watcher = null;
+      });
+      if (typeof watcher.unref === 'function') watcher.unref();
+      tail.watcher = watcher;
+    } catch { /* ignore; interval fallback remains active */ }
+  }
+
+  _startSubagentTail(childSessionId: string, parentSessionId: string, directory = 'global'): void {
+    if (!childSessionId.startsWith('ses_agy_')) return;
+    if (this._subagentTails.has(childSessionId)) return;
+    const session = this.sessions.get(childSessionId);
+    const convId = (session && typeof session.geminiConvId === 'string' && session.geminiConvId)
+      ? session.geminiConvId
+      : childSessionId.slice('ses_agy_'.length);
+    const transcriptPath = this._getTranscriptPath(convId);
+    if (!transcriptPath) return;
+
+    const tail: SubagentTailState = {
+      childSessionId,
+      parentSessionId,
+      convId,
+      transcriptPath,
+      directory: directory || session?.location?.directory || 'global',
+      watcher: null,
+      timer: null,
+      debounceTimer: null,
+      startedEmitted: false,
+      activeAssistantMsgId: null,
+      emittedMsgIds: new Set(),
+      emittedParts: new Map(),
+    };
+
+    if (session && Array.isArray(session.messages) && session.messages.length > 0) {
+      for (const msg of session.messages) {
+        if (msg?.id) tail.emittedMsgIds.add(String(msg.id));
+      }
+    }
+
+    this._subagentTails.set(childSessionId, tail);
+    this._syncSubagentTranscript(tail);
+    this._attachSubagentWatcher(tail);
+
+    const timer = setInterval(() => {
+      if (this._subagentTails.get(childSessionId) !== tail) return;
+      if (tail.parentSessionId && !this.activeTurns.has(tail.parentSessionId) && this.sessions.get(childSessionId)?.status !== 'running') {
+        this._stopSubagentTail(childSessionId, { finalDrain: true, outcome: 'succeeded' });
+        return;
+      }
+      this._attachSubagentWatcher(tail);
+      this._syncSubagentTranscript(tail);
+    }, 500);
+    if (typeof timer.unref === 'function') timer.unref();
+    tail.timer = timer;
+  }
+
+  _syncSubagentTranscript(tail: SubagentTailState): void {
+    const session = this.sessions.get(tail.childSessionId);
+    if (!session) return;
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(tail.transcriptPath);
+    } catch {
+      return;
+    }
+    const prev = this._transcriptStats.get(tail.childSessionId);
+    if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) {
+      return;
+    }
+    this._transcriptStats.set(tail.childSessionId, { mtimeMs: st.mtimeMs, size: st.size });
+
+    const loaded = this.loadTranscriptMessages(tail.convId, tail.childSessionId);
+    if (loaded.length === 0) return;
+
+    session.messages = loaded;
+    const now = Date.now();
+    session.time = { ...(session.time || {}), updated: now };
+    const directory = tail.directory || session.location?.directory || 'global';
+
+    if (!tail.startedEmitted) {
+      tail.startedEmitted = true;
+      this.emitEvent({
+        type: 'session.execution.started',
+        data: { sessionID: tail.childSessionId },
+        created: now,
+      }, directory);
+    }
+
+    for (const msg of loaded) {
+      if (!msg || typeof msg !== 'object' || typeof msg.id !== 'string') continue;
+      const msgTs = Number.isFinite(msg.time?.created) ? Number(msg.time.created) : now;
+
+      if (msg.type === 'user') {
+        if (tail.emittedMsgIds.has(msg.id)) continue;
+        if (tail.activeAssistantMsgId) {
+          this.emitEvent({
+            type: 'session.step.ended',
+            data: {
+              sessionID: tail.childSessionId,
+              assistantMessageID: tail.activeAssistantMsgId,
+              finish: 'stop',
+              cost: 0,
+              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            },
+            created: msgTs,
+          }, directory);
+          tail.activeAssistantMsgId = null;
+        }
+        tail.emittedMsgIds.add(msg.id);
+        this.emitEvent({
+          type: 'session.inbox.enqueued',
+          data: {
+            sessionID: tail.childSessionId,
+            inboxID: msg.id,
+            item: {
+              type: 'user',
+              delivery: 'express',
+              payload: { text: typeof msg.text === 'string' ? msg.text : '' },
+            },
+          },
+          created: msgTs,
+        }, directory);
+        this.emitEvent({
+          type: 'session.inbox.delivered',
+          data: { sessionID: tail.childSessionId, inboxID: msg.id },
+          created: msgTs,
+        }, directory);
+      } else if (msg.type === 'assistant') {
+        if (!tail.emittedMsgIds.has(msg.id)) {
+          if (tail.activeAssistantMsgId && tail.activeAssistantMsgId !== msg.id) {
+            this.emitEvent({
+              type: 'session.step.ended',
+              data: {
+                sessionID: tail.childSessionId,
+                assistantMessageID: tail.activeAssistantMsgId,
+                finish: 'stop',
+                cost: 0,
+                tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              },
+              created: msgTs,
+            }, directory);
+          }
+          tail.emittedMsgIds.add(msg.id);
+          tail.activeAssistantMsgId = msg.id;
+          this.emitEvent({
+            type: 'session.step.started',
+            data: {
+              sessionID: tail.childSessionId,
+              assistantMessageID: msg.id,
+              agent: msg.agent || 'antigravity',
+              model: msg.model || { id: this._getDefaultModelId('antigravity'), providerID: 'antigravity' },
+            },
+            created: msgTs,
+          }, directory);
+        }
+
+        const parts = Array.isArray(msg.content) ? msg.content : [];
+        let reasoningOrdinal = 0;
+        let textOrdinal = 0;
+        for (let idx = 0; idx < parts.length; idx += 1) {
+          const part = parts[idx] as DynamicRecord;
+          if (!part || typeof part !== 'object') continue;
+          if (part.type === 'reasoning') {
+            const ordinal = reasoningOrdinal++;
+            const key = `${msg.id}:reasoning:${ordinal}`;
+            const text = typeof part.text === 'string' ? part.text : '';
+            const prevPart = tail.emittedParts.get(key);
+            if (!prevPart) {
+              tail.emittedParts.set(key, { type: 'reasoning', text, ordinal });
+              this.emitEvent({
+                type: 'session.reasoning.started',
+                data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal },
+                created: msgTs,
+              }, directory);
+              if (text) {
+                this.emitEvent({
+                  type: 'session.reasoning.delta',
+                  data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, delta: text },
+                  created: msgTs,
+                }, directory);
+                this.emitEvent({
+                  type: 'session.reasoning.ended',
+                  data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, text },
+                  created: msgTs,
+                }, directory);
+              }
+            } else if (prevPart.text !== text && text.startsWith(prevPart.text || '')) {
+              const delta = text.slice((prevPart.text || '').length);
+              prevPart.text = text;
+              this.emitEvent({
+                type: 'session.reasoning.delta',
+                data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, delta },
+                created: now,
+              }, directory);
+              this.emitEvent({
+                type: 'session.reasoning.ended',
+                data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, text },
+                created: now,
+              }, directory);
+            }
+          } else if (part.type === 'text') {
+            const ordinal = textOrdinal++;
+            const key = `${msg.id}:text:${ordinal}`;
+            const text = typeof part.text === 'string' ? part.text : '';
+            const prevPart = tail.emittedParts.get(key);
+            if (!prevPart) {
+              tail.emittedParts.set(key, { type: 'text', text, ordinal });
+              this.emitEvent({
+                type: 'session.text.started',
+                data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal },
+                created: msgTs,
+              }, directory);
+              if (text) {
+                this.emitEvent({
+                  type: 'session.text.delta',
+                  data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, delta: text },
+                  created: msgTs,
+                }, directory);
+                this.emitEvent({
+                  type: 'session.text.ended',
+                  data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, text },
+                  created: msgTs,
+                }, directory);
+              }
+            } else if (prevPart.text !== text && text.startsWith(prevPart.text || '')) {
+              const delta = text.slice((prevPart.text || '').length);
+              prevPart.text = text;
+              this.emitEvent({
+                type: 'session.text.delta',
+                data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, delta },
+                created: now,
+              }, directory);
+              this.emitEvent({
+                type: 'session.text.ended',
+                data: { sessionID: tail.childSessionId, assistantMessageID: msg.id, ordinal, text },
+                created: now,
+              }, directory);
+            }
+          } else if (part.type === 'tool') {
+            const callId = String(part.callID || part.id || `${msg.id}:tool:${idx}`);
+            const key = `${msg.id}:tool:${callId}`;
+            const output = typeof part.state?.output === 'string' ? part.state.output : '';
+            const status = String(part.state?.status || 'completed');
+            const prevPart = tail.emittedParts.get(key);
+            if (!prevPart) {
+              tail.emittedParts.set(key, { type: 'tool', status, output });
+              this.emitEvent({
+                type: 'session.tool.input.started',
+                data: {
+                  sessionID: tail.childSessionId,
+                  assistantMessageID: msg.id,
+                  id: callId,
+                  name: part.name || part.tool || 'tool',
+                },
+                created: msgTs,
+              }, directory);
+              this.emitEvent({
+                type: 'session.tool.called',
+                data: {
+                  sessionID: tail.childSessionId,
+                  assistantMessageID: msg.id,
+                  id: callId,
+                  input: part.state?.input || part.args || {},
+                  executed: true,
+                  ...(part.state?.metadata ? { metadata: part.state.metadata } : {}),
+                },
+                created: msgTs,
+              }, directory);
+              if (output || status === 'completed') {
+                this.emitEvent({
+                  type: 'session.tool.success',
+                  data: {
+                    sessionID: tail.childSessionId,
+                    assistantMessageID: msg.id,
+                    id: callId,
+                    content: part.state?.content || [{ type: 'text', text: output }],
+                    ...(part.state?.metadata ? { metadata: part.state.metadata } : {}),
+                    executed: true,
+                  },
+                  created: msgTs,
+                }, directory);
+              }
+            } else if (prevPart.output !== output || prevPart.status !== status) {
+              prevPart.output = output;
+              prevPart.status = status;
+              this.emitEvent({
+                type: 'session.tool.success',
+                data: {
+                  sessionID: tail.childSessionId,
+                  assistantMessageID: msg.id,
+                  id: callId,
+                  content: part.state?.content || [{ type: 'text', text: output }],
+                  ...(part.state?.metadata ? { metadata: part.state.metadata } : {}),
+                  executed: true,
+                },
+                created: now,
+              }, directory);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _stopSubagentTail(
+    childSessionId: string,
+    options: { finalDrain?: boolean; outcome?: 'succeeded' | 'failed' } = {},
+  ): void {
+    const tail = this._subagentTails.get(childSessionId);
+    if (!tail) return;
+    if (options.finalDrain !== false) {
+      this._syncSubagentTranscript(tail);
+    }
+    this._subagentTails.delete(childSessionId);
+    if (tail.timer) {
+      clearInterval(tail.timer);
+      tail.timer = null;
+    }
+    if (tail.debounceTimer) {
+      clearTimeout(tail.debounceTimer);
+      tail.debounceTimer = null;
+    }
+    if (tail.watcher) {
+      try { tail.watcher.close(); } catch { /* ignore */ }
+      tail.watcher = null;
+    }
+
+    const outcome = options.outcome || 'succeeded';
+    const now = Date.now();
+    const directory = tail.directory || 'global';
+    if (tail.activeAssistantMsgId) {
+      this.emitEvent({
+        type: 'session.step.ended',
+        data: {
+          sessionID: childSessionId,
+          assistantMessageID: tail.activeAssistantMsgId,
+          finish: outcome === 'failed' ? 'error' : 'stop',
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        created: now,
+      }, directory);
+      tail.activeAssistantMsgId = null;
+    }
+    if (tail.startedEmitted) {
+      this.emitEvent({
+        type: outcome === 'failed' ? 'session.execution.failed' : 'session.execution.succeeded',
+        data: { sessionID: childSessionId },
+        created: now,
+      }, directory);
+      this.emitEvent({
+        type: 'session.idle',
+        data: { sessionID: childSessionId },
+        properties: { sessionID: childSessionId, outcome },
+      }, directory);
+    }
+  }
+
+  _stopChildTailsForParent(parentSessionId: string, outcome: 'succeeded' | 'failed' = 'succeeded'): void {
+    for (const [childId, tail] of Array.from(this._subagentTails.entries())) {
+      if (tail.parentSessionId === parentSessionId) {
+        this._stopSubagentTail(childId, { finalDrain: true, outcome });
+      }
+    }
+  }
+
+  close(): void {
+    for (const childId of Array.from(this._subagentTails.keys())) {
+      this._stopSubagentTail(childId, { finalDrain: false });
+    }
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
     }
   }
 
