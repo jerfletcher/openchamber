@@ -107,11 +107,6 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'collapsibleThinkingBlocks'
   | 'expandReasoningWhileStreaming'
   | 'activityRenderMode'
-  | 'tiledSwarmViewEnabled'
-  | 'tiledSwarmPinnedId'
-  | 'tiledSwarmLayout'
-  | 'tiledSessionIds'
-  | 'tiledStateBySession'
   | 'expandCommandsByDefault'
   | 'expandSubagentsByDefault'
   | 'expandSearchesByDefault'
@@ -371,11 +366,6 @@ export const createInitialUIState = (): Pick<UIStore,
   collapsibleThinkingBlocks: true,
   expandReasoningWhileStreaming: false,
   activityRenderMode: 'grouped',
-  tiledSwarmViewEnabled: true,
-  tiledSwarmPinnedId: null,
-  tiledSwarmLayout: 'auto',
-  tiledSessionIds: [],
-  tiledStateBySession: {},
   expandCommandsByDefault: true,
   expandSubagentsByDefault: false,
   expandSearchesByDefault: false,

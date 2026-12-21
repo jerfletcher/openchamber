@@ -52,13 +52,6 @@ export type ChatWidth = 'default' | 'wider' | 'full';
 export type SessionGoalChecker = 'classifier' | 'small-model';
 import type { SessionGoalAuditTimeout } from '@/lib/sessionGoalTurnLimit';
 
-export interface SessionTiledState {
-  enabled: boolean;
-  layout: 'auto' | 'grid-4' | 'columns-3' | 'split-2';
-  pinnedId: string | null;
-  sessionIds: string[];
-}
-
 export type ContextPanelTab = {
   id: string;
   mode: ContextPanelMode;
@@ -224,18 +217,6 @@ export interface UIStore {
   collapsibleThinkingBlocks: boolean;
   expandReasoningWhileStreaming: boolean;
   activityRenderMode: ActivityRenderMode;
-  tiledSwarmViewEnabled: boolean;
-  tiledSwarmPinnedId: string | null;
-  tiledSwarmLayout: 'auto' | 'grid-4' | 'columns-3' | 'split-2';
-  /** Per-session tiled view state; the top-level tiled fields mirror the active session's entry. */
-  tiledStateBySession: Record<string, SessionTiledState>;
-  /**
-   * Sessions tiled by the generic deck. Empty means "not tiled": the chat
-   * falls back to the swarm preset (when its toggle is on) or the single chat,
-   * so an untouched default changes nothing. A future session picker writes
-   * here; nothing in the UI sets it yet.
-   */
-  tiledSessionIds: string[];
   expandCommandsByDefault: boolean;
   expandSubagentsByDefault: boolean;
   expandSearchesByDefault: boolean;
@@ -536,14 +517,6 @@ export interface UIStore {
   setCollapsibleThinkingBlocks: (value: boolean) => void;
   setExpandReasoningWhileStreaming: (value: boolean) => void;
   setActivityRenderMode: (value: ActivityRenderMode) => void;
-  syncTiledStateForSession: (sessionId: string | null) => void;
-  setTiledSwarmViewEnabled: (value: boolean) => void;
-  setTiledSwarmPinnedId: (id: string | null) => void;
-  openTiledSwarmWithPin: (id: string) => void;
-  setTiledSwarmLayout: (value: 'auto' | 'grid-4' | 'columns-3' | 'split-2') => void;
-  /** Replace the generic tiled deck's session list. An empty list stops tiling. */
-  setTiledSessionIds: (ids: string[]) => void;
-  toggleTiledSwarmView: () => void;
   setExpandCommandsByDefault: (value: boolean) => void;
   setExpandSubagentsByDefault: (value: boolean) => void;
   setExpandSearchesByDefault: (value: boolean) => void;

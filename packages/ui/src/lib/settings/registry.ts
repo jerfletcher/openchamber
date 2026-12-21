@@ -627,10 +627,6 @@ export type DesktopSettings = { -readonly [K in SettingsKey]?: FieldValue<(typeo
 
 export const LOCAL_DEVICE_KEYS = [
   'theme',
-  'tiledSwarmViewEnabled',
-  'tiledSwarmLayout',
-  'tiledSessionIds',
-  'tiledStateBySession',
   'isSidebarOpen',
   'sidebarFoldedForExpandedZone',
   'sidebarWidth',

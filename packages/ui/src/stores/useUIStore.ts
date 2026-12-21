@@ -14,7 +14,7 @@ import { createNotificationActions } from './ui/notificationActions';
 import { createAgentActions } from './ui/agentActions';
 import { connectOpenGuestPageReader } from '@/lib/guests/page-dirty';
 
-export type { PendingDiffScope, SessionTiledState } from './ui/types';
+export type { PendingDiffScope } from './ui/types';
 export { clampContextEditorTreeWidth } from './ui/preferences';
 export type { SessionRetentionAction } from './ui/types';
 export type { TimeFormatPreference } from './ui/types';

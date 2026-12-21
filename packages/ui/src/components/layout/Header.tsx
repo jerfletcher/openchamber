@@ -166,8 +166,6 @@ export const Header: React.FC = () => {
   const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
   const workStatusPanelVisible = useUIStore((state) => state.workStatusPanelVisible);
   const workStatus = useWorkStatusToggle(!isMobile && !isVSCode);
-  const tiledSwarmViewEnabled = useUIStore((state) => state.tiledSwarmViewEnabled);
-  const toggleTiledSwarmView = useUIStore((state) => state.toggleTiledSwarmView);
 
 
 
@@ -1008,28 +1006,6 @@ export const Header: React.FC = () => {
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 <TooltipLabelWithShortcut label={workStatus.label} shortcut={workStatus.shortcut} />
-              </TooltipContent>
-            </Tooltip>
-          ) : null}
-          {!isVSCode ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  data-tiled-swarm-toggle="true"
-                  aria-pressed={tiledSwarmViewEnabled}
-                  aria-label="Toggle 4-Way Tiled Swarm View"
-                  onClick={toggleTiledSwarmView}
-                  className={cn(
-                    DESKTOP_HEADER_ICON_BUTTON_CLASS,
-                    tiledSwarmViewEnabled && 'text-foreground bg-accent/60',
-                  )}
-                >
-                  <Icon name="layout" className="h-4 w-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {tiledSwarmViewEnabled ? 'Exit Tiled Swarm View' : 'Toggle 4-Way Tiled Swarm View'}
               </TooltipContent>
             </Tooltip>
           ) : null}

@@ -1124,22 +1124,6 @@
       "scope": "device",
       "local": true
     },
-    "tiledSwarmViewEnabled": {
-      "scope": "device",
-      "local": true
-    },
-    "tiledSwarmLayout": {
-      "scope": "device",
-      "local": true
-    },
-    "tiledSessionIds": {
-      "scope": "device",
-      "local": true
-    },
-    "tiledStateBySession": {
-      "scope": "device",
-      "local": true
-    },
     "isSidebarOpen": {
       "scope": "device",
       "local": true

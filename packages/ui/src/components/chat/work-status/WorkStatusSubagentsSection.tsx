@@ -10,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { openSubagentsPanel } from '@/components/chat/subagents/panel';
 import { WorkStatusCollapsibleSection } from './WorkStatusPrimitives';
 import { SubagentStatusRow } from './SubagentStatusRow';
-import { WorkStatusSubagentsForkActions } from './WorkStatusSubagentsForkActions';
 import { useReportWorkStatusPresence } from './presenceContext';
 import { useOpenChildSession } from './useOpenChildSession';
 import { useSubagentRows, type SubagentRow } from './useSubagentRows';
@@ -103,7 +102,6 @@ export const WorkStatusSubagentsSection: React.FC<Props> = ({ sessionId, directo
           <TooltipContent side="top" sideOffset={6}>{t('chat.workStatus.subagent.openPanel')}</TooltipContent>
         </Tooltip>
       ) : undefined}
-      action={<WorkStatusSubagentsForkActions rows={rows} directory={directory} onOpenChild={openChildSession} />}
     >
       <ScrollableOverlay
         ref={setScrollElement}
