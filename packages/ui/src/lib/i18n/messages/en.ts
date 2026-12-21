@@ -36,6 +36,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -94,6 +95,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -276,6 +278,7 @@ export const dict = {
   ...sessionWarmingI18n.en,
   ...sessionCostI18n.en,
   ...connectionHeartbeatI18n.en,
+  ...scheduledTaskProjectsI18n.en,
   ...machineUsageI18n.en,
   ...openCodeProxyI18n.en,
   ...workStatusAccountsI18n.en,
@@ -332,6 +335,7 @@ export const dict = {
   ...markdownGithubI18n['en'],
   ...autocompleteScopeI18n['en'],
   ...chatExchangeI18n['en'],
+  ...pinnedRowI18n['en'],
   ...integrateConflictI18n['en'],
   ...workflowsI18n['en'],
   ...workflowsPanelI18n['en'],
@@ -364,6 +368,7 @@ export const dict = {
   'chat.message.context.codeCommentFile': 'Comment on {file}',
   'chat.message.context.chatQuote': 'Quoted from an earlier message',
   'chat.message.context.showQuoteSource': 'Show in the original message',
+  'chat.message.context.jumpToUserMessage': 'Jump to the user message',
   'chat.message.context.fileQuote': 'Selection from {file}',
   'chat.chatInput.chatQuoteContextRemove': 'Remove chat quotes',
   'chat.chatInput.contextPreview.edit': 'Edit comment',
@@ -674,6 +679,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.targetHint': 'Waits in the message queue until the session is idle. Use defaults keeps the target session selection.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'Couldn\'t load this project\'s sessions.',
   'sessions.scheduledTasks.editor.targetRetry': 'Try again',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': "Couldn't load the models and agents for Chats.",
+  'sessions.scheduledTasks.editor.projectRemoved': "This project was removed, so its models and agents can't be loaded.",
   'sessions.scheduledTasks.editor.targetRequired': 'Select a target session.',
   'sessions.scheduledTasks.editor.target.search': 'Search sessions',
   'sessions.scheduledTasks.editor.target.empty': 'No sessions in this project.',
@@ -1286,6 +1293,7 @@ export const dict = {
   'gitView.history.renderDiffAnyway': 'Render anyway',
   'gitView.history.title': 'History',
   'gitView.history.refresh': 'Refresh',
+  'gitView.list.title': 'List',
   'gitView.graph.title': 'Graph',
   'gitView.integrate.checking': 'Checking…',
   'gitView.integrate.cherryPickAbortedToast': 'Cherry-pick aborted',
@@ -1680,6 +1688,8 @@ export const dict = {
   'walkthrough.export.menuAria': 'Export walkthrough',
   'walkthrough.blocked.noModel.title': 'No small model available',
   'walkthrough.blocked.noModel.description': 'Sign in to a model provider to generate a review.',
+  'walkthrough.blocked.trustRequired.title': 'Folder trust required',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber cannot read models in {directory} until you trust its configuration. Trust the folder, then check again.',
   'walkthrough.blocked.emptyDiff.title': 'Nothing to review',
   'walkthrough.blocked.emptyDiff.description': 'There are no changes in this scope yet.',
   'walkthrough.blocked.contextTooSmall.title': 'This diff is too large for the current model',
@@ -4200,6 +4210,7 @@ export const dict = {
   'sessions.scheduledTasks.editor.worktree.hint': 'Each run gets its own worktree and branch.',
   'sessions.scheduledTasks.editor.check.label': 'Run only if',
   'sessions.scheduledTasks.editor.check.hint': 'Runs this command in the project folder before each run. If it prints nothing or exits with code 1, the run is skipped. Otherwise its output is added to the prompt.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'Skip if the output hasn\'t changed since the last sent prompt',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Source branch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Clean up worktree after run',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'The worktree and its branch are removed when the run ends.',

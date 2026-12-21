@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': 'Salvar anexos como arquivos',
   'settings.openchamber.visual.field.attachmentSaveMode.none': 'Não salvar',
@@ -953,6 +954,9 @@ export const settingsDict = {
   "settings.skills.sidebar.mcpSkillsInfo": "Permite que servidores MCP conectados ofereçam habilidades aos agentes. Um servidor que oferece habilidades deixa de adicionar as próprias instruções ao prompt. Experimental no OpenCode.",
   "settings.mcp.grid.mcpApps": "Apps de servidores MCP",
   "settings.mcp.grid.mcpAppsInfo": "Mostra abaixo da chamada no chat a visualização interativa que um servidor MCP anexa a uma ferramenta. A visualização pode chamar as ferramentas desse servidor, pedindo permissão como o agente faria. Experimental no OpenCode.",
+  "settings.mcp.grid.switchRuntimeOnly": "Manter temporários os interruptores MCP do chat",
+  "settings.mcp.grid.switchRuntimeOnlyScope": "Vale para os interruptores MCP do status do trabalho em todo este OpenChamber, seja qual for a máquina ou o projeto selecionado aqui.",
+  "settings.mcp.grid.switchRuntimeOnlyInfo": "Os interruptores MCP no painel de status do trabalho conectam ou desconectam um servidor apenas no OpenCode em execução, como o próprio interruptor do OpenCode. Seus arquivos de configuração não mudam, então depois que o OpenCode reinicia cada servidor volta a ficar ligado ou desligado conforme a configuração.",
   "settings.skills.sidebar.blockedByPolicy": "Bloqueado",
   "settings.skills.sidebar.blockedByPolicyHint": "Uma política na sua configuração do OpenCode bloqueia esta skill, então os agentes não podem usá-la.",
   "settings.skills.sidebar.switchedOff": "Desligado",
@@ -1493,6 +1497,7 @@ export const settingsDict = {
   "settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label": "Expandir ou recolher painel",
   "settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label": "Adicionar seleção ao chat",
   "settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label": "Mostrar ou ocultar barra lateral",
+  "settings.openchamber.keyboardShortcuts.action.toggle_work_status.label": "Mostrar ou ocultar painel de status do trabalho",
     "settings.openchamber.keyboardShortcuts.action.switch_session_tab.label": "Alternar aba de sessão",
   "settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix": " + 1…9",
   "settings.openchamber.keyboardShortcuts.action.switch_context_surface.label": "Alternar superfície do painel de contexto",
@@ -2304,10 +2309,13 @@ export const settingsDict = {
   "settings.notifications.page.events.subtaskLabel": "Finalización do subagente",
   "settings.notifications.page.events.errorAria": "Erroes do agente",
   "settings.notifications.page.events.errorLabel": "Erros do agente",
+  "settings.notifications.page.events.subagentErrorsAria": "Erros de subagentes",
+  "settings.notifications.page.events.subagentErrorsLabel": "Erros de subagentes",
   "settings.notifications.page.events.questionAria": "Perguntas do agente",
   "settings.notifications.page.events.questionLabel": "Perguntas do agente",
   "settings.notifications.page.template.title": "Modelos de notificações",
   "settings.notifications.page.template.variablesLabel": "Variáveis:",
+  "settings.notifications.page.template.machineNameInfo": "{machine_name} é o nome da máquina em que a sessão roda, como aparece na barra lateral. Fica vazio nas sessões deste computador.",
   "settings.notifications.page.template.event.completion": "completion",
   "settings.notifications.page.template.event.subtask": "Conclusão do subagente",
   "settings.notifications.page.template.event.error": "error",
@@ -2530,8 +2538,8 @@ export const settingsDict = {
   "settings.openchamber.visual.section.sessionAssistance": "Assistência da sessão",
   "settings.openchamber.visual.section.reasoning": "Raciocínio",
   "settings.openchamber.visual.field.animatedActivityIndicators": "Indicadores de atividade animados",
-  "settings.openchamber.visual.field.animatedActivityIndicatorsAria": "Mostrar um indicador animado em sessões em execução",
-  "settings.openchamber.visual.field.animatedActivityIndicatorsInfo": "Sessões em execução mostram um indicador giratório em vez do ícone de status estático. O indicador atualiza 4 vezes por segundo e consome mais energia que o ícone. Esta animação é reproduzida mesmo com Reduzir movimento ativado.",
+  "settings.openchamber.visual.field.animatedActivityIndicatorsAria": "Mostrar uma marca de progresso animada em sessões em execução",
+  "settings.openchamber.visual.field.animatedActivityIndicatorsInfo": "Sessões e ações de projeto em andamento exibem ícones de status animados. Enquanto o agente trabalha, o texto de status ao vivo no chat brilha. Estas animações se movem continuamente e consomem mais energia que as estáticas. São reproduzidas mesmo com Reduzir movimento ativado.",
   "settings.openchamber.visual.section.messageAppearance": "Aparência das mensagens",
   "settings.openchamber.visual.section.composer": "Campo de mensagem",
   "settings.openchamber.visual.section.userMessageRendering": "Renderizado de mensagens do usuário",
@@ -2581,6 +2589,9 @@ export const settingsDict = {
   "settings.openchamber.visual.field.chatFontSize": "Tamanho da fonte do chat",
   "settings.openchamber.visual.field.chatFontSizePercentageAria": "Porcentagem do tamanho da fonte do chat",
   "settings.openchamber.visual.actions.resetChatFontSizeAria": "Redefinir tamanho da fonte do chat",
+  "settings.openchamber.visual.field.chatLineHeight": "Altura da linha do chat",
+  "settings.openchamber.visual.field.chatLineHeightPercentageAria": "Porcentagem da altura da linha do chat",
+  "settings.openchamber.visual.actions.resetChatLineHeightAria": "Redefinir altura da linha do chat",
   "settings.openchamber.visual.field.terminalFontSize": "Tamanho base do terminal",
   "settings.openchamber.visual.field.terminalShell": "Shell do terminal",
   "settings.openchamber.visual.field.terminalShellAria": "Selecionar shell do terminal",
@@ -3066,4 +3077,5 @@ export const settingsDict = {
   'settings.agents.sidebar.toast.enableFailed': 'Não foi possível ativar o agente: o arquivo de configuração não pôde ser gravado',
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "Pesquisar histórico de prompts",
 
+  ...sessionTitleModelSettingsI18n['pt-BR'],
 } as const;

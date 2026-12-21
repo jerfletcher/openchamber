@@ -6,6 +6,7 @@ export type SessionNode = {
   session: Session;
   children: SessionNode[];
   worktree: WorktreeMetadata | null;
+  unlisted?: boolean;
 };
 
 export type SessionGroupFolderScope = {
@@ -37,7 +38,10 @@ export type SessionGroup = {
   draftTarget?: 'chat' | 'project';
   emptyMessage?: string;
   sessions: SessionNode[];
+  listedSessions?: SessionNode[];
 };
+
+export type WorktreePin = { directory: string; list: string };
 
 export type GroupSearchData = {
   filteredNodes: SessionNode[];
@@ -111,4 +115,3 @@ export const getAutoAgentFolderAgentId = (folder: { id: string; name: string } |
 
 export const isAntigravitySession = (session: Session | null | undefined): boolean =>
   Boolean(getAcpSessionFolderMeta(session));
-

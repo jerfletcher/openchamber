@@ -20,16 +20,17 @@ function decode(body: string) {
 const planSchema = z.object({
   pid: z.number().optional(), stopping: z.boolean(), delivery: z.boolean(), ready: z.boolean(),
   workers: z.array(z.object({
-    fence: z.string(), admitted: z.boolean(), sessionId: z.string().optional(), resources: z.array(z.string()),
+    key: z.string().optional(), fence: z.string(), admitted: z.boolean(), sessionId: z.string().optional(), resources: z.array(z.string()),
     machine: z.object({ nodeId: z.string(), name: z.string(), directory: z.string() }).optional(),
   })),
 });
+export type PoolPlan = z.infer<typeof planSchema> & { id: string };
 function planFor(pool: Pool) {
   return {
     pid: pool.pid, stopping: pool.state === 'stopping', delivery: pool.outbox.length > 0,
-    ready: !eligibleTasks(pool, new Set()).next().done,
-    workers: pool.tasks.flatMap(({ attempt, resources }) => attempt ? [{
-      fence: attempt.fence, admitted: attempt.admitted, sessionId: attempt.sessionId, machine: attempt.placed, resources,
+    ready: !eligibleTasks(pool, new Map()).next().done,
+    workers: pool.tasks.flatMap(({ key, attempt, resources }) => attempt ? [{
+      key, fence: attempt.fence, admitted: attempt.admitted, sessionId: attempt.sessionId, machine: attempt.placed, resources,
     }] : []),
   };
 }
@@ -89,7 +90,7 @@ export function createPoolStore(dataDir: string) {
       if (pool?.owner === sessionId) indexPool(open(), pool);
       return read();
     });
-    if (!found) throw new OpenChamberControlError('Pool not found for this lead', 404);
+    if (!found) throw new OpenChamberControlError('Squad not found for this lead', 404);
     const revision = z.number().parse(found.revision);
     const task = isString(found.task) ? itemSchema.parse(JSON.parse(found.task)) : undefined;
     const details = task && {
@@ -98,7 +99,7 @@ export function createPoolStore(dataDir: string) {
       summary: task.attempt ? undefined : task.summary, evidence: task.attempt ? undefined : task.evidence,
     };
     if (!key) return { sessionId, poolId, revision, tasks: queueSchema.parse(JSON.parse(z.string().parse(found.queue))), details };
-    if (!details) throw new OpenChamberControlError('Pool task not found', 404);
+    if (!details) throw new OpenChamberControlError('Squad task not found', 404);
     return details;
   }
   function transaction<T>(change: (save: (pool: Pool) => void) => T) {

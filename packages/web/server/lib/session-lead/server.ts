@@ -13,17 +13,20 @@ import { createDirections } from './directions.js';
 import { createRoster } from './roster.js';
 import { createReviewSessions, reviewCallback } from './review-session.js';
 import { createSessionActivityProbe } from '../opencode/session-activity.js';
-import type { IndexedSession } from '../session-index/index.js';
+import type { IndexedSession, SessionIndexChange } from '../session-index/index.js';
 import { createSessionLeadRuntime } from './runtime.js';
 import { createLeadJournal, replySchema } from './journal.js';
-import { createLeadOverview, type OverviewSources } from './overview.js';
+import { createLeadOverview, type OverviewLocale, type OverviewSources } from './overview.js';
+import type { generateSmallModelText } from '../small-model/index.js';
 import { createStrategy } from './strategy.js';
+import { DEFAULT_LANGUAGE, resolveLanguage, type Language } from '../walkthrough/languages.js';
 import { createLeadTeam, type TeamSources } from './team.js';
+import { createTeamStatus, type TeamStatusSources } from './team-status.js';
 import type { TranslatedEvent } from '../event-stream/translate-v2.js';
 import type { DispatchResultMessage } from '../dispatch-results/message.js';
 import type { GlobalStreamStatus } from '../event-stream/global-hub.js';
 import type { Application, ExpressFactory, Request } from '../shared/http-contracts.js';
-import type { SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
+import { isSessionNotFound, type SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
 import type { LeadActionDependencies } from './actions.js';
 import type { createLeadHandover as LeadHandoverFactory } from './handover.js';
 import type { SessionLeadRuntimeOptions } from './runtime.js';
@@ -38,7 +41,7 @@ interface WorkflowApprovalSettings {
   agentWorkflowAutoApproveLeads?: unknown;
 }
 
-interface SessionLeadServerOptions extends OverviewSources, TeamSources, Pick<SessionLeadRuntimeOptions, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders' | 'isSessionWarm' | 'quiet' | 'listLeads' | 'readArchiveOverlay' | 'runInArchiveQueue'> {
+interface SessionLeadServerOptions extends OverviewSources, TeamSources, TeamStatusSources, Pick<SessionLeadRuntimeOptions, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders' | 'isSessionWarm' | 'quiet' | 'listLeads' | 'readArchiveOverlay' | 'runInArchiveQueue'> {
   entries: (owner: string) => Iterable<IndexedSession>;
   hide: (id: string) => void;
   complete: () => boolean;
@@ -47,22 +50,26 @@ interface SessionLeadServerOptions extends OverviewSources, TeamSources, Pick<Se
   dataDir: string;
   readSessionMetadata: (sessionId: string, options: { directory: string }) => Promise<SessionMetadata | null | undefined>;
   updateMetadata: LeadActionDependencies['updateMetadata'];
+  hasAvailableIcon: LeadActionDependencies['hasAvailableIcon'];
   readPool: LeadActionDependencies['readPool'];
   resolveSessionDirectory: (sessionId: string) => Promise<string | null>;
   syncBriefEntry: (sessionId: string, directory: string, brief: string) => Promise<boolean>;
   executeControl: ReturnType<typeof createOpenChamberControlService>['execute'];
   readWorkflowSettings: () => Promise<WorkflowApprovalSettings | null>;
   readInstanceSettings: () => Promise<{ leadsAutoCompact?: unknown }>;
+  readOverviewLocale?: () => Promise<OverviewLocale | undefined>;
+  generateOverview?: typeof generateSmallModelText;
   createError: LeadActionDependencies['createError'];
   registerResult: Parameters<typeof LeadHandoverFactory>[0]['registerResult'];
 }
 
 export const createSessionLeadServer = ({
-  hide, readPool, hasLeads = () => true,
+  hide, readPool, readWaits, readPoolStatus, hasLeads = () => true,
   indexed, ready, isQuiet, listPools, readWatch, syncKnowledge, pendingRequests, broadcast, entries, complete, executing,
   dataDir,
   readSessionMetadata,
   updateMetadata,
+  hasAvailableIcon,
   resolveSessionDirectory,
   syncBriefEntry,
   executeControl,
@@ -71,6 +78,8 @@ export const createSessionLeadServer = ({
   runInArchiveQueue,
   readWorkflowSettings,
   readInstanceSettings,
+  readOverviewLocale,
+  generateOverview,
   createError,
   buildOpenCodeUrl,
   getOpenCodeAuthHeaders,
@@ -78,6 +87,7 @@ export const createSessionLeadServer = ({
   quiet,
   registerResult,
 }: SessionLeadServerOptions) => {
+  if (!readOverviewLocale) console.warn('[session-lead] Overview locale reader is not configured; using English');
   const briefs = createLeadBriefStore({ dataDir });
   const openCode = (directory: string) => createOpenCodeClient({ baseUrl: String(buildOpenCodeUrl('/', '')).replace(/\/$/, ''), headers: getOpenCodeAuthHeaders(), directory });
   const journal = createLeadJournal(dataDir, createError);
@@ -87,14 +97,42 @@ export const createSessionLeadServer = ({
   const directions = createDirections({ journal, entries, complete, listPools, createError });
   const roster = createRoster(journal, overviewChanged, { member: directions.member, activity: directions.activity, reset: directions.reset });
   const eligible = (id: string) => indexed(id)?.leadDirectory != null;
-  const overview = createLeadOverview({
+  const isLead = async (id: string) => {
+    if (eligible(id)) return true;
+    if (await ready()) return eligible(id);
+    try {
+      return readLead(await readSessionMetadata(id, { directory: '' })) !== null;
+    } catch (error) {
+      if (isSessionNotFound(error)) return false;
+      throw error;
+    }
+  };
+  const steps = new Map<string, number>();
+  const stepped = (key: string) => { steps.set(key, Date.now()); };
+  const overviewLanguage = async (locale?: OverviewLocale): Promise<Language> => {
+    let value = locale;
+    if (value === undefined) {
+      try {
+        value = await readOverviewLocale?.();
+      } catch {
+        console.warn('[session-lead] Could not read the saved Overview locale; using English');
+        return DEFAULT_LANGUAGE;
+      }
+    }
+    const resolved = resolveLanguage(value);
+    if (resolved.fallback) console.warn('[session-lead] Unrecognized Overview locale; using English');
+    return resolved.language;
+  };
+  const overviewOptions: Parameters<typeof createLeadOverview>[0] = {
     journal, listPools, readWatch, eligible, readDirections: directions.read,
     identity: (id) => {
       const entry = indexed(id);
       return entry ? JSON.stringify([entry.created, entry.leadDirectory]) : undefined;
     },
     clock: (id): { active: boolean; activeMs: number } => strategy.clock(id),
-  });
+  };
+  if (generateOverview) overviewOptions.generate = generateOverview;
+  const overview = createLeadOverview(overviewOptions);
   const strategy = createStrategy({
     consult: reviews.run, activity: (owner): ReturnType<typeof team.activity> => team.activity(owner),
     checkpointMembers: roster.flush,
@@ -117,7 +155,7 @@ export const createSessionLeadServer = ({
   });
   const team = createLeadTeam({
     assignmentsChanged: directions.assigned,
-    changedOverview: overviewChanged,
+    changedOverview: overviewChanged, stepped,
     probe: createSessionActivityProbe({ buildOpenCodeUrl, getOpenCodeAuthHeaders }),
     roster, executing, hasLeads,
     indexed, ready, isQuiet, journal, strategy, overview, leads: listLeads, pendingRequests,
@@ -244,14 +282,14 @@ export const createSessionLeadServer = ({
     }
   };
 
-  const projection = (id: string, digest?: LeadDigest, before?: number, compact = false, directionId?: string) => {
+  const projection = (id: string, digest?: LeadDigest, before?: number, compact = false, directionId?: string, language: Language = DEFAULT_LANGUAGE) => {
     if (!complete() || !roster.hasSnapshot()) waitingForIndex.add(id);
     if (directionId) {
       const pools = overview.poolInput(id).pools;
       const detail = directions.project(id, digest, pools, 0, roster.live(id), roster.known, team.continuing, team.background, { compact: false, directionId });
       return { direction: detail.directions[0] ?? null };
     }
-    const snapshot = overview.overview(id, before, digest);
+    const snapshot = overview.overview(id, before, digest, language);
     return {
       ...snapshot, strategy: strategy.state(id),
       ...directions.project(id, digest, snapshot.pools, snapshot.activeMs, roster.live(id), roster.known, team.continuing, team.background, { compact }),
@@ -261,21 +299,27 @@ export const createSessionLeadServer = ({
     directions, changedOverview: overviewChanged,
     changedBrief: sessionId => broadcast?.({ type: 'openchamber:lead-brief-changed', properties: { sessionId } }),
     answerAdmitted,
-    journal, overview: projection, readPool,
-    refreshOverview: async (id, directory, digest, compact) => {
-      await overview.ensureSummary(id, directory, digest);
-      return projection(id, digest, undefined, compact);
+    journal, readPool,
+    readTeam: createTeamStatus({ journal, directions, roster, steps, isHeld: team.isHeld, complete, readWaits, readPoolStatus }),
+    overview: async (id, digest, before, compact, directionId, locale) => projection(id, digest, before, compact, directionId,
+      directionId ? DEFAULT_LANGUAGE : await overviewLanguage(locale)),
+    refreshOverview: async (id, directory, digest, compact, locale) => {
+      const language = await overviewLanguage(locale);
+      await overview.ensureSummary(id, directory, digest, language);
+      return projection(id, digest, undefined, compact, undefined, language);
     },
-    strategy: async (id, directory, enabled, digest, compact) => {
+    strategy: async (id, directory, enabled, digest, compact, locale) => {
+      const language = await overviewLanguage(locale);
       strategy.toggle(id, enabled);
       if (!enabled) await syncKnowledge(id, directory);
-      return projection(id, digest, undefined, compact);
+      return projection(id, digest, undefined, compact, undefined, language);
     },
     getSession: async (sessionId) => {
       const directory = await resolveSessionDirectory(sessionId) ?? '';
       return { id: sessionId, directory, metadata: await readSessionMetadata(sessionId, { directory }) };
     },
     updateMetadata,
+    hasAvailableIcon,
     briefs,
     handOver: handover.handOver,
     createError,
@@ -317,8 +361,16 @@ export const createSessionLeadServer = ({
   return {
     observeReview: reviews.observe,
     observeDelegations: directions.observeDelegations,
-    inventoryChanged: directions.inventoryChanged,
-    usageChanged: directions.usageChanged,
+    isLead,
+    readRemoteTeam: (owner: string) => directions.remoteTeam(owner, team.isBusy),
+    inventoryChanged: (change?: SessionIndexChange) => {
+      if (change?.before && !change.after) steps.delete(change.before.id);
+      directions.inventoryChanged(change);
+    },
+    usageChanged: (entry: IndexedSession) => {
+      if (entry.parentID) stepped(entry.id);
+      directions.usageChanged(entry);
+    },
     job: (payload: Parameters<typeof team.onInbox>[0], node?: string) => safely(() => team.background?.observe(payload, node)),
     waitingPage: (change: Parameters<typeof team.page>[0]) => safely(() => team.page(change)),
     workflow: (run: Parameters<typeof roster.workflow>[1], identity?: Parameters<typeof roster.workflow>[2]) => safely(() => {
@@ -365,6 +417,7 @@ export const createSessionLeadServer = ({
       if (old && old !== owner) overviewChanged(old);
     }),
     observeRemote: (event: TranslatedEvent, id: string, parent: string | null) => {
+      if (event.type === 'session.deleted' && 'sessionID' in event.properties) steps.delete(`${id}:${event.properties.sessionID}`);
       if (hasLeads()) safely(() => team.observe(event, { id, parent }));
     },
     remoteAncestor: (nodeId: string, sessionId: string, parent: string | null) => safely(() => {

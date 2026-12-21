@@ -10,6 +10,7 @@ export interface RouteState {
   trackerItem: { url: string; directory: string | null; newTab: boolean } | null;
   workflowRunId: string | null;
   workflowRunDirectory: string | null;
+  extensionId: string | null;
 }
 
 export type RouteTab = 'chat' | 'git' | 'diff' | 'terminal' | 'files';
@@ -37,4 +38,5 @@ export const ROUTE_PARAMS = {
   ITEM: 'item',
   ITEM_DIRECTORY: 'itemDir',
   ITEM_TAB: 'itemTab',
+  EXTENSION: 'extension',
 } as const;

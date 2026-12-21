@@ -37,6 +37,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -95,6 +96,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -277,6 +279,7 @@ export const dict: Record<I18nKey, string> = {
   ...sessionWarmingI18n.pl,
   ...sessionCostI18n.pl,
   ...connectionHeartbeatI18n.pl,
+  ...scheduledTaskProjectsI18n.pl,
   ...machineUsageI18n.pl,
   ...openCodeProxyI18n.pl,
   ...workStatusAccountsI18n.pl,
@@ -333,6 +336,7 @@ export const dict: Record<I18nKey, string> = {
   ...markdownGithubI18n['pl'],
   ...autocompleteScopeI18n['pl'],
   ...chatExchangeI18n['pl'],
+  ...pinnedRowI18n['pl'],
   ...integrateConflictI18n['pl'],
   ...workflowsI18n['pl'],
   ...workflowsPanelI18n['pl'],
@@ -365,6 +369,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.message.context.codeCommentFile': 'Komentarz do {file}',
   'chat.message.context.chatQuote': 'Cytat z wcześniejszej wiadomości',
   'chat.message.context.showQuoteSource': 'Pokaż w oryginalnej wiadomości',
+  'chat.message.context.jumpToUserMessage': 'Przejdź do wiadomości użytkownika',
   'chat.message.context.fileQuote': 'Zaznaczenie z {file}',
   'chat.chatInput.chatQuoteContextRemove': 'Usuń cytaty z czatu',
   'chat.chatInput.contextPreview.edit': 'Edytuj komentarz',
@@ -852,6 +857,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.targetHint': 'Czeka w kolejce wiadomości, aż sesja będzie bezczynna. Wartości domyślne zachowują wybór sesji docelowej.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'Nie udało się wczytać sesji tego projektu.',
   'sessions.scheduledTasks.editor.targetRetry': 'Spróbuj ponownie',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': 'Nie udało się wczytać modeli i agentów dla Czatów.',
+  'sessions.scheduledTasks.editor.projectRemoved': 'Ten projekt został usunięty, więc nie można wczytać jego modeli i agentów.',
   'sessions.scheduledTasks.editor.targetRequired': 'Wybierz sesję docelową.',
   'sessions.scheduledTasks.editor.target.search': 'Szukaj sesji',
   'sessions.scheduledTasks.editor.target.empty': 'Ten projekt nie ma sesji.',
@@ -2075,6 +2082,8 @@ export const dict: Record<I18nKey, string> = {
   'walkthrough.export.menuAria': 'Eksportuj przewodnik',
   'walkthrough.blocked.noModel.title': 'Brak dostępnego małego modelu',
   'walkthrough.blocked.noModel.description': 'Zaloguj się u dostawcy modeli, aby wygenerować przegląd.',
+  'walkthrough.blocked.trustRequired.title': 'Wymagane zaufanie do folderu',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber nie może odczytać modeli w {directory}, dopóki nie zaufasz jego konfiguracji. Zaufaj folderowi i spróbuj ponownie.',
   'walkthrough.blocked.emptyDiff.title': 'Nie ma czego przeglądać',
   'walkthrough.blocked.emptyDiff.description': 'W tym zakresie nie ma jeszcze zmian.',
   'walkthrough.blocked.contextTooSmall.title': 'Te różnice są za duże dla bieżącego modelu',
@@ -2853,6 +2862,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.history.renderDiffAnyway': 'Render anyway',
   'gitView.history.title': 'History',
   'gitView.history.refresh': 'Odśwież',
+  'gitView.list.title': 'Lista',
   'gitView.graph.title': 'Graf',
   'gitView.integrate.checking': 'Sprawdzanie…',
   'gitView.integrate.cherryPickAbortedToast': 'Cherry-pick został przerwany',
@@ -4205,6 +4215,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.worktree.hint': 'Każde uruchomienie dostaje własne worktree i gałąź.',
   'sessions.scheduledTasks.editor.check.label': 'Uruchom tylko, jeśli',
   'sessions.scheduledTasks.editor.check.hint': 'Przed każdym uruchomieniem wykonuje to polecenie w folderze projektu. Jeśli nic nie wypisze albo zakończy się kodem 1, uruchomienie jest pomijane. W przeciwnym razie jego wynik trafia do promptu.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'Pomiń, jeśli wynik nie zmienił się od ostatnio wysłanego promptu',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Gałąź źródłowa',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Posprzątaj worktree po uruchomieniu',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'Worktree i jego gałąź są usuwane po zakończeniu uruchomienia.',

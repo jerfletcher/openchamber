@@ -37,6 +37,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -95,6 +96,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -287,6 +289,7 @@ export const dict: Record<I18nKey, string> = {
   ...sessionWarmingI18n.es,
   ...sessionCostI18n.es,
   ...connectionHeartbeatI18n.es,
+  ...scheduledTaskProjectsI18n.es,
   ...machineUsageI18n.es,
   ...openCodeProxyI18n.es,
   ...workStatusAccountsI18n.es,
@@ -343,6 +346,7 @@ export const dict: Record<I18nKey, string> = {
   ...markdownGithubI18n['es'],
   ...autocompleteScopeI18n['es'],
   ...chatExchangeI18n['es'],
+  ...pinnedRowI18n['es'],
   ...integrateConflictI18n['es'],
   ...workflowsI18n['es'],
   ...workflowsPanelI18n['es'],
@@ -375,6 +379,7 @@ export const dict: Record<I18nKey, string> = {
   "chat.message.context.codeCommentFile": "Comentario sobre {file}",
   'chat.message.context.chatQuote': 'Cita de un mensaje anterior',
   'chat.message.context.showQuoteSource': 'Mostrar en el mensaje original',
+  'chat.message.context.jumpToUserMessage': 'Ir al mensaje del usuario',
   'chat.message.context.fileQuote': 'Selección de {file}',
   'chat.chatInput.chatQuoteContextRemove': 'Quitar citas del chat',
   'chat.chatInput.contextPreview.edit': 'Editar comentario',
@@ -684,6 +689,8 @@ export const dict: Record<I18nKey, string> = {
   "sessions.scheduledTasks.editor.targetHint": "Espera en la cola de mensajes hasta que la sesión esté inactiva. Los valores predeterminados conservan la selección de la sesión de destino.",
   "sessions.scheduledTasks.editor.targetLoadFailed": "No se pudieron cargar las sesiones de este proyecto.",
   "sessions.scheduledTasks.editor.targetRetry": "Reintentar",
+  "sessions.scheduledTasks.editor.chatsCatalogFailed": "No se pudieron cargar los modelos y agentes de Chats.",
+  "sessions.scheduledTasks.editor.projectRemoved": "Este proyecto se eliminó, así que no se pueden cargar sus modelos ni agentes.",
   "sessions.scheduledTasks.editor.targetRequired": "Selecciona una sesión de destino.",
   "sessions.scheduledTasks.editor.target.search": "Buscar sesiones",
   "sessions.scheduledTasks.editor.target.empty": "Este proyecto no tiene sesiones.",
@@ -1281,6 +1288,7 @@ export const dict: Record<I18nKey, string> = {
   "gitView.history.renderDiffAnyway": "Renderizar igualmente",
   "gitView.history.title": "Historial",
   "gitView.history.refresh": "Actualizar",
+  "gitView.list.title": "Lista",
   "gitView.graph.title": "Grafo",
   "gitView.integrate.checking": "Verificando…",
   "gitView.integrate.cherryPickAbortedToast": "Cherry-pick abortado",
@@ -1671,6 +1679,8 @@ export const dict: Record<I18nKey, string> = {
   "walkthrough.export.menuAria": "Exportar recorrido",
   "walkthrough.blocked.noModel.title": "No hay ningún modelo pequeño disponible",
   "walkthrough.blocked.noModel.description": "Inicia sesión en un proveedor de modelos para generar una revisión.",
+  "walkthrough.blocked.trustRequired.title": "Se requiere confianza en la carpeta",
+  "walkthrough.blocked.trustRequired.description": "OpenChamber no puede leer los modelos en {directory} hasta que confíes en su configuración. Confía en la carpeta y vuelve a comprobarlo.",
   "walkthrough.blocked.emptyDiff.title": "Nada que revisar",
   "walkthrough.blocked.emptyDiff.description": "Todavía no hay cambios en este ámbito.",
   "walkthrough.blocked.contextTooSmall.title": "Este diff es demasiado grande para el modelo actual",
@@ -4201,6 +4211,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.worktree.hint': 'Cada corrida obtiene su propio worktree y rama.',
   'sessions.scheduledTasks.editor.check.label': 'Ejecutar solo si',
   'sessions.scheduledTasks.editor.check.hint': 'Ejecuta este comando en la carpeta del proyecto antes de cada corrida. Si no imprime nada o termina con el código 1, la corrida se omite. Si no, su salida se añade al prompt.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'Omitir si la salida no ha cambiado desde el último prompt enviado',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Rama de origen',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Limpiar el worktree después de la corrida',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'El worktree y su rama se eliminan al terminar la corrida.',

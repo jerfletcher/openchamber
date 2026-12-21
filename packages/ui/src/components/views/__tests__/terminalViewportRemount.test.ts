@@ -38,7 +38,8 @@ const createSurface: TerminalSurfaceFactory = async () => {
         setVisible: () => {}, fit: () => true, refresh: () => {}, focus: () => {},
         getSelection: () => '', getScreenText: () => '', pasteFromClipboard: async () => {}, pasteText: () => {},
         getSelectionPosition: () => null, scrollLines: () => {}, selectWordAt: () => false, extendSelectionTo: () => {},
-        selectAll: () => {}, setBypassMouseReporting: () => {}, isBypassMouseReporting: () => false, dispose: () => { disposals += 1; },
+        selectAll: () => {}, setBypassMouseReporting: () => {}, isBypassMouseReporting: () => false, linkAt: () => null,
+        dispose: () => { disposals += 1; },
     };
 };
 let root: Root;

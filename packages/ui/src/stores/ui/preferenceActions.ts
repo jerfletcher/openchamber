@@ -437,7 +437,7 @@ export const createPreferenceActions: UIStoreSlice<
   },
 
   setGitChangesViewMode: (mode) => {
-    set({ gitChangesViewMode: mode });
+    set({ gitChangesViewMode: mode, gitChangesViewModeExplicit: true });
   },
 
   setGitShowAllRepositories: (show) => {

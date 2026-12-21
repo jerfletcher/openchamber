@@ -36,6 +36,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -94,6 +95,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -215,6 +217,7 @@ export const dict = {
   ...sessionWarmingI18n.tr,
   ...sessionCostI18n.tr,
   ...connectionHeartbeatI18n.tr,
+  ...scheduledTaskProjectsI18n.tr,
   ...machineUsageI18n.tr,
   ...openCodeProxyI18n.tr,
   ...workStatusAccountsI18n.tr,
@@ -271,6 +274,7 @@ export const dict = {
   ...markdownGithubI18n['tr'],
   ...autocompleteScopeI18n['tr'],
   ...chatExchangeI18n['tr'],
+  ...pinnedRowI18n['tr'],
   ...integrateConflictI18n['tr'],
   ...workflowsI18n['tr'],
   ...workflowsPanelI18n['tr'],
@@ -598,6 +602,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.targetHint': 'Oturum boşta olana kadar ileti kuyruğunda bekler. Varsayılanlar hedef oturumun seçimini korur.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'Bu projenin oturumları yüklenemedi.',
   'sessions.scheduledTasks.editor.targetRetry': 'Tekrar dene',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': "Sohbetler için modeller ve agent'lar yüklenemedi.",
+  'sessions.scheduledTasks.editor.projectRemoved': "Bu proje kaldırıldığı için modelleri ve agent'ları yüklenemiyor.",
   'sessions.scheduledTasks.editor.targetRequired': 'Bir hedef oturum seçin.',
   'sessions.scheduledTasks.editor.target.search': 'Oturum ara',
   'sessions.scheduledTasks.editor.target.empty': 'Bu projede oturum yok.',
@@ -1191,6 +1197,7 @@ export const dict = {
   'gitView.history.renderDiffAnyway': 'Yine de render et',
   'gitView.history.title': 'Geçmiş',
   'gitView.history.refresh': 'Yenile',
+  'gitView.list.title': 'Liste',
   'gitView.graph.title': 'Graf',
   'gitView.integrate.checking': 'Kontrol ediliyor…',
   'gitView.integrate.cherryPickAbortedToast': 'Cherry-pick iptal edildi',
@@ -1554,6 +1561,8 @@ export const dict = {
   'walkthrough.export.menuAria': 'İnceleme turunu dışa aktar',
   'walkthrough.blocked.noModel.title': 'Kullanılabilir küçük model yok',
   'walkthrough.blocked.noModel.description': 'Bir inceleme oluşturmak için bir model provider\'ına giriş yap.',
+  'walkthrough.blocked.trustRequired.title': 'Klasör güveni gerekli',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber, {directory} yapılandırmasına güvenene kadar modelleri okuyamaz. Klasöre güvenin ve tekrar kontrol edin.',
   'walkthrough.blocked.emptyDiff.title': 'İncelenecek bir şey yok',
   'walkthrough.blocked.emptyDiff.description': 'Bu kapsamda henüz değişiklik yok.',
   'walkthrough.blocked.contextTooSmall.title': 'Bu diff, geçerli model için çok büyük',
@@ -3811,6 +3820,7 @@ export const dict = {
   'chat.message.context.codeCommentFile': '{file} hakkında yorum',
   'chat.message.context.chatQuote': 'Önceki bir mesajdan alıntı',
   'chat.message.context.showQuoteSource': 'Orijinal mesajda göster',
+  'chat.message.context.jumpToUserMessage': 'Kullanıcı mesajına git',
   'chat.message.context.fileQuote': '{file} dosyasından seçim',
   'chat.chatInput.chatQuoteContextRemove': 'Sohbet alıntılarını kaldır',
   'chat.chatInput.contextPreview.edit': 'Yorumu düzenle',
@@ -4198,6 +4208,7 @@ export const dict = {
   'sessions.scheduledTasks.editor.worktree.hint': 'Her çalıştırma kendi worktree\'sini ve dalını alır.',
   'sessions.scheduledTasks.editor.check.label': 'Yalnızca şu koşulda çalıştır',
   'sessions.scheduledTasks.editor.check.hint': 'Her çalıştırmadan önce bu komutu proje klasöründe çalıştırır. Hiçbir şey yazdırmazsa veya 1 koduyla çıkarsa çalıştırma atlanır. Aksi halde çıktısı prompt\'a eklenir.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'Çıktı, gönderilen son prompt\'tan bu yana değişmediyse atla',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Kaynak dal',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Koşudan sonra worktree\'yi temizle',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'Worktree ve dalı, koşu bitince silinir.',

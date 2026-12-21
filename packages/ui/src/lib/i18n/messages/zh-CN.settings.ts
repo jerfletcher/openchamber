@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': '将附件保存为文件',
   'settings.openchamber.visual.field.attachmentSaveMode.none': '不保存',
@@ -953,6 +954,9 @@ export const settingsDict = {
   'settings.skills.sidebar.mcpSkillsInfo': '允许已连接的 MCP 服务器向智能体提供技能。提供技能的服务器不再把自身的说明加入提示词。OpenCode 的实验功能。',
   'settings.mcp.grid.mcpApps': '来自 MCP 服务器的应用',
   'settings.mcp.grid.mcpAppsInfo': '在聊天中的调用下方显示 MCP 服务器为工具附带的交互视图。视图可以调用该服务器的工具，并像智能体一样请求许可。OpenCode 的实验功能。',
+  'settings.mcp.grid.switchRuntimeOnly': '让聊天中的 MCP 开关仅临时生效',
+  'settings.mcp.grid.switchRuntimeOnlyScope': '适用于此 OpenChamber 中所有工作状态面板的 MCP 开关，与此处选择的机器或项目无关。',
+  'settings.mcp.grid.switchRuntimeOnlyInfo': '工作状态面板中的 MCP 开关只会在运行中的 OpenCode 里连接或断开服务器，与 OpenCode 自己的开关相同。你的配置文件不会改变，因此 OpenCode 重启后，每个服务器会按照其配置重新开启或关闭。',
   'settings.skills.sidebar.blockedByPolicy': '已阻止',
   'settings.skills.sidebar.blockedByPolicyHint': 'OpenCode 配置中的策略阻止了此技能，因此智能体无法使用它。',
   'settings.skills.sidebar.switchedOff': '已关闭',
@@ -1493,6 +1497,7 @@ export const settingsDict = {
   'settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label': '展开或收起面板',
   'settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label': '将选中内容添加到聊天',
   'settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label': '切换侧边栏',
+  'settings.openchamber.keyboardShortcuts.action.toggle_work_status.label': '切换工作状态面板',
     'settings.openchamber.keyboardShortcuts.action.switch_session_tab.label': '切换会话标签页',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix': ' + 1…9',
   'settings.openchamber.keyboardShortcuts.action.switch_context_surface.label': '切换上下文面板界面',
@@ -2304,10 +2309,13 @@ export const settingsDict = {
   'settings.notifications.page.events.subtaskLabel': '子智能体完成',
   'settings.notifications.page.events.errorAria': '智能体错误',
   'settings.notifications.page.events.errorLabel': '智能体错误',
+  'settings.notifications.page.events.subagentErrorsAria': '子智能体错误',
+  'settings.notifications.page.events.subagentErrorsLabel': '子智能体错误',
   'settings.notifications.page.events.questionAria': '智能体提问',
   'settings.notifications.page.events.questionLabel': '智能体提问',
   'settings.notifications.page.template.title': '通知模板',
   'settings.notifications.page.template.variablesLabel': '变量：',
+  'settings.notifications.page.template.machineNameInfo': '{machine_name} 是会话所在机器的名称，与侧边栏中显示的一致。这台电脑上的会话中它为空。',
   'settings.notifications.page.template.event.completion': '完成',
   'settings.notifications.page.template.event.subtask': '子智能体完成',
   'settings.notifications.page.template.event.error': '错误',
@@ -2530,8 +2538,8 @@ export const settingsDict = {
   'settings.openchamber.visual.section.sessionAssistance': '会话辅助',
   'settings.openchamber.visual.section.reasoning': '推理',
   'settings.openchamber.visual.field.animatedActivityIndicators': '运行中会话的动画指示器',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': '在运行中的会话上显示动画加载器',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': '运行中的会话显示旋转指示器，而不是静态状态图标。旋转指示器每秒更新 4 次，比图标更耗电。即使启用了“减少动态效果”，此动画也会播放。',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': '在运行中的会话上显示动态进度标记',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': '运行中的会话和项目操作会显示动态状态图标。智能体工作时，聊天中的实时状态文字会呈现流光效果。这些动画会持续运动，比静态显示更耗电。即使启用了“减少动态效果”，这些动画也会播放。',
   'settings.openchamber.visual.section.messageAppearance': '消息外观',
   'settings.openchamber.visual.section.composer': '输入框',
   'settings.openchamber.visual.section.userMessageRendering': '用户消息渲染',
@@ -2581,6 +2589,9 @@ export const settingsDict = {
   'settings.openchamber.visual.field.chatFontSize': '聊天字体大小',
   'settings.openchamber.visual.field.chatFontSizePercentageAria': '聊天字体大小百分比',
   'settings.openchamber.visual.actions.resetChatFontSizeAria': '重置聊天字体大小',
+  'settings.openchamber.visual.field.chatLineHeight': '聊天行高',
+  'settings.openchamber.visual.field.chatLineHeightPercentageAria': '聊天行高百分比',
+  'settings.openchamber.visual.actions.resetChatLineHeightAria': '重置聊天行高',
   'settings.openchamber.visual.field.terminalFontSize': '终端字体大小',
   'settings.openchamber.visual.field.terminalShell': '终端 Shell',
   'settings.openchamber.visual.field.terminalShellAria': '选择终端 Shell',
@@ -3066,4 +3077,5 @@ export const settingsDict = {
   'settings.agents.sidebar.toast.enableFailed': '无法启用代理：无法写入其配置文件',
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "搜索提示历史记录",
 
+  ...sessionTitleModelSettingsI18n['zh-CN'],
 } as const;

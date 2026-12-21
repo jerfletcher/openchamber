@@ -36,6 +36,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -94,6 +95,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -250,6 +252,7 @@ export const dict = {
   'chat.message.context.codeCommentFile': 'הערה על {file}',
   'chat.message.context.chatQuote': 'ציטוט מהודעה קודמת',
   'chat.message.context.showQuoteSource': 'הצג בהודעה המקורית',
+  'chat.message.context.jumpToUserMessage': 'מעבר להודעת המשתמש',
   'chat.message.context.fileQuote': 'בחירה מתוך {file}',
   'chat.chatInput.chatQuoteContextRemove': 'הסר ציטוטים מהצ\'אט',
   'chat.chatInput.contextPreview.edit': 'ערוך הערה',
@@ -558,6 +561,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.targetHint': 'ממתינה בתור ההודעות עד שההפעלה פנויה. האפשרות „השתמש בברירות מחדל” שומרת את הבחירות של הפעלת היעד.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'לא ניתן לטעון את ההפעלות של הפרויקט הזה.',
   'sessions.scheduledTasks.editor.targetRetry': 'נסה שוב',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': "לא ניתן לטעון את המודלים והסוכנים של צ'אטים.",
+  'sessions.scheduledTasks.editor.projectRemoved': 'הפרויקט הזה הוסר, ולכן לא ניתן לטעון את המודלים והסוכנים שלו.',
   'sessions.scheduledTasks.editor.targetRequired': 'יש לבחור הפעלת יעד.',
   'sessions.scheduledTasks.editor.target.search': 'חיפוש הפעלות',
   'sessions.scheduledTasks.editor.target.empty': 'אין הפעלות בפרויקט הזה.',
@@ -1169,6 +1174,7 @@ export const dict = {
   'gitView.history.renderDiffAnyway': 'הצג בכל זאת',
   'gitView.history.title': 'היסטוריה',
   'gitView.history.refresh': 'רענן',
+  'gitView.list.title': 'רשימה',
   'gitView.graph.title': 'גרף',
   'gitView.integrate.checking': 'בודק…',
   'gitView.integrate.cherryPickAbortedToast': 'הבחירה הנקודתית בוטלה',
@@ -1563,6 +1569,8 @@ export const dict = {
   'walkthrough.export.menuAria': 'ייצוא הסיור המודרך',
   'walkthrough.blocked.noModel.title': 'אין מודל קטן זמין',
   'walkthrough.blocked.noModel.description': 'יש להתחבר לספק מודלים כדי ליצור סקירה.',
+  'walkthrough.blocked.trustRequired.title': 'נדרש אמון בתיקייה',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber אינו יכול לקרוא מודלים ב-{directory} עד שתיתן אמון בתצורתו. יש לתת אמון בתיקייה ולבדוק שוב.',
   'walkthrough.blocked.emptyDiff.title': 'אין מה לסקור',
   'walkthrough.blocked.emptyDiff.description': 'עדיין אין שינויים בטווח הזה.',
   'walkthrough.blocked.contextTooSmall.title': 'ההבדלים גדולים מדי עבור המודל הנוכחי',
@@ -4059,6 +4067,7 @@ export const dict = {
   'sessions.scheduledTasks.editor.worktree.hint': 'כל הרצה מקבלת worktree וענף משלה.',
   'sessions.scheduledTasks.editor.check.label': 'להריץ רק אם',
   'sessions.scheduledTasks.editor.check.hint': 'מריץ את הפקודה הזו בתיקיית הפרויקט לפני כל הרצה. אם היא לא מדפיסה דבר או מסתיימת עם קוד יציאה 1, ההרצה מדולגת. אחרת הפלט שלה מתווסף להנחיה.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'לדלג אם הפלט לא השתנה מאז ההנחיה האחרונה שנשלחה',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'ענף מקור',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'ניקוי ה-worktree לאחר ההרצה',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'ה-worktree והענף שלו מוסרים עם סיום ההרצה.',
@@ -4129,6 +4138,7 @@ export const dict = {
   ...sessionWarmingI18n.he,
   ...sessionCostI18n.he,
   ...connectionHeartbeatI18n.he,
+  ...scheduledTaskProjectsI18n.he,
   ...machineUsageI18n.he,
   ...openCodeProxyI18n.he,
   ...workStatusAccountsI18n.he,
@@ -4185,6 +4195,7 @@ export const dict = {
   ...markdownGithubI18n['he'],
   ...autocompleteScopeI18n['he'],
   ...chatExchangeI18n['he'],
+  ...pinnedRowI18n['he'],
   ...integrateConflictI18n['he'],
   ...workflowsI18n['he'],
   ...workflowsPanelI18n['he'],

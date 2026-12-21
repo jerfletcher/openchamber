@@ -1,6 +1,6 @@
 import { isElementNode, isReactiveAssign, type ASTNode, type ElementNode } from '@openuidev/lang-core';
 import { z } from 'zod';
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 import type { ExtensionBlocks } from './index.ts';
 

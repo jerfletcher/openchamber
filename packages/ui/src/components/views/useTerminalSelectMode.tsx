@@ -4,11 +4,12 @@ import { ButtonTooltip } from '@/components/ui/action-toolbar';
 import { toast } from '@/components/ui';
 import { Icon } from '@/components/icon/Icon';
 import { copyTextToClipboard } from '@/lib/clipboard';
+import type { I18nContextValue } from '@/lib/i18n/react-context';
 import type { TerminalController } from '@/components/terminal/TerminalViewport';
 
 export function useTerminalSelectMode(
     terminalControllerRef: React.RefObject<TerminalController | null>,
-    t: (key: string) => string,
+    t: I18nContextValue['t'],
 ) {
     // Touch hosts have no keyboard shortcut for copy, so the toolbar offers the
     // same action the desktop gets from Cmd/Ctrl+C on a selection.

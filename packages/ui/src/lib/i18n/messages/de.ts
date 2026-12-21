@@ -36,6 +36,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -94,6 +95,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -276,6 +278,7 @@ export const dict = {
   ...sessionWarmingI18n.de,
   ...sessionCostI18n.de,
   ...connectionHeartbeatI18n.de,
+  ...scheduledTaskProjectsI18n.de,
   ...machineUsageI18n.de,
   ...openCodeProxyI18n.de,
   ...workStatusAccountsI18n.de,
@@ -332,6 +335,7 @@ export const dict = {
   ...markdownGithubI18n['de'],
   ...autocompleteScopeI18n['de'],
   ...chatExchangeI18n['de'],
+  ...pinnedRowI18n['de'],
   ...integrateConflictI18n['de'],
   ...workflowsI18n['de'],
   ...workflowsPanelI18n['de'],
@@ -624,6 +628,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.targetHint': 'Wartet in der Nachrichtenwarteschlange, bis die Sitzung inaktiv ist. Standardwerte beibehalten übernimmt die Auswahl der Zielsitzung.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'Die Sitzungen dieses Projekts konnten nicht geladen werden.',
   'sessions.scheduledTasks.editor.targetRetry': 'Erneut versuchen',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': 'Die Modelle und Agenten für Chats konnten nicht geladen werden.',
+  'sessions.scheduledTasks.editor.projectRemoved': 'Dieses Projekt wurde entfernt, daher können seine Modelle und Agenten nicht geladen werden.',
   'sessions.scheduledTasks.editor.targetRequired': 'Wählen Sie eine Zielsitzung.',
   'sessions.scheduledTasks.editor.target.search': 'Sitzungen suchen',
   'sessions.scheduledTasks.editor.target.empty': 'Dieses Projekt hat keine Sitzungen.',
@@ -1186,6 +1192,7 @@ export const dict = {
   'gitView.history.renamedNoDiff': 'Umbenannte Datei — Diff nicht unterstützt',
   'gitView.history.renderDiffAnyway': 'Dennoch rendern',
   'gitView.history.title': 'Verlauf',
+  'gitView.list.title': 'Liste',
   'gitView.graph.title': 'Graph',
   'gitView.integrate.checking': 'Überprüfe…',
   'gitView.integrate.cherryPickAbortedToast': 'Cherry-pick abgebrochen',
@@ -3537,6 +3544,7 @@ export const dict = {
   'chat.message.context.codeCommentFile': 'Kommentar zu {file}',
   'chat.message.context.chatQuote': 'Zitat aus einer früheren Nachricht',
   'chat.message.context.showQuoteSource': 'In der ursprünglichen Nachricht zeigen',
+  'chat.message.context.jumpToUserMessage': 'Zur Benutzernachricht springen',
   'chat.message.context.fileQuote': 'Auswahl aus {file}',
   'chat.chatInput.chatQuoteContextRemove': 'Chat-Zitate entfernen',
   'chat.chatInput.contextPreview.edit': 'Kommentar bearbeiten',
@@ -3755,6 +3763,8 @@ export const dict = {
   'walkthrough.export.menuAria': 'Walkthrough exportieren',
   'walkthrough.blocked.noModel.title': 'Kein Modell ausgewählt',
   'walkthrough.blocked.noModel.description': 'Wählen Sie zuerst ein Modell aus.',
+  'walkthrough.blocked.trustRequired.title': 'Vertrauen in den Ordner erforderlich',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber kann in {directory} keine Modelle lesen, solange Sie dessen Konfiguration nicht vertrauen. Vertrauen Sie dem Ordner, und prüfen Sie dann erneut.',
   'walkthrough.blocked.emptyDiff.title': 'Kein Diff vorhanden',
   'walkthrough.blocked.emptyDiff.description': 'Es gibt keine Änderungen, die zusammengefasst werden können.',
   'walkthrough.blocked.contextTooSmall.title': 'Kontext zu klein',
@@ -4198,6 +4208,7 @@ export const dict = {
   'sessions.scheduledTasks.editor.worktree.hint': 'Jede Ausführung erhält einen eigenen Worktree und Branch.',
   'sessions.scheduledTasks.editor.check.label': 'Nur ausführen, wenn',
   'sessions.scheduledTasks.editor.check.hint': 'Führt diesen Befehl vor jeder Ausführung im Projektordner aus. Gibt er nichts aus oder endet er mit Code 1, wird die Ausführung übersprungen. Sonst wird seine Ausgabe an den Prompt angehängt.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'Überspringen, wenn die Ausgabe seit dem letzten gesendeten Prompt gleich geblieben ist',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Quell-Branch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Worktree nach dem Lauf aufräumen',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'Worktree und Branch werden entfernt, wenn der Lauf endet.',

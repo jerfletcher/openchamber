@@ -74,9 +74,9 @@ const visitBaselines = new Map<string, number | undefined>()
 export const readVisitBaseline = (sessionId: string): number | undefined => {
   const session = useGlobalSessionsStore.getState().entityById.get(sessionId)
   if (!canSessionBeUnread(session)) return undefined
-  if (visitBaselines.has(sessionId)) return visitBaselines.get(sessionId) ?? 0
-  if (session.time.viewed === undefined && session.time.idle === undefined) return undefined
-  return session.time.viewed ?? 0
+  if (visitBaselines.has(sessionId)) return visitBaselines.get(sessionId) ?? (session.fork ? session.time.created : 0)
+  if (session.time.viewed === undefined && session.time.idle === undefined && !session.fork) return undefined
+  return session.time.viewed ?? (session.fork ? session.time.created : 0)
 }
 
 const pendingVisitEnds = new Map<string, () => void>()

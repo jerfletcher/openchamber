@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': 'Bijlagen als bestanden opslaan',
   'settings.openchamber.visual.field.attachmentSaveMode.none': 'Niet opslaan',
@@ -986,6 +987,9 @@ export const settingsDict = {
   'settings.skills.sidebar.mcpSkillsInfo': 'Laat verbonden MCP-servers skills aanbieden aan agents. Een server die skills aanbiedt, voegt zijn eigen instructies niet meer toe aan de prompt. Experimenteel in OpenCode.',
   'settings.mcp.grid.mcpApps': 'Apps van MCP-servers',
   'settings.mcp.grid.mcpAppsInfo': 'Toont onder een aanroep in de chat de interactieve weergave die een MCP-server aan een tool koppelt. De weergave kan tools van die server aanroepen en vraagt dan toestemming zoals de agent dat doet. Experimenteel in OpenCode.',
+  'settings.mcp.grid.switchRuntimeOnly': 'MCP-schakelaars in de chat tijdelijk houden',
+  'settings.mcp.grid.switchRuntimeOnlyScope': 'Geldt voor de MCP-schakelaars in de werkstatus overal in deze OpenChamber, welke machine of welk project hier ook is geselecteerd.',
+  'settings.mcp.grid.switchRuntimeOnlyInfo': 'De MCP-schakelaars in het werkstatuspaneel verbinden of verbreken een server alleen in de draaiende OpenCode, zoals de eigen schakelaar van OpenCode. Je configuratiebestanden blijven ongewijzigd, dus na een herstart van OpenCode staat elke server weer aan of uit zoals de configuratie zegt.',
   'settings.skills.sidebar.blockedByPolicy': 'Geblokkeerd',
   'settings.skills.sidebar.blockedByPolicyHint': 'Een beleid in je OpenCode-configuratie blokkeert deze skill, dus agents kunnen hem niet gebruiken.',
   'settings.skills.sidebar.switchedOff': 'Uit',
@@ -1526,6 +1530,7 @@ export const settingsDict = {
   'settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label': 'Paneel uit- of inklappen',
   'settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label': 'Selectie aan chat toevoegen',
   'settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label': 'Zijbalk in-/uitschakelen',
+  'settings.openchamber.keyboardShortcuts.action.toggle_work_status.label': 'Werkstatuspaneel in-/uitschakelen',
     'settings.openchamber.keyboardShortcuts.action.switch_session_tab.label': 'Sessietabblad wisselen',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix': ' + 1…9',
   'settings.openchamber.keyboardShortcuts.action.switch_context_surface.label': 'Contextpaneel wisselen',
@@ -2328,10 +2333,13 @@ export const settingsDict = {
   'settings.notifications.page.events.subtaskLabel': 'Voltooiing van de subagent',
   'settings.notifications.page.events.errorAria': 'Fouten van de agent',
   'settings.notifications.page.events.errorLabel': 'Fouten van de agent',
+  'settings.notifications.page.events.subagentErrorsAria': 'Fouten van subagenten',
+  'settings.notifications.page.events.subagentErrorsLabel': 'Fouten van subagenten',
   'settings.notifications.page.events.questionAria': 'Vragen van de agent',
   'settings.notifications.page.events.questionLabel': 'Vragen van de agent',
   'settings.notifications.page.template.title': 'Meldingsjablonen',
   'settings.notifications.page.template.variablesLabel': 'Variabelen:',
+  'settings.notifications.page.template.machineNameInfo': '{machine_name} is de naam van de machine waarop een sessie draait, zoals de zijbalk die toont. Bij sessies op deze computer blijft het leeg.',
   'settings.notifications.page.template.event.completion': 'voltooiing',
   'settings.notifications.page.template.event.subtask': 'Voltooiing van de subagent',
   'settings.notifications.page.template.event.error': 'fout',
@@ -2553,8 +2561,8 @@ export const settingsDict = {
   'settings.openchamber.visual.section.sessionAssistance': 'Sessieassistentie',
   'settings.openchamber.visual.section.reasoning': 'Redenering',
   'settings.openchamber.visual.field.animatedActivityIndicators': 'Geanimeerde activiteitsindicatoren',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': 'Toon een geanimeerde spinner op actieve sessies',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': 'Actieve sessies tonen een spinner in plaats van hun statische statuspictogram. De spinner wordt 4 keer per seconde bijgewerkt en verbruikt meer energie dan het pictogram. Deze animatie speelt ook af als Beweging verminderen is ingeschakeld.',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': 'Toon een geanimeerd voortgangsteken op actieve sessies',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': 'Actieve sessies en lopende projectacties hebben bewegende statuspictogrammen. Terwijl de agent werkt, glinstert de live statustekst in de chat. Deze animaties bewegen doorlopend en verbruiken meer energie dan statische weergaven. Ze spelen ook af als Beweging verminderen is ingeschakeld.',
   'settings.openchamber.visual.section.messageAppearance': 'Berichtweergave',
   'settings.openchamber.visual.section.composer': 'Invoerveld',
   'settings.openchamber.visual.section.userMessageRendering': 'Weergave van gebruikersberichten',
@@ -2604,6 +2612,9 @@ export const settingsDict = {
   'settings.openchamber.visual.field.chatFontSize': 'Lettergrootte van de chat',
   'settings.openchamber.visual.field.chatFontSizePercentageAria': 'Lettergrootte van de chat in procenten',
   'settings.openchamber.visual.actions.resetChatFontSizeAria': 'Lettergrootte van de chat herstellen',
+  'settings.openchamber.visual.field.chatLineHeight': 'Regelhoogte van de chat',
+  'settings.openchamber.visual.field.chatLineHeightPercentageAria': 'Regelhoogte van de chat in procenten',
+  'settings.openchamber.visual.actions.resetChatLineHeightAria': 'Regelhoogte van de chat herstellen',
   'settings.openchamber.visual.field.terminalFontSize': 'Lettergrootte van de terminal',
   'settings.openchamber.visual.field.terminalShell': 'Terminalshell',
   'settings.openchamber.visual.field.terminalShellAria': 'Kies de terminalshell',
@@ -3056,4 +3067,5 @@ export const settingsDict = {
   'settings.agents.sidebar.toast.enableFailed': 'De agent kon niet worden ingeschakeld: het configuratiebestand kon niet worden geschreven',
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "Promptgeschiedenis doorzoeken",
 
+  ...sessionTitleModelSettingsI18n.nl,
 } as const;

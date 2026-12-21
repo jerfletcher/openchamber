@@ -37,6 +37,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -95,6 +96,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -277,6 +279,7 @@ export const dict: LocaleDictionary = {
   ...sessionWarmingI18n.nl,
   ...sessionCostI18n.nl,
   ...connectionHeartbeatI18n.nl,
+  ...scheduledTaskProjectsI18n.nl,
   ...machineUsageI18n.nl,
   ...openCodeProxyI18n.nl,
   ...workStatusAccountsI18n.nl,
@@ -333,6 +336,7 @@ export const dict: LocaleDictionary = {
   ...markdownGithubI18n['nl'],
   ...autocompleteScopeI18n['nl'],
   ...chatExchangeI18n['nl'],
+  ...pinnedRowI18n['nl'],
   ...integrateConflictI18n['nl'],
   ...workflowsI18n['nl'],
   ...workflowsPanelI18n['nl'],
@@ -365,6 +369,7 @@ export const dict: LocaleDictionary = {
   'chat.message.context.codeCommentFile': 'Opmerking bij {file}',
   'chat.message.context.chatQuote': 'Geciteerd uit een eerder bericht',
   'chat.message.context.showQuoteSource': 'Tonen in het oorspronkelijke bericht',
+  'chat.message.context.jumpToUserMessage': 'Ga naar het bericht van de gebruiker',
   'chat.message.context.fileQuote': 'Selectie uit {file}',
   'chat.chatInput.chatQuoteContextRemove': 'Chatcitaties verwijderen',
   'chat.chatInput.contextPreview.edit': 'Reactie bewerken',
@@ -675,6 +680,8 @@ export const dict: LocaleDictionary = {
   'sessions.scheduledTasks.editor.targetHint': 'Wacht in de berichtenwachtrij tot de sessie niet actief is. Standaardwaarden behouden de selectie van de doelsessie.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'Kan de sessies van dit project niet laden.',
   'sessions.scheduledTasks.editor.targetRetry': 'Opnieuw proberen',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': 'Kan de modellen en agents voor Gesprekken niet laden.',
+  'sessions.scheduledTasks.editor.projectRemoved': 'Dit project is verwijderd, dus de modellen en agents ervan kunnen niet worden geladen.',
   'sessions.scheduledTasks.editor.targetRequired': 'Selecteer een doelsessie.',
   'sessions.scheduledTasks.editor.target.search': 'Sessies zoeken',
   'sessions.scheduledTasks.editor.target.empty': 'Dit project heeft geen sessies.',
@@ -1282,6 +1289,7 @@ export const dict: LocaleDictionary = {
   'gitView.history.renderDiffAnyway': 'Toch weergeven',
   'gitView.history.title': 'Geschiedenis',
   'gitView.history.refresh': 'Vernieuwen',
+  'gitView.list.title': 'Lijst',
   'gitView.graph.title': 'Grafiek',
   'gitView.integrate.checking': 'Controleren…',
   'gitView.integrate.cherryPickAbortedToast': 'Cherry-pick afgebroken',
@@ -1676,6 +1684,8 @@ export const dict: LocaleDictionary = {
   'walkthrough.export.menuAria': 'Rondleiding exporteren',
   'walkthrough.blocked.noModel.title': 'Geen klein model beschikbaar',
   'walkthrough.blocked.noModel.description': 'Meld u aan bij een modelprovider om een beoordeling te genereren.',
+  'walkthrough.blocked.trustRequired.title': 'Mapvertrouwen vereist',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber kan geen modellen lezen in {directory} totdat u de configuratie vertrouwt. Vertrouw de map en probeer het opnieuw.',
   'walkthrough.blocked.emptyDiff.title': 'Niets te beoordelen',
   'walkthrough.blocked.emptyDiff.description': 'Er zijn in dit bereik nog geen wijzigingen.',
   'walkthrough.blocked.contextTooSmall.title': 'Deze diff is te groot voor het huidige model',
@@ -4201,6 +4211,7 @@ export const dict: LocaleDictionary = {
   'sessions.scheduledTasks.editor.worktree.hint': 'Elke uitvoering krijgt een eigen worktree en branch.',
   'sessions.scheduledTasks.editor.check.label': 'Alleen uitvoeren als',
   'sessions.scheduledTasks.editor.check.hint': 'Voert deze opdracht vóór elke uitvoering uit in de projectmap. Als die niets uitvoert of eindigt met code 1, wordt de uitvoering overgeslagen. Anders wordt de uitvoer aan de prompt toegevoegd.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'Overslaan als de uitvoer niet is veranderd sinds de laatst verzonden prompt',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Bronbranch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Worktree na de run opruimen',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'De worktree en zijn branch worden verwijderd als de run eindigt.',

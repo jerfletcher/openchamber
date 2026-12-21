@@ -590,6 +590,33 @@ describe('useGitStore', () => {
     }
   });
 
+  for (const starter of ['asked for errors', 'did not']) test(`a failed status read two callers share rejects only in the one that asked for errors, when the caller that started it ${starter}`, async () => {
+    setDirectoryStatus(createStatus());
+    const request = createDeferred<GitStatus>();
+    let statusCalls = 0;
+    const git = createGitApi(() => {
+      statusCalls += 1;
+      return request.promise;
+    });
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const asks = {
+        strict: () => useGitStore.getState().fetchStatus('/repo', git, { silent: true, throwOnError: true }),
+        background: () => useGitStore.getState().ensureAll('/repo', git),
+      };
+      const order = starter === 'asked for errors' ? (['strict', 'background'] as const) : (['background', 'strict'] as const);
+      const settled = Promise.allSettled(order.map((name) => asks[name]()));
+      request.reject(new Error('offline'));
+      const results = new Map((await settled).map((result, index) => [order[index], result.status]));
+
+      expect(statusCalls).toBe(1);
+      expect(results.get('strict')).toBe('rejected');
+      expect(results.get('background')).toBe('fulfilled');
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   test('does not let an older status fetch undo an optimistic mutation', async () => {
     const initial = createStatus(undefined, [{ path: 'src/index.ts', index: ' ', working_dir: 'M' }]);
     setDirectoryStatus(initial);
@@ -812,19 +839,19 @@ describe('useGitStore', () => {
     expect(useGitStore.getState().isAskingRemotes('/repo')).toBe(false);
   });
 
-  test('optimistically stages modified files and preserves untouched file references', () => {
-    const target = { path: 'src/index.ts', index: ' ', working_dir: 'M' };
-    const untouched = { path: 'README.md', index: ' ', working_dir: 'M' };
+  test('optimistically stages the named file, not its twin without the trailing space, and preserves untouched file references', () => {
+    const target = { path: 'note ', index: ' ', working_dir: 'M' };
+    const untouched = { path: 'note', index: ' ', working_dir: 'M' };
     const initialStatus = createStatus(undefined, [target, untouched]);
     setDirectoryStatus(initialStatus);
 
-    const previousStatus = useGitStore.getState().moveStatusPathsOptimistically('/repo', ['src/index.ts'], 'stage');
+    const previousStatus = useGitStore.getState().moveStatusPathsOptimistically('/repo', ['note '], 'stage');
     const status = useGitStore.getState().getDirectoryState('/repo')?.status;
     const state = useGitStore.getState().getDirectoryState('/repo');
 
     expect(previousStatus).toBe(initialStatus);
     expect(status?.files).toEqual([
-      { path: 'src/index.ts', index: 'M', working_dir: ' ' },
+      { path: 'note ', index: 'M', working_dir: ' ' },
       untouched,
     ]);
     expect(status?.files[1]).toBe(untouched);

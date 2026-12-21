@@ -149,6 +149,7 @@ export interface UIStore {
   gitSidebarWidth: number;
   workflowsSidebarWidth: number;
   contextZoneSizes: Partial<Record<ContextZone, number>>;
+  expandedContextZone: ContextZone | null;
   contextZoneExpandedChatSizes: Partial<Record<ContextZone, number>>;
   workStatusExpandedSections: Record<string, boolean>;
   messageQueueExpanded: boolean;
@@ -260,6 +261,7 @@ export interface UIStore {
   messageLimit: number;
   fontSize: number;
   chatFontSize: number;
+  chatLineHeight: number;
   globalDraftStarters: DraftStarterRef[] | null;
   draftStartersVisible: boolean;
   terminalFontSize: number;
@@ -300,6 +302,7 @@ export interface UIStore {
   diffFileTreeWidth: number;
   walkthroughTocWidth: number;
   gitChangesViewMode: 'flat' | 'tree';
+  gitChangesViewModeExplicit: boolean;
   gitShowAllRepositories: boolean;
   lastGitPanelScope: Exclude<PendingDiffScope, 'staged'>;
   toolJsonViewMode: 'summary' | 'formatted' | 'raw';
@@ -320,6 +323,7 @@ export interface UIStore {
   notifyOnWaitingOnYou: boolean;
   notifyOnPullRequests: boolean;
   notifyOnError: boolean;
+  notifyOnSubagentErrors: boolean;
   notifyOnQuestion: boolean;
 
   notificationTemplates: {
@@ -371,6 +375,7 @@ export interface UIStore {
   agentMemoryViewedAt: Record<string, number>;
   projectContextTab: string;
   projectKnowledgePlanRequest: { projectContextId: string; planId: string } | null;
+  projectKnowledgeNoteRequest: { projectContextId: string; noteId: string; runtimeKey: string } | null;
   inputSpellcheckEnabled: boolean;
   largeTextPasteBehavior: LargeTextPasteBehavior;
   documentAttachBehavior: DocumentAttachBehavior;
@@ -565,6 +570,7 @@ export interface UIStore {
   setMessageLimit: (value: number) => void;
   setFontSize: (size: number) => void;
   setChatFontSize: (size: number) => void;
+  setChatLineHeight: (percent: number) => void;
   setGlobalDraftStarters: (refs: DraftStarterRef[]) => void;
   setDraftStartersVisible: (value: boolean) => void;
   setTerminalFontSize: (size: number) => void;
@@ -640,6 +646,7 @@ export interface UIStore {
   setNotifyOnWaitingOnYou: (value: boolean) => void;
   setNotifyOnPullRequests: (value: boolean) => void;
   setNotifyOnError: (value: boolean) => void;
+  setNotifyOnSubagentErrors: (value: boolean) => void;
   setNotifyOnQuestion: (value: boolean) => void;
   setNotificationTemplates: (
     templates: UIStore['notificationTemplates'] | ((current: UIStore['notificationTemplates']) => UIStore['notificationTemplates']),
@@ -679,6 +686,8 @@ export interface UIStore {
   openProjectKnowledgePlan: (directory: string, projectContextId: string, planId: string) => void | 'forwarded';
   openWorkflowRunInPanel: (directory: string, selectionKey: string, runId: string, scope: string, revalidate?: () => Promise<void>) => Promise<boolean | 'cancelled'>;
   clearProjectKnowledgePlanRequest: () => void;
+  requestProjectKnowledgeNote: (projectContextId: string, noteId: string) => void;
+  clearProjectKnowledgeNoteRequest: () => void;
   setInputSpellcheckEnabled: (value: boolean) => void;
   setLargeTextPasteBehavior: (value: LargeTextPasteBehavior) => void;
   setDocumentAttachBehavior: (value: DocumentAttachBehavior) => void;

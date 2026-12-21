@@ -123,6 +123,8 @@ height estimates.
   wake rows.
 - A line is unread when its answer finished after `readVisitBaseline`, the view
   watermark from before this visit; the visit's own views do not move it.
+  A tool step's completion time never counts as an answer, even when a new
+  prompt starts another turn while the agent is still working.
   The watermark outlives a remount of the list: leaving ends the visit a task
   later (`endSessionVisitSoon`), and a list that mounts again for the same
   session before that keeps it (`beginSessionVisit`). Ended at once, a session
@@ -136,7 +138,8 @@ height estimates.
   A session result or workflow report the agent picks up while it works is a
   row inside that turn's work (`../attachSyntheticContext.ts`), so the turn
   folds once, at its answer, with the report rows among the folded items. A
-  subagent run report stays with its call.
+  subagent report stays with its launch until the first explicit follow-up.
+  Later reports follow the session result rule.
 - Text is drawn only in the row of the message that wrote it, text holding a
   UI block included, so a message's quote roots are that message's own rows.
   A quote root's stream leaves out the quote roots nested in it

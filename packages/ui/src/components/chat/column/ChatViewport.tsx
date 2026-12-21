@@ -1,4 +1,5 @@
 import React from 'react';
+import type { SubagentHistory } from '@/lib/opencode/subagent-run';
 import { SessionRecapNote } from '@/components/chat/SessionRecapSpacer';
 import type { Message, Part } from '@/lib/opencode/model';
 import { ChatColumnSessionContext, type ChatColumnSession } from '../chatColumnSession';
@@ -52,6 +53,7 @@ type ChatViewportProps = {
     onListMetricsChange: (metrics: { readonly headerSize: number; readonly footerSize: number }) => void;
     onTimelineDataChange: () => void;
     renderedMessages: SessionMessageRecord[];
+    subagentHistory: SubagentHistory;
     isLoadingOlder: boolean;
     sessionIsWorking: boolean;
     streamingMessageId: string | null;
@@ -96,6 +98,7 @@ export const ChatViewport = React.memo(({
     onListMetricsChange,
     onTimelineDataChange,
     renderedMessages,
+    subagentHistory,
     isLoadingOlder,
     sessionIsWorking,
     streamingMessageId,
@@ -240,6 +243,7 @@ export const ChatViewport = React.memo(({
                                         ref={messageListRef}
                                         sessionKey={currentSessionId}
                                         messages={renderedMessages}
+                                        subagentHistory={subagentHistory}
                                         sessionIsWorking={sessionIsWorking}
                                         activeStreamingMessageId={streamingMessageId}
                                         activeStreamingPhase={activeStreamingPhase}
@@ -307,6 +311,7 @@ export const ChatViewport = React.memo(({
         && prev.scrollRef === next.scrollRef
         && prev.messageListRef === next.messageListRef
         && prev.renderedMessages === next.renderedMessages
+        && prev.subagentHistory === next.subagentHistory
         && prev.isLoadingOlder === next.isLoadingOlder
         && prev.sessionIsWorking === next.sessionIsWorking
         && prev.streamingMessageId === next.streamingMessageId

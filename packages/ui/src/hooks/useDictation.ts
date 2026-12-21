@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { dictationClient, type DictationClient, type DictationStartOptions } from '@/lib/dictation/dictation-client';
 import { DictationStreamSender } from '@/lib/dictation/dictation-stream-sender';
 import { useDictationAudioSource, type DictationLevelListener } from '@/lib/dictation/use-dictation-audio-source';
+import { getClientPlatform } from '@/lib/platform';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
+import { holdScreenWakeLock } from '@/lib/screenWakeLock';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { readTranscriptionPrompt } from '@/stores/useTranscriptionPromptStore';
 
@@ -85,6 +88,12 @@ export function useDictation(options: UseDictationOptions = {}, client: Dictatio
     useEffect(() => {
         statusRef.current = status;
     }, [status]);
+
+    const recording = status === 'recording';
+    useEffect(() => {
+        if (!recording || getClientPlatform() !== 'web' || !isMobileSurfaceRuntime()) return;
+        return holdScreenWakeLock();
+    }, [recording]);
 
     const latestPartialRef = useRef('');
     const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -206,7 +215,15 @@ export function useDictation(options: UseDictationOptions = {}, client: Dictatio
             }
         },
         onError: (err) => {
-            onErrorRef.current?.(err);
+            const capturing = durationIntervalRef.current !== null;
+            if (!capturing) {
+                onErrorRef.current?.(err);
+                return;
+            }
+            statusRef.current = 'failed';
+            stopDurationTracking();
+            void audioStopRef.current().catch(() => undefined);
+            handleFailure(err);
         },
     });
     const audioStopRef = useRef<() => Promise<void>>(async () => undefined);

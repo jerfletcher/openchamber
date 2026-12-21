@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': '添付ファイルを保存',
   'settings.openchamber.visual.field.attachmentSaveMode.none': '保存しない',
@@ -986,6 +987,9 @@ export const settingsDict = {
   'settings.skills.sidebar.mcpSkillsInfo': '接続中の MCP サーバーがエージェントに Skill を提供できるようにします。Skill を提供するサーバーは、独自の指示をプロンプトに追加しなくなります。OpenCode の試験的機能です。',
   'settings.mcp.grid.mcpApps': 'MCP サーバーのアプリ',
   'settings.mcp.grid.mcpAppsInfo': 'MCP サーバーがツールに付けたインタラクティブなビューを、チャット内の呼び出しの下に表示します。ビューはそのサーバーのツールを呼び出せ、エージェントと同じように許可を求めます。OpenCode の試験的機能です。',
+  'settings.mcp.grid.switchRuntimeOnly': 'チャットの MCP スイッチを一時的にする',
+  'settings.mcp.grid.switchRuntimeOnlyScope': 'ここで選択しているマシンやプロジェクトに関係なく、この OpenChamber 全体で作業状況の MCP スイッチに適用されます。',
+  'settings.mcp.grid.switchRuntimeOnlyInfo': '作業状況パネルの MCP スイッチは、OpenCode 自身のスイッチと同じく、実行中の OpenCode でのみサーバーを接続または切断します。設定ファイルは変更されないため、OpenCode を再起動すると各サーバーは設定どおりのオン・オフに戻ります。',
   'settings.skills.sidebar.blockedByPolicy': 'ブロック中',
   'settings.skills.sidebar.blockedByPolicyHint': 'OpenCode の設定にあるポリシーがこのスキルをブロックしているため、エージェントは使用できません。',
   'settings.skills.sidebar.switchedOff': 'オフ',
@@ -1526,6 +1530,7 @@ export const settingsDict = {
   'settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label': 'パネルの展開を切り替え',
   'settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label': '選択範囲をチャットに追加',
   'settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label': 'サイドバーの切替',
+  'settings.openchamber.keyboardShortcuts.action.toggle_work_status.label': '作業状況パネルの切替',
     'settings.openchamber.keyboardShortcuts.action.switch_session_tab.label': 'セッションタブを切り替え',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix': ' + 1…9',
   'settings.openchamber.keyboardShortcuts.action.switch_context_surface.label': 'コンテキストパネルのサーフェスを切り替え',
@@ -2337,10 +2342,13 @@ export const settingsDict = {
   'settings.notifications.page.events.subtaskLabel': 'Subagent 完了',
   'settings.notifications.page.events.errorAria': 'Agent エラー',
   'settings.notifications.page.events.errorLabel': 'Agent エラー',
+  'settings.notifications.page.events.subagentErrorsAria': 'Subagent エラー',
+  'settings.notifications.page.events.subagentErrorsLabel': 'Subagent エラー',
   'settings.notifications.page.events.questionAria': 'Agent 質問',
   'settings.notifications.page.events.questionLabel': 'Agent 質問',
   'settings.notifications.page.template.title': '通知 Template',
   'settings.notifications.page.template.variablesLabel': '変数:',
+  'settings.notifications.page.template.machineNameInfo': '{machine_name} はセッションが動いているマシンの名前で、サイドバーに表示される名前と同じです。このコンピューター上のセッションでは空になります。',
   'settings.notifications.page.template.event.completion': 'completion',
   'settings.notifications.page.template.event.subtask': 'Subagent 完了',
   'settings.notifications.page.template.event.error': 'error',
@@ -2563,8 +2571,8 @@ export const settingsDict = {
   'settings.openchamber.visual.section.sessionAssistance': 'セッション支援',
   'settings.openchamber.visual.section.reasoning': '推論',
   'settings.openchamber.visual.field.animatedActivityIndicators': '実行中セッションのアニメーションインジケータ',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': '実行中セッションにアニメーションスピナーを表示',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': '実行中のセッションは静的なステータスアイコンの代わりにスピナーを表示します。スピナーは毎秒4回更新され、アイコンより多くの電力を消費します。このアニメーションは「視差効果を減らす」が有効でも再生されます。',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': '実行中のセッションに動く進行マークを表示',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': '実行中のセッションとプロジェクトアクションには、動くステータスアイコンが表示されます。エージェントの作業中は、チャットのライブステータステキストがきらめきます。これらのアニメーションは常に動き続け、静的な表示より多くの電力を消費します。「視差効果を減らす」が有効でも再生されます。',
   'settings.openchamber.visual.section.messageAppearance': 'メッセージの外観',
   'settings.openchamber.visual.section.composer': '入力欄',
   'settings.openchamber.visual.section.userMessageRendering': 'ユーザーメッセージ表示',
@@ -2614,6 +2622,9 @@ export const settingsDict = {
   'settings.openchamber.visual.field.chatFontSize': 'チャットのフォントサイズ',
   'settings.openchamber.visual.field.chatFontSizePercentageAria': 'チャットのフォントサイズ（パーセント）',
   'settings.openchamber.visual.actions.resetChatFontSizeAria': 'チャットのフォントサイズをリセット',
+  'settings.openchamber.visual.field.chatLineHeight': 'チャットの行間',
+  'settings.openchamber.visual.field.chatLineHeightPercentageAria': 'チャットの行間（パーセント）',
+  'settings.openchamber.visual.actions.resetChatLineHeightAria': 'チャットの行間をリセット',
   'settings.openchamber.visual.field.terminalFontSize': 'ターミナルフォントサイズ',
   'settings.openchamber.visual.field.terminalShell': 'ターミナルシェル',
   'settings.openchamber.visual.field.terminalShellAria': 'ターミナルシェルを選択',
@@ -3066,4 +3077,5 @@ export const settingsDict = {
   'settings.agents.sidebar.toast.enableFailed': 'エージェントを有効にできませんでした。設定ファイルに書き込めませんでした',
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "プロンプト履歴を検索",
 
+  ...sessionTitleModelSettingsI18n.ja,
 } as const;

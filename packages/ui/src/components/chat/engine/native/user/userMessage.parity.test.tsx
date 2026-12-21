@@ -73,11 +73,13 @@ let mountNode: HTMLDivElement;
 let root: Root;
 let written: string[];
 let childStores: ChildStoreManager;
+let rewindSupport: boolean | undefined;
 
 beforeEach(() => {
     dom = installDom();
     layoutCallbacks = new Set();
     written = [];
+    rewindSupport = true;
     Object.defineProperty(dom.window.navigator, 'clipboard', { value: { writeText: async (value: string) => { written.push(value); } } });
     windowSetup();
     useUIStore.setState({ userMessageRenderingMode: 'plain', collapsibleUserMessages: true, timeFormatPreference: '24h' });
@@ -105,7 +107,11 @@ afterEach(async () => {
 });
 
 function NativeFixture({ value, hub }: { value: UserMessageInput; hub: IslandHubType }) {
-    const context = useNativeContext(hub, 'session', '/project');
+    const nativeContext = useNativeContext(hub, 'session', '/project');
+    const context = React.useMemo(
+        () => ({ ...nativeContext, conversationOnlyRewind: rewindSupport }),
+        [nativeContext],
+    );
     const sync = useSyncRuntime();
     const host = React.useRef<HTMLDivElement>(null);
     const view = React.useRef<NativeUserMessage | null>(null);
@@ -131,10 +137,12 @@ function NativeFixture({ value, hub }: { value: UserMessageInput; hub: IslandHub
     return <div ref={host} data-fixture="native"><IslandHost hub={hub} /></div>;
 }
 
-const mount = async (value: UserMessageInput, { surface = 'default', hub = new IslandHub() }: {
+const mount = async (value: UserMessageInput, { surface = 'default', hub = new IslandHub(), conversationOnlyRewind = true }: {
     surface?: 'default' | 'mini-chat';
     hub?: IslandHubType;
+    conversationOnlyRewind?: boolean | null;
 } = {}) => {
+    rewindSupport = conversationOnlyRewind ?? (conversationOnlyRewind === null ? undefined : true);
     const render = async (next: UserMessageInput) => {
         await act(async () => {
             root.render(<RuntimeAPIContext.Provider value={runtimeApis}>
@@ -181,6 +189,22 @@ const compare = async (value: UserMessageInput) => {
     expect(normalized(pair.native)).toBe(normalized(pair.react));
     return pair;
 };
+
+for (const [label, support, disabled, menu] of [
+    ['supported', true, false, true],
+    ['unsupported', false, false, false],
+    ['unknown', null, true, false],
+] as const) {
+    test(`${label} rewind capability keeps prompt actions accessible`, async () => {
+        const { native } = await mount(input([text('Prompt')]), { conversationOnlyRewind: support });
+        const rewind = native.querySelector<HTMLButtonElement>('[aria-label="Revert to this message"]');
+        const more = native.querySelector<HTMLButtonElement>('[aria-label="More actions"]');
+        expect(rewind?.disabled).toBe(disabled);
+        expect(rewind?.hasAttribute('aria-haspopup')).toBe(menu);
+        expect(more?.disabled).toBe(false);
+        expect(more?.getAttribute('aria-haspopup')).toBe('menu');
+    });
+}
 
 test('native user text, RTL line markers and desktop actions match ChatMessage', async () => {
     await compare(input([text('Hello <world>.\nمرحبا في الدردشة.\nOne more line.')]));
@@ -549,11 +573,12 @@ test('desktop More opens one overlay and Escape or Tab returns focus to its anch
 
 test('native desktop actions send the prompt to history, snippets and selection', async () => {
     const { native, hub } = await mount(input([text('Keep my prompt')]));
-    const { forkFromMessage, revertToMessage } = useSessionUIStore.getState();
+    const { forkFromMessage, revertToMessage, getDirectoryForSession } = useSessionUIStore.getState();
     const history: unknown[][] = [];
     useSessionUIStore.setState({
         revertToMessage: async (...args) => { history.push(['revert', ...args]); return { filesUnchanged: true }; },
         forkFromMessage: async (...args) => { history.push(['fork', ...args]); },
+        getDirectoryForSession: (id: string) => (id === 'session' ? '/nodes/f0f00f5875a1/home/dev/pinned' : getDirectoryForSession(id)),
     });
     useSnippetsStore.getState().closeQuickCreate();
     useMessageSelectionStore.getState().end();
@@ -573,10 +598,14 @@ test('native desktop actions send the prompt to history, snippets and selection'
         expect(history).toEqual([['revert', 'session', 'prompt', { files: true }], ['fork', 'session', 'prompt']]);
         await choose('Save as snippet');
         expect(useSnippetsStore.getState().quickCreate?.content).toBe('Keep my prompt');
+        expect(useSnippetsStore.getState().quickCreate?.directory).toBe('/nodes/f0f00f5875a1/home/dev/pinned');
+        useSessionUIStore.setState({ getDirectoryForSession: () => null });
+        await choose('Save as snippet');
+        expect(useSnippetsStore.getState().quickCreate?.directory).toBe('/project');
         await choose('Select messages');
         expect(native.querySelector('[data-message-selection-mark]')?.getAttribute('data-message-selection-mark')).toBe('selected');
     } finally {
-        useSessionUIStore.setState({ forkFromMessage, revertToMessage });
+        useSessionUIStore.setState({ forkFromMessage, revertToMessage, getDirectoryForSession });
         useSnippetsStore.getState().closeQuickCreate();
     }
 });

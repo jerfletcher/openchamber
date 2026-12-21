@@ -45,7 +45,7 @@ export function deriveAcpToolPresentation(
         if (!loc || typeof loc !== 'object') continue;
         const locPath = (loc as { path?: unknown }).path;
         if (typeof locPath !== 'string' || !locPath.trim()) continue;
-        const rel = getRelativePath(locPath, currentDirectory);
+        const rel = getRelativePath(locPath, currentDirectory ?? '');
         const locLine = (loc as { line?: unknown }).line;
         acpLocationDescription = typeof locLine === 'number' && Number.isFinite(locLine) ? `${rel}:${locLine}` : rel;
         break;

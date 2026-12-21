@@ -263,3 +263,25 @@ describe("sessions the user marked unread", () => {
     expect(view.mock.calls).toEqual([["b", 30, "/repo"]])
   })
 })
+
+describe("readVisitBaseline", () => {
+  afterEach(() => {
+    useGlobalSessionsStore.getState().resetForRuntimeSwitch()
+  })
+
+  test("uses time.created for an unviewed forked session so copied history is not unread", () => {
+    useGlobalSessionsStore.getState().applySnapshot(
+      [
+        session("forked", { created: 500, updated: 500 }, { fork: { sessionID: "src", boundary: { type: "through", messageID: "msg_1" } } }),
+        session("plain", { created: 500, updated: 500, idle: 500 }),
+        session("viewed-fork", { created: 500, updated: 600, viewed: 550 }, { fork: { sessionID: "src", boundary: { type: "through", messageID: "msg_1" } } }),
+      ],
+      [],
+      "ready",
+    )
+
+    expect(readVisitBaseline("forked")).toBe(500)
+    expect(readVisitBaseline("plain")).toBe(0)
+    expect(readVisitBaseline("viewed-fork")).toBe(550)
+  })
+})

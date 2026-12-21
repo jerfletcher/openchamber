@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': 'Save attachments as files',
   'settings.openchamber.visual.field.attachmentSaveMode.none': "Don't save",
@@ -985,6 +986,9 @@ export const settingsDict = {
   'settings.skills.sidebar.mcpSkillsInfo': 'Lets connected MCP servers offer skills to agents. A server that offers skills stops adding its own instructions to the prompt. Experimental in OpenCode.',
   'settings.mcp.grid.mcpApps': 'Apps from MCP servers',
   'settings.mcp.grid.mcpAppsInfo': 'Shows the interactive view an MCP server attaches to a tool under its call in the chat. The view can call that server\'s tools, asking as the agent would. Experimental in OpenCode.',
+  'settings.mcp.grid.switchRuntimeOnly': 'Keep MCP switches in the chat temporary',
+  'settings.mcp.grid.switchRuntimeOnlyScope': 'Applies to the MCP switches in Work status everywhere in this OpenChamber, whichever machine or project is selected here.',
+  'settings.mcp.grid.switchRuntimeOnlyInfo': 'The MCP switches in the Work status panel connect or disconnect a server in the running OpenCode only, as OpenCode\'s own switch does. Your config files stay as they are, so after OpenCode restarts each server is on or off again as its config says.',
   'settings.skills.sidebar.blockedByPolicy': 'Blocked',
   'settings.skills.sidebar.blockedByPolicyHint': 'A policy in your OpenCode config blocks this skill, so agents can\'t use it.',
   'settings.skills.sidebar.switchedOff': 'Off',
@@ -1525,6 +1529,7 @@ export const settingsDict = {
   'settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label': 'Expand or collapse panel',
   'settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label': 'Add selection to chat',
   'settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label': 'Toggle sidebar',
+  'settings.openchamber.keyboardShortcuts.action.toggle_work_status.label': 'Toggle work status panel',
     'settings.openchamber.keyboardShortcuts.action.switch_session_tab.label': 'Switch session tab',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix': ' + 1…9',
   'settings.openchamber.keyboardShortcuts.action.switch_context_surface.label': 'Switch context panel surface',
@@ -2354,10 +2359,13 @@ export const settingsDict = {
   'settings.notifications.page.events.subtaskLabel': 'Subagent completion',
   'settings.notifications.page.events.errorAria': 'Agent errors',
   'settings.notifications.page.events.errorLabel': 'Agent errors',
+  'settings.notifications.page.events.subagentErrorsAria': 'Subagent errors',
+  'settings.notifications.page.events.subagentErrorsLabel': 'Subagent errors',
   'settings.notifications.page.events.questionAria': 'Agent questions',
   'settings.notifications.page.events.questionLabel': 'Agent questions',
   'settings.notifications.page.template.title': 'Notification templates',
   'settings.notifications.page.template.variablesLabel': 'Variables:',
+  'settings.notifications.page.template.machineNameInfo': '{machine_name} is the name of the machine a session runs on, as the sidebar shows it. It\'s empty for sessions on this computer.',
   'settings.notifications.page.template.event.completion': 'completion',
   'settings.notifications.page.template.event.subtask': 'Subagent completion',
   'settings.notifications.page.template.event.error': 'error',
@@ -2580,8 +2588,8 @@ export const settingsDict = {
   'settings.openchamber.visual.section.sessionAssistance': 'Session assistance',
   'settings.openchamber.visual.section.reasoning': 'Reasoning',
   'settings.openchamber.visual.field.animatedActivityIndicators': 'Animated running indicators',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': 'Show an animated spinner on running sessions',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': 'Running sessions show a spinner instead of their static status icon. The spinner updates 4 times per second and uses more energy than the icon. This animation plays even when Reduce Motion is enabled.',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': 'Show a moving progress mark on running sessions',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': 'Active sessions and project actions show animated status icons. While the agent works, the live status text in the chat shimmers. These animations move continuously and use more energy than static ones. They play even when Reduce Motion is enabled.',
   'settings.openchamber.visual.section.messageAppearance': 'Message appearance',
   'settings.openchamber.visual.section.composer': 'Composer',
   'settings.openchamber.visual.section.userMessageRendering': 'User message rendering',
@@ -2631,6 +2639,9 @@ export const settingsDict = {
   'settings.openchamber.visual.field.chatFontSize': 'Chat font size',
   'settings.openchamber.visual.field.chatFontSizePercentageAria': 'Chat font size percentage',
   'settings.openchamber.visual.actions.resetChatFontSizeAria': 'Reset chat font size',
+  'settings.openchamber.visual.field.chatLineHeight': 'Chat line height',
+  'settings.openchamber.visual.field.chatLineHeightPercentageAria': 'Chat line height percentage',
+  'settings.openchamber.visual.actions.resetChatLineHeightAria': 'Reset chat line height',
   'settings.openchamber.visual.field.terminalFontSize': 'Terminal font size',
   'settings.openchamber.visual.field.terminalShell': 'Terminal shell',
   'settings.openchamber.visual.field.terminalShellAria': 'Select terminal shell',
@@ -3056,4 +3067,5 @@ export const settingsDict = {
   'settings.agents.sidebar.toast.enableFailed': 'Couldn\'t enable the agent: its config file could not be written',
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "Search prompt history",
 
+  ...sessionTitleModelSettingsI18n.en,
 } as const;

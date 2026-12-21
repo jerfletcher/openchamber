@@ -127,6 +127,86 @@ test('a machine session includes the selected hub copies on send and drops them 
   expect(instructionEntries.held.get(PINNED)).not.toContain('Only on the hub');
 });
 
+describe('what the panel reads', () => {
+  const originStore = () => ({
+    ...pinnedStore(),
+    projectContextRuntime: {
+      readContext: async () => ({
+        notes: [
+          note({ id: 'n1', origin: { sessionId: 'ses_a', messageId: 'msg_1' } }),
+          note({ id: 'n2', body: 'Written by hand.' }),
+          note({ id: 'n3', body: 'Not pinned here.', origin: { sessionId: 'ses_b' } }),
+        ],
+        todos: [],
+        plans: [plan()],
+      }),
+    },
+  });
+
+  test('each pinned note carries its origin, and a note without one says so', async () => {
+    const store = originStore();
+    await store.persistSessionMetadata('ses_a', DIRECTORY, { openchamber: { project_context_pins: { notes: ['n1', 'n2'], plans: ['p1'] } } });
+    const summary = await createRuntime(store).collectSummaryForSession('ses_a', DIRECTORY);
+    expect(summary.notes).toEqual([
+      { id: 'n1', body: 'Pinned note body.', origin: { sessionId: 'ses_a', messageId: 'msg_1' } },
+      { id: 'n2', body: 'Written by hand.', origin: null },
+    ]);
+    expect(summary.plans).toEqual([{ id: 'p1', title: 'Migration plan' }]);
+  });
+
+  test('a text copy from another machine has no origin field', async () => {
+    const runtime = createRuntime(createMetadataStub());
+    await runtime.setPin('ses_a', DIRECTORY, 'note', 'hub:n1', true, { title: '', body: 'Hub note' });
+    expect((await runtime.collectSummaryForSession('ses_a', DIRECTORY)).notes).toEqual([{ id: 'hub:n1', body: 'Hub note' }]);
+  });
+
+  test('pinned notes that cannot be read fail the read, and so do pins that cannot be read', async () => {
+    const unreadableProject = createRuntime({
+      ...pinnedStore(),
+      projectContextRuntime: { readContext: async () => { throw new Error('unreadable'); } },
+    });
+    await expect(unreadableProject.collectSummaryForSession('ses_a', DIRECTORY)).rejects.toThrow('unreadable');
+
+    const unreadablePins = createRuntime({
+      ...pinnedStore(),
+      readSessionMetadata: async () => { throw new Error('session store down'); },
+    });
+    await expect(unreadablePins.collectSummaryForSession('ses_a', DIRECTORY)).rejects.toThrow('session store down');
+  });
+
+  test('shared plans that cannot be read are named beside what was read, and come back once they can be', async () => {
+    const shared = plan({ id: 'shared:team.md', title: 'Team plan' });
+    let broken = true;
+    const store = createMetadataStub({ ses_a: { openchamber: { project_context_pins: { notes: ['n1'], plans: ['p1', shared.id] } } } });
+    const runtime = createRuntime({
+      ...store,
+      projectContextRuntime: {
+        readContext: async () => (broken
+          ? { notes: [note()], todos: [], plans: [plan()], sharedPlansError: 'project.json is invalid' }
+          : { notes: [note()], todos: [], plans: [plan(), shared] }),
+      },
+    });
+
+    const partial = await runtime.collectSummaryForSession('ses_a', DIRECTORY);
+    expect(partial.notes.map((entry) => entry.id)).toEqual(['n1']);
+    expect(partial.plans).toEqual([{ id: 'p1', title: 'Migration plan' }]);
+    expect(partial.unreadablePlans).toEqual([shared.id]);
+
+    broken = false;
+    const whole = await runtime.collectSummaryForSession('ses_a', DIRECTORY);
+    expect(whole.plans.map((entry) => entry.id)).toEqual(['p1', shared.id]);
+    expect(whole.unreadablePlans).toBeUndefined();
+  });
+
+  test('a session with nothing pinned answers without reading the project', async () => {
+    const runtime = createRuntime({
+      ...createMetadataStub({ ses_a: { openchamber: { project_context_pins: NO_PINS } } }),
+      projectContextRuntime: { readContext: async () => { throw new Error('unreadable'); } },
+    });
+    expect(await runtime.collectSummaryForSession('ses_a', DIRECTORY)).toEqual({ notes: [], plans: [], memory: { global: 1, project: 0 } });
+  });
+});
+
 describe('writing the knowledge into a session', () => {
   test('only updates changed entries and repairs inherited values even after a failed list', async () => {
     const instructionEntries = createEntriesStub();
@@ -272,6 +352,7 @@ describe('when to link', () => {
     expect(entries[GUIDANCE]).toBe(`${SESSION_LINK_GUIDANCE}\n\n${WAIT_GUIDANCE}\n\n${DISPATCH_GUIDANCE}\n\n${WAKE_REPLY_GUIDANCE}`);
     expect(entries[GUIDANCE]).toContain('Background subagents and ownWork results wake you.');
     expect(entries[GUIDANCE]).toContain('Use wait.start only for pending work that will not wake you itself.');
+    expect(entries[GUIDANCE]).toContain('A background subagent or an ownWork session that reports back wakes you itself, so end your turn at dispatch and wait for that report instead of arming a timer for it.');
     expect(entries[PINNED]).toBe('');
     expect(entries[MEMORY]).toBe('');
   });
@@ -303,6 +384,25 @@ describe('when to link', () => {
       expect((await entriesFor(runtime, NO_PINS, directory))[NAMING]).not.toContain(WORK_NAME_GUIDANCE);
     }
     expect((await entriesFor(createRuntime({ isSessionLinkingAvailable: async () => true, isWorkNamingAvailable: async () => { throw new Error('unavailable'); } })))[NAMING]).not.toContain(WORK_NAME_GUIDANCE);
+  });
+
+  test('a woken session reports the update and what waits on the user, without a claim about earlier replies', async () => {
+    const guidanceOf = async (metadata) => {
+      const instructionEntries = createEntriesStub();
+      await createRuntime({
+        ...createMetadataStub({ ses_a: metadata }), instructionEntries, isSessionLinkingAvailable: async () => true,
+      }).sync('ses_a', DIRECTORY);
+      return instructionEntries.held.get(GUIDANCE);
+    };
+    const guidance = await guidanceOf({});
+    expect(guidance).toMatch(/wake, say in your final reply what changed since your last one/);
+    expect(guidance).toMatch(/repeat outstanding questions, decisions and user steps/);
+    expect(guidance).toContain('Do not recap earlier findings.');
+    expect(guidance).not.toMatch(/repl(y|ies)\b[^.]*\b(fold|folded|collapsed?|visible|open|above)\b/i);
+
+    const leadGuidance = await guidanceOf({ openchamber: { lead: { at: 1 } } });
+    expect(leadGuidance).toContain(WAIT_GUIDANCE);
+    expect(leadGuidance).not.toContain(WAKE_REPLY_GUIDANCE);
   });
 
   test('is left out without the tool, or when the check fails', async () => {
@@ -900,10 +1000,11 @@ describe('lead', () => {
 
   test('tells a lead how to lead and what its brief says, and nobody else', () => {
     const lead = buildKnowledgeEntries({ ...base, linking: true, lead: { brief: '# Goal\nShip it' } });
-    expect(lead[KNOWLEDGE_ENTRY_KEYS.lead]).toContain('You are a lead');
+    expect(lead[KNOWLEDGE_ENTRY_KEYS.lead]).toContain('You run the work');
     const leadGuidance = Object.values(buildKnowledgeEntries({ ...base, linking: true, workflows: true, lead: { brief: null } })).join('\n');
     const plainGuidance = Object.values(buildKnowledgeEntries({ ...base, linking: true, workflows: true, lead: null })).join('\n');
     expect(leadGuidance).toContain(WAIT_GUIDANCE);
+    expect(leadGuidance).toContain('ownWork session that reports back wakes you itself');
     expect(plainGuidance).toContain(WAIT_GUIDANCE);
     for (const general of [DISPATCH_GUIDANCE, WAKE_REPLY_GUIDANCE, WORKFLOW_GUIDANCE]) {
       expect(leadGuidance).not.toContain(general);
@@ -935,7 +1036,7 @@ describe('lead', () => {
     expect(KNOWLEDGE_ENTRY_KEYS.lead in unknown).toBe(false);
     expect(KNOWLEDGE_ENTRY_KEYS.leadBrief in unknown).toBe(false);
     const unreadableBrief = buildKnowledgeEntries({ ...base, linking: true, lead: { brief: undefined } });
-    expect(unreadableBrief[KNOWLEDGE_ENTRY_KEYS.lead]).toContain('You are a lead');
+    expect(unreadableBrief[KNOWLEDGE_ENTRY_KEYS.lead]).toContain('You run the work');
     expect(KNOWLEDGE_ENTRY_KEYS.leadBrief in unreadableBrief).toBe(false);
   });
 });

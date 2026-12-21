@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import fsPromises, { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +19,8 @@ import { createRoster } from './roster.js';
 import { createPublications } from './publication.js';
 import { createSessionActivityProbe } from '../opencode/session-activity.js';
 import { mergeMetadataPatch } from '../openchamber-sessions/session-metadata-store.js';
+import { createSettingsRuntime, readPersistedLocale } from '../settings/settings-runtime.js';
+import { isString } from '../shared/object-guards.js';
 
 const HOUR = 3_600_000;
 const owner = 'ses_owner';
@@ -328,10 +331,12 @@ describe('lead history', () => {
     const run = (goal, stale = false) => {
       store.transaction((save) => save(pool));
       const context = reviewContext(journal, owner, goal, { stale, pools: store.owned(owner),
-        evidence: [{ id: 'fact', source: 'session', text: 'Isolated runner available now' }] });
+        evidence: [{ id: 'fact', source: 'session', text: 'Isolated runner available now' },
+          { id: `pool:${pool.poolId}:1`, source: 'pool', text: '1/2 done' }] });
+      expect(context.prompt).not.toMatch(/pool/i);
       const experiment = { kind: 'capacity', action: 'Run verify', check: 'Compare validation latency', reason: 'Avoid delay',
         objectiveQuote: 'Verify in parallel', taskKey: 'verify', feasibilityQuote: 'Isolated runner available now',
-        evidenceIds: ['fact', `pool:${pool.poolId}:${pool.revision}`] };
+        evidenceIds: ['fact', `squad:${pool.poolId.replace('pool_', 'squad_')}:${pool.revision}`] };
       expect(context.accept({ recommendations: [] }).recommendations).toEqual([]);
       return context.accept({ recommendations: [experiment] }).recommendations;
     };
@@ -371,6 +376,56 @@ describe('lead history', () => {
       server.poolChanged(owner);
       expect((await read()).active).toBe(false);
       expect(broadcast).toHaveBeenCalledTimes(3);
+    } finally {
+      server.stop();
+    }
+  });
+
+  it('reads a session on another machine as stopped or waiting by its newest report, once that is later than its newest prompt', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const child = { nodeId: 'node', sessionId: 'ses_child', parentSessionId: owner, closedAt: null, createdAt: new Date(500).toISOString() };
+    const server = createSessionLeadServer({
+      dataDir, createError, listPools: () => [], readWatch: () => [], isQuiet: () => false, entries: () => [{ id: owner }], complete: () => true,
+      indexed: (id) => (id === owner ? { id, leadDirectory: dataDir } : null),
+    });
+    const team = () => server.readRemoteTeam(owner);
+    const reports = (id, status, wait) => server.recordReport(owner, id, { ...message, metadata: { ...message.metadata, status, wait, origin: { id: 'node', name: 'Worker' } } });
+    const status = (type) => server.observeRemote({ type: 'session.status', properties: { sessionID: 'ses_child', status: { type } } }, 'node', owner);
+    try {
+      expect(await team()).toBeNull();
+      server.observeDelegations(() => [child], async () => {});
+      expect(await team()).toEqual([expect.objectContaining({ sessionId: 'ses_child', state: 'working' })]);
+      reports('first', 'done');
+      const stopped = [{ sessionId: 'ses_child', machine: 'Worker', state: 'stopped' }];
+      expect(await team()).toEqual(stopped);
+      status('busy');
+      expect(await team()).toEqual([expect.objectContaining({ state: 'working' })]);
+      status('idle');
+      expect(await team()).toEqual(stopped);
+      server.actions.assign(owner, 'next', 'node:ses_child', null, 2000);
+      expect(await team()).toEqual([expect.objectContaining({ state: 'working' })]);
+      vi.setSystemTime(3000);
+      const wait = { since: 2500, at: 3000, minutes: 5, first: 3, reports: 2, waitingFor: 'the build' };
+      reports('second', 'waiting', wait);
+      expect(await team()).toEqual([{ sessionId: 'ses_child', machine: 'Worker', state: 'waiting', wait }]);
+      reports('third', 'done');
+      expect(await team()).toEqual(stopped);
+    } finally {
+      server.stop();
+    }
+  });
+
+  it('tells a lead from its own record while the session index cannot be read', async () => {
+    let metadata = { openchamber: { lead: { at: 1 } } };
+    const server = createSessionLeadServer({
+      dataDir, createError, listPools: () => [], readWatch: () => [], isQuiet: () => false, entries: () => [], complete: () => false,
+      indexed: () => null, ready: async () => false, readSessionMetadata: async () => metadata,
+    });
+    try {
+      expect(await server.isLead(owner)).toBe(true);
+      metadata = {};
+      expect(await server.isLead(owner)).toBe(false);
     } finally {
       server.stop();
     }
@@ -547,6 +602,216 @@ describe('lead history', () => {
     expect(() => journal.add(owner, { topic: 'Layout', decision: 'Grid', reason: 'Cards', supersedes: decisions[0].id }, 21)).toThrow();
     journal.remove(owner);
     expect(journal.page(owner).decisions).toEqual([]);
+  });
+
+  it('forwards the requested locale when refreshing an Overview', async () => {
+    const refreshOverview = vi.fn(async () => ({ direction: null }));
+    const actions = createLeadActions({
+      journal, createError, refreshOverview,
+      getSession: async () => ({ id: owner, directory: '/repo', metadata: { openchamber: { lead: { at: 1 } } } }),
+    });
+    await actions.execute('lead.refreshOverview', { sessionId: owner, locale: 'zh-CN' }, null);
+    expect(refreshOverview).toHaveBeenCalledWith(owner, '/repo', undefined, false, 'zh-CN');
+  });
+
+  it('rejects a non-string Overview locale before refreshing', async () => {
+    const refreshOverview = vi.fn(async () => ({ direction: null }));
+    const actions = createLeadActions({
+      journal, createError, refreshOverview,
+      getSession: async () => ({ id: owner, directory: '/repo', metadata: { openchamber: { lead: { at: 1 } } } }),
+    });
+    await expect(actions.execute('lead.refreshOverview', { sessionId: owner, locale: 42 }, null))
+      .rejects.toMatchObject({ status: 400 });
+    expect(refreshOverview).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-string locale on Overview reads and strategy updates', async () => {
+    const overview = vi.fn(() => ({ direction: null }));
+    const strategy = vi.fn(async () => ({ direction: null }));
+    const actions = createLeadActions({
+      journal, createError, overview, strategy,
+      getSession: async () => ({ id: owner, directory: '/repo', metadata: { openchamber: { lead: { at: 1 } } } }),
+    });
+    await expect(actions.execute('lead.overview', { sessionId: owner, locale: 42 }, null))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(actions.execute('lead.strategy', { sessionId: owner, enabled: true, locale: 42 }, null))
+      .rejects.toMatchObject({ status: 400 });
+    expect(overview).not.toHaveBeenCalled();
+    expect(strategy).not.toHaveBeenCalled();
+  });
+
+  it('names the requested language in both Overview summary instructions', async () => {
+    const generate = vi.fn(async () => ({ text: '正在等待构建。' }));
+    const overview = createLeadOverview({ journal, ...sources, generate });
+    overview.recordReport(owner, 'locale-report', message);
+    await overview.refreshOverview(owner, '/repo', undefined, 'zh-CN');
+    const { system } = generate.mock.calls[0][0];
+    expect(system).toContain('plain sentences in Simplified Chinese,');
+    expect(system).toContain('Translate this consequence into Simplified Chinese:');
+    expect(system).not.toContain("the user's language");
+  });
+
+  it('marks an Overview summary outdated and needed when the locale changes', async () => {
+    let at = HOUR;
+    const generate = vi.fn(async () => ({ text: 'Summary' }));
+    const directions = createDirections({ journal });
+    const overview = createLeadOverview({ journal, ...sources, readDirections: directions.read, generate, now: () => at });
+    directions.save(owner, undefined, [{ id: 'chat', title: 'Chat', line: 'Working' }], 1);
+    const first = await overview.refreshOverview(owner, '/repo', undefined, 'en');
+    expect(first.summaryOutdated).toBe(false);
+    expect(overview.overview(owner, undefined, undefined, 'zh-CN')).toMatchObject({
+      summaryOutdated: true, refresh: { needed: true },
+    });
+    at += 900_000;
+    const second = await overview.refreshOverview(owner, '/repo', undefined, 'zh-CN');
+    expect(second.summaryOutdated).toBe(false);
+    expect(second.refresh.needed).toBe(false);
+    expect(generate.mock.calls[1][0].system).toContain('Simplified Chinese');
+  });
+
+  it('shares one generation between overlapping refreshes in different languages', async () => {
+    let at = HOUR;
+    const pending = Promise.withResolvers();
+    const generate = vi.fn().mockResolvedValueOnce({ text: 'Waiting for a build' })
+      .mockReturnValueOnce(pending.promise).mockResolvedValue({ text: '构建已完成' });
+    const directions = createDirections({ journal });
+    const overview = createLeadOverview({ journal, ...sources, readDirections: directions.read, generate, now: () => at });
+    const refresh = (language) => overview.refreshOverview(owner, '/repo', undefined, language);
+    directions.save(owner, undefined, [{ id: 'chat', title: 'Chat', line: 'Waiting for a build' }], 1);
+    await refresh('en');
+    directions.save(owner, undefined, [{ id: 'chat', line: 'Build is ready' }], 2);
+    at += 900_000;
+    const clients = Promise.all([refresh('en'), refresh('zh-CN')]);
+    expect(overview.overview(owner, undefined, undefined, 'zh-CN')).toMatchObject({
+      summary: 'Waiting for a build', summaryOutdated: true, refresh: { running: true },
+    });
+    pending.resolve({ text: 'Build is ready' });
+    const [english, chinese] = await clients;
+    expect(english).toMatchObject({ summary: 'Build is ready', summaryOutdated: false, refresh: { needed: false } });
+    const retained = { summary: 'Build is ready', summaryAt: at, summaryOutdated: true,
+      refresh: { needed: true, nextAllowedAt: at + 900_000 } };
+    expect(chinese).toMatchObject(retained);
+    at += 899_999;
+    expect(await refresh('zh-CN')).toMatchObject(retained);
+    expect(generate).toHaveBeenCalledTimes(2);
+    at++;
+    expect(await refresh('zh-CN')).toMatchObject({ summary: '构建已完成', summaryOutdated: false });
+    expect(generate).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the persisted settings locale when an older client omits it', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(HOUR);
+    const generateOverview = vi.fn(async () => ({ text: '正在等待构建。' }));
+    const server = createSessionLeadServer({
+      dataDir, createError, listPools: () => [], readWatch: () => [], isQuiet: () => false,
+      entries: () => [{ id: owner, leadDirectory: dataDir }], complete: () => true,
+      indexed: (id) => id === owner ? { id, leadDirectory: dataDir } : null,
+      resolveSessionDirectory: async () => dataDir,
+      readSessionMetadata: async () => ({ openchamber: { lead: { at: 1 } } }),
+      readOverviewLocale: async () => 'zh-CN', generateOverview,
+    });
+    try {
+      server.recordReport(owner, 'locale-report', message);
+      const result = await server.actions.execute('lead.refreshOverview', { sessionId: owner }, null);
+      expect(result.summary).toBe('正在等待构建。');
+      expect(generateOverview.mock.calls[0][0].system).toContain('Simplified Chinese');
+    } finally {
+      server.stop();
+    }
+  });
+
+  it('reads the old-client fallback locale from merged profile settings', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(HOUR);
+    const settingsRoot = path.join(dataDir, 'settings');
+    await fsPromises.mkdir(settingsRoot, { recursive: true });
+    const settingsFilePath = path.join(settingsRoot, 'settings.json');
+    await writeFile(settingsFilePath, '{}');
+    await writeFile(path.join(settingsRoot, 'preferences.json'), JSON.stringify({
+      version: 1, fields: { locale: { value: 'zh-CN', updatedAt: 42 } },
+    }));
+    const settingsRuntime = createSettingsRuntime({
+      fsPromises, path, crypto,
+      SETTINGS_FILE_PATH: settingsFilePath,
+      sanitizeProjects: (projects) => Array.isArray(projects) ? projects : [],
+      sanitizeSettingsUpdate: (settings) => settings,
+      mergePersistedSettings: (current, changes) => ({ ...current, ...changes }),
+      normalizeSettingsPaths: (settings) => ({ settings, changed: false }),
+      normalizeStringArray: (values) => Array.isArray(values) ? values.filter(isString) : [],
+      formatSettingsResponse: (settings) => settings,
+      resolveDirectoryCandidate: (value) => value,
+      normalizeManagedRemoteTunnelHostname: (value) => value,
+      normalizeManagedRemoteTunnelPresets: (value) => value,
+      normalizeManagedRemoteTunnelPresetTokens: (value) => value,
+      syncManagedRemoteTunnelConfigWithPresets: async () => {},
+      upsertManagedRemoteTunnelToken: async () => {},
+    });
+    const generateOverview = vi.fn(async () => ({ text: '正在等待构建。' }));
+    const server = createSessionLeadServer({
+      dataDir, createError, listPools: () => [], readWatch: () => [], isQuiet: () => false,
+      entries: () => [{ id: owner, leadDirectory: dataDir }], complete: () => true,
+      indexed: (id) => id === owner ? { id, leadDirectory: dataDir } : null,
+      resolveSessionDirectory: async () => dataDir,
+      readSessionMetadata: async () => ({ openchamber: { lead: { at: 1 } } }),
+      readOverviewLocale: () => readPersistedLocale(settingsRuntime),
+      generateOverview,
+    });
+    try {
+      server.recordReport(owner, 'locale-report', message);
+      await server.actions.execute('lead.refreshOverview', { sessionId: owner }, null);
+      expect(generateOverview.mock.calls[0][0].system).toContain('Simplified Chinese');
+    } finally {
+      server.stop();
+    }
+  });
+
+  it('falls back to English and records a warning for an unrecognized Overview locale', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(HOUR);
+    const generateOverview = vi.fn(async () => ({ text: 'Waiting for a build' }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const server = createSessionLeadServer({
+      dataDir, createError, listPools: () => [], readWatch: () => [], isQuiet: () => false,
+      entries: () => [{ id: owner, leadDirectory: dataDir }], complete: () => true,
+      indexed: (id) => id === owner ? { id, leadDirectory: dataDir } : null,
+      resolveSessionDirectory: async () => dataDir,
+      readSessionMetadata: async () => ({ openchamber: { lead: { at: 1 } } }),
+      readOverviewLocale: async () => 'zh-CN', generateOverview,
+    });
+    try {
+      server.recordReport(owner, 'locale-report', message);
+      await server.actions.execute('lead.refreshOverview', { sessionId: owner, locale: 'kl' }, null);
+      expect(generateOverview.mock.calls[0][0].system).toContain('in English');
+      expect(warn).toHaveBeenCalledWith('[session-lead] Unrecognized Overview locale; using English');
+    } finally {
+      server.stop();
+      warn.mockRestore();
+    }
+  });
+
+  it('uses English and records a warning when the saved locale cannot be read', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(HOUR);
+    const generateOverview = vi.fn(async () => ({ text: 'Waiting for a build' }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const server = createSessionLeadServer({
+      dataDir, createError, listPools: () => [], readWatch: () => [], isQuiet: () => false,
+      entries: () => [{ id: owner, leadDirectory: dataDir }], complete: () => true,
+      indexed: (id) => id === owner ? { id, leadDirectory: dataDir } : null,
+      resolveSessionDirectory: async () => dataDir,
+      readSessionMetadata: async () => ({ openchamber: { lead: { at: 1 } } }),
+      readOverviewLocale: async () => { throw new Error('Unreadable settings'); }, generateOverview,
+    });
+    try {
+      server.recordReport(owner, 'locale-report', message);
+      await server.actions.execute('lead.refreshOverview', { sessionId: owner }, null);
+      expect(generateOverview.mock.calls[0][0].system).toContain('in English');
+      expect(warn).toHaveBeenCalledWith('[session-lead] Could not read the saved Overview locale; using English');
+    } finally {
+      server.stop();
+      warn.mockRestore();
+    }
   });
 
   it('publishes the starting snapshot and leaves later reports and decisions pending', async () => {

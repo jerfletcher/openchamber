@@ -37,6 +37,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -95,6 +96,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -277,6 +279,7 @@ export const dict: Record<I18nKey, string> = {
   ...sessionWarmingI18n.ko,
   ...sessionCostI18n.ko,
   ...connectionHeartbeatI18n.ko,
+  ...scheduledTaskProjectsI18n.ko,
   ...machineUsageI18n.ko,
   ...openCodeProxyI18n.ko,
   ...workStatusAccountsI18n.ko,
@@ -333,6 +336,7 @@ export const dict: Record<I18nKey, string> = {
   ...markdownGithubI18n['ko'],
   ...autocompleteScopeI18n['ko'],
   ...chatExchangeI18n['ko'],
+  ...pinnedRowI18n['ko'],
   ...integrateConflictI18n['ko'],
   ...workflowsI18n['ko'],
   ...workflowsPanelI18n['ko'],
@@ -365,6 +369,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.message.context.codeCommentFile': '{file}에 대한 댓글',
   'chat.message.context.chatQuote': '이전 메시지에서 인용',
   'chat.message.context.showQuoteSource': '원본 메시지에서 보기',
+  'chat.message.context.jumpToUserMessage': '사용자 메시지로 이동',
   'chat.message.context.fileQuote': '{file}에서 선택한 부분',
   'chat.chatInput.chatQuoteContextRemove': '채팅 인용 제거',
   'chat.chatInput.contextPreview.edit': '댓글 편집',
@@ -675,6 +680,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.targetHint': '세션이 유휴 상태가 될 때까지 메시지 대기열에서 기다립니다. 기본값을 사용하면 대상 세션의 선택을 유지합니다.',
   'sessions.scheduledTasks.editor.targetLoadFailed': '이 프로젝트의 세션을 불러오지 못했습니다.',
   'sessions.scheduledTasks.editor.targetRetry': '다시 시도',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': '채팅의 모델과 에이전트를 불러오지 못했습니다.',
+  'sessions.scheduledTasks.editor.projectRemoved': '이 프로젝트가 제거되어 모델과 에이전트를 불러올 수 없습니다.',
   'sessions.scheduledTasks.editor.targetRequired': '대상 세션을 선택하세요.',
   'sessions.scheduledTasks.editor.target.search': '세션 검색',
   'sessions.scheduledTasks.editor.target.empty': '이 프로젝트에 세션이 없습니다.',
@@ -1287,6 +1294,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.history.renderDiffAnyway': '그래도 렌더링',
   'gitView.history.title': '히스토리',
   'gitView.history.refresh': '새로고침',
+  'gitView.list.title': '목록',
   'gitView.graph.title': '그래프',
   'gitView.integrate.checking': '확인 중…',
   'gitView.integrate.cherryPickAbortedToast': 'Cherry-pick이 중단되었습니다',
@@ -1681,6 +1689,8 @@ export const dict: Record<I18nKey, string> = {
   'walkthrough.export.menuAria': '워크스루 내보내기',
   'walkthrough.blocked.noModel.title': '사용할 수 있는 스몰 모델이 없습니다',
   'walkthrough.blocked.noModel.description': '리뷰를 생성하려면 모델 제공자에 로그인하세요.',
+  'walkthrough.blocked.trustRequired.title': '폴더 신뢰 필요',
+  'walkthrough.blocked.trustRequired.description': 'OpenChamber는 {directory} 의 구성을 신뢰할 때까지 모델을 읽을 수 없습니다. 폴더를 신뢰한 후 다시 확인하세요.',
   'walkthrough.blocked.emptyDiff.title': '리뷰할 내용이 없습니다',
   'walkthrough.blocked.emptyDiff.description': '이 범위에는 아직 변경 사항이 없습니다.',
   'walkthrough.blocked.contextTooSmall.title': '이 diff는 현재 모델에 너무 큽니다',
@@ -4200,6 +4210,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.worktree.hint': '각 실행은 자체 워크트리와 브랜치를 만듭니다.',
   'sessions.scheduledTasks.editor.check.label': '실행 조건',
   'sessions.scheduledTasks.editor.check.hint': '실행할 때마다 먼저 프로젝트 폴더에서 이 명령을 실행합니다. 아무것도 출력하지 않거나 종료 코드 1로 끝나면 실행을 건너뜁니다. 그렇지 않으면 출력이 프롬프트에 추가됩니다.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': '마지막으로 프롬프트를 보낸 뒤 출력이 바뀌지 않았으면 건너뛰기',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': '소스 브랜치',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': '실행 후 워크트리 정리',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': '실행이 끝나면 워크트리와 브랜치가 제거됩니다.',

@@ -24,7 +24,8 @@ import { useMinuteTickerNow } from '@/hooks/useDurationTicker';
 import { useI18n } from '@/lib/i18n';
 import { answeredQuestionKey, getLeadDigest, type LeadQuestion, type LeadReply } from '@/lib/sessionLead';
 import { cn } from '@/lib/utils';
-import { useSessionSelector } from '@/sync/live-session-hooks';
+import { useLeadSessionSelector, useSessionSelector } from '@/sync/live-session-hooks';
+import { useSessionRecordDemand } from '@/sync/use-sync';
 import type { Session } from '@/lib/opencode/model';
 import { dismissLeadSuggestions, sendLeadReply } from '@/sync/session-lead';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -34,6 +35,7 @@ import { AnsweredQuestionCard, LeadQuestionCard } from './LeadQuestionCard';
 import { useLeadReplies } from './leadReplies';
 import { LeadTrackRow } from './LeadTrackRow';
 import { useLeadChildren, type LeadChild } from './leadTracks';
+import { CHAT_STRIP_BUTTON_CLASS, chatStripClass } from './chatStrip';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -107,7 +109,7 @@ function digestFor(metadata: Session['metadata']) {
 }
 
 function useDigest(sessionId: string, directory: string, owner: string, active = true) {
-  const metadata = useSessionSelector(active ? sessionId : null, directory, selectMetadata);
+  const metadata = useLeadSessionSelector(active ? sessionId : null, directory, selectMetadata);
   const listed = useGlobalSessionsStore((state) => !active || metadata ? undefined : state.entityById.get(sessionId)?.metadata);
   const digest = active ? digestFor(metadata ?? listed) : null;
   const replies = useLeadReplies(active ? sessionId : '', directory, digest?.updatedAt ?? Number.POSITIVE_INFINITY);
@@ -170,11 +172,12 @@ export function LeadDigestRow({ sessionId, directory, compact, visible = true }:
     : null;
 }
 
-const stripButton = 'h-full min-w-0 cursor-pointer px-1.5 text-muted-foreground hover:text-foreground aria-pressed:text-foreground focus-visible:bg-none! focus-visible:underline underline-offset-4';
+const stripButton = CHAT_STRIP_BUTTON_CLASS;
 
 function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps & { compact?: boolean; visible: boolean; activity: boolean; toggle: () => void }) {
   const { t } = useI18n();
   const { sessionId, directory, owner } = props;
+  useSessionRecordDemand(sessionId, visible);
   const mobile = useUIStore((state) => state.isMobile);
   const detached = useContextWindowStore((state) => state.detached);
   const workspace = React.useContext(MobileWorkspaceContext);
@@ -195,7 +198,7 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
   const needsYou = waiting === 1 ? t('chat.leadDigest.needsYouOne') : t('chat.leadDigest.needsYouMany', { count: waiting });
   return (
     <>
-      <div className={cn('relative z-20 flex min-w-0 shrink-0 items-center justify-between gap-1 px-2.5 typography-meta', mobile ? 'h-9' : 'h-7')}>
+      <div data-chat-strip="" className={chatStripClass(mobile)}>
         <button type="button" data-lead-digest="" aria-expanded={open} onClick={openOverview}
           className={cn(stripButton, 'flex items-center gap-1.5')}>
           <span className="truncate">{t('sessions.sidebar.run.menu.openOverview')}</span>

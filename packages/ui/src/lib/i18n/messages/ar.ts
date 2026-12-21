@@ -37,6 +37,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -95,6 +96,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -251,6 +253,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.message.context.codeCommentFile': 'تعليق على {file}',
   'chat.message.context.chatQuote': 'مقتبس من رسالة سابقة',
   'chat.message.context.showQuoteSource': 'إظهار في الرسالة الأصلية',
+  'chat.message.context.jumpToUserMessage': 'الانتقال إلى رسالة المستخدم',
   'chat.message.context.fileQuote': 'تحديد من {file}',
   'chat.chatInput.chatQuoteContextRemove': 'إزالة اقتباسات المحادثة',
   'chat.chatInput.contextPreview.edit': 'تعديل التعليق',
@@ -559,6 +562,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.targetHint': 'ينتظر في قائمة انتظار الرسائل حتى تصبح الجلسة خاملة. خيار استخدام الإعدادات الافتراضية يبقي على اختيارات الجلسة المستهدفة.',
   'sessions.scheduledTasks.editor.targetLoadFailed': 'تعذّر تحميل جلسات هذا المشروع.',
   'sessions.scheduledTasks.editor.targetRetry': 'حاول مرة أخرى',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': 'تعذّر تحميل النماذج والوكلاء الخاصة بالمحادثات.',
+  'sessions.scheduledTasks.editor.projectRemoved': 'تمت إزالة هذا المشروع، لذا لا يمكن تحميل نماذجه ووكلائه.',
   'sessions.scheduledTasks.editor.targetRequired': 'اختر الجلسة المستهدفة.',
   'sessions.scheduledTasks.editor.target.search': 'البحث في الجلسات',
   'sessions.scheduledTasks.editor.target.empty': 'لا توجد جلسات في هذا المشروع.',
@@ -1170,6 +1175,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.history.renderDiffAnyway': 'العرض على أي حال',
   'gitView.history.title': 'السجل',
   'gitView.history.refresh': 'تحديث',
+  'gitView.list.title': 'قائمة',
   'gitView.graph.title': 'الرسم البياني',
   'gitView.integrate.checking': 'جارٍ التحقق…',
   'gitView.integrate.cherryPickAbortedToast': 'أُلغي الانتقاء (cherry-pick)',
@@ -1564,6 +1570,8 @@ export const dict: Record<I18nKey, string> = {
   'walkthrough.export.menuAria': 'تصدير جولة الشرح',
   'walkthrough.blocked.noModel.title': 'لا يتوفر نموذج صغير',
   'walkthrough.blocked.noModel.description': 'سجّل الدخول إلى موفر نماذج لإنشاء مراجعة.',
+  'walkthrough.blocked.trustRequired.title': 'يلزم الوثوق بالمجلد',
+  'walkthrough.blocked.trustRequired.description': 'لا يستطيع OpenChamber قراءة النماذج في {directory} حتى تثق في إعداداته. ثق بالمجلد ثم تحقق مرة أخرى.',
   'walkthrough.blocked.emptyDiff.title': 'لا شيء للمراجعة',
   'walkthrough.blocked.emptyDiff.description': 'لا توجد تغييرات في هذا النطاق بعد.',
   'walkthrough.blocked.contextTooSmall.title': 'هذه الفروقات كبيرة جدًا على النموذج الحالي',
@@ -4060,6 +4068,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.worktree.hint': 'يحصل كل تشغيل على شجرة عمل وفرع خاصين به.',
   'sessions.scheduledTasks.editor.check.label': 'التشغيل فقط إذا',
   'sessions.scheduledTasks.editor.check.hint': 'يشغّل هذا الأمر في مجلد المشروع قبل كل تشغيل. إذا لم يطبع شيئًا أو انتهى برمز الخروج 1، يتم تخطي التشغيل. وإلا تُضاف مخرجاته إلى الطلب.',
+  'sessions.scheduledTasks.editor.checkOnChange.label': 'التخطي إذا لم تتغير المخرجات منذ آخر طلب أُرسل',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'الفرع المصدر',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'تنظيف شجرة العمل بعد التشغيل',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'تُحذف شجرة العمل وفرعها عند انتهاء التشغيل.',
@@ -4130,6 +4139,7 @@ export const dict: Record<I18nKey, string> = {
   ...sessionWarmingI18n.ar,
   ...sessionCostI18n.ar,
   ...connectionHeartbeatI18n.ar,
+  ...scheduledTaskProjectsI18n.ar,
   ...machineUsageI18n.ar,
   ...openCodeProxyI18n.ar,
   ...workStatusAccountsI18n.ar,
@@ -4186,6 +4196,7 @@ export const dict: Record<I18nKey, string> = {
   ...markdownGithubI18n['ar'],
   ...autocompleteScopeI18n['ar'],
   ...chatExchangeI18n['ar'],
+  ...pinnedRowI18n['ar'],
   ...integrateConflictI18n['ar'],
   ...workflowsI18n['ar'],
   ...workflowsPanelI18n['ar'],

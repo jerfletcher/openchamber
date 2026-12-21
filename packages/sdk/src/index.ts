@@ -5,7 +5,7 @@ export type { GuestLoadState, GuestProject, GuestProjectIcon, GuestWorktree, Gue
 export { GUEST_STORAGE_KEY_MAX, GUEST_STORAGE_KEYS_MAX, GUEST_STORAGE_VALUE_BYTES, GUEST_STORAGE_TOTAL_BYTES, GUEST_DEVICE_STORAGE_TOTAL_BYTES, GUEST_PROJECT_ICON_MAX_BYTES, GUEST_PROJECT_ICON_DATA_URL_MAX } from './workspace.ts';
 export * from './host-read-exports.ts';
 export { GUEST_MICROPHONE_END_REASONS, GUEST_MICROPHONE_FRAME_MAX, GUEST_MICROPHONE_OPEN_TIMEOUT_MS, GUEST_MICROPHONE_SAMPLE_RATE_MAX, GUEST_MICROPHONE_SAMPLE_RATE_MIN, type GuestMicrophone, type GuestMicrophoneEndReason, type MicrophoneOpenRequest, type MicrophoneOpenResult } from './microphone.ts';
-export { GUEST_STATUS_CONTROLS_MAX, GUEST_STATUS_CONTROL_ID, GUEST_STATUS_CONTROL_LABEL_MAX, GUEST_STATUS_CONTROL_OPTIONS_MAX, GUEST_STATUS_CONTROL_VALUE_MAX, type GuestStatusControl, type GuestStatusControlEvent, type GuestStatusControlOption } from './status-controls.ts';
+export { GUEST_STATUS_CONTROLS_MAX, GUEST_STATUS_CONTROL_ID, GUEST_STATUS_CONTROL_LABEL_MAX, GUEST_STATUS_CONTROL_OPTIONS_MAX, GUEST_STATUS_CONTROL_VALUE_MAX, type GuestStatusControl, type GuestStatusControlEvent, type GuestStatusControlOption } from './status-controls.ts'; export { GUEST_STATUS_SUMMARY_MAX, normalizeGuestStatusSummary, type GuestStatusSummaryClient, type GuestStatusSummaryFeatures, type GuestStatusSummaryMessage, type NormalizedGuestStatusSummary } from './status-summary.ts';
 export {
   GUEST_STATUS_SOURCE_INTERVAL_DEFAULT,
   GUEST_STATUS_SOURCE_INTERVAL_MAX,
@@ -97,8 +97,7 @@ export {
   hasGuestCapability,
   hasGuestPage,
   isGuestApproved,
-  isGuestPackageSvgIcon,
-  isGuestProviderLogoPath,
+  isGuestPackageSvgIcon, isGuestProviderLogoPath,
   NOTIFICATIONS_GUEST_ID_MAX,
   notificationProviderIdOf,
   requestedGuestCapabilities,
@@ -289,7 +288,7 @@ export type {
   AttachMode,
   DeclaredGuestCapability,
   GuestAuthorization,
-  GuestCapability,
+  GuestCapability, GuestSettingField, GuestSettingsSection,
   IntegrationAuth,
   IntegrationContribution,
   IntegrationHost,
@@ -334,6 +333,7 @@ export type {
   SocketBinding,
   SocketPlatform,
 } from './manifest.ts';
+export { GUEST_ICON_PACKS_MAX, GUEST_ICON_PACK_ICONS_MAX, GUEST_ICON_PACK_IMAGE_BYTES_MAX, GUEST_ICON_PACK_IMAGE_SIDE_MAX, GUEST_ICON_PACK_MANIFEST_BYTES_MAX, parseGuestIconRef, type GuestIconPack } from './icon-packs.ts';
 export {
   GUEST_FILE_EDITORS_MAX,
   GUEST_FILE_EDITOR_CONTENT_MAX,

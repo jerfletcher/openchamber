@@ -69,3 +69,15 @@ describe('parseRoute settings', () => {
     expect(parseRoute(new URLSearchParams('settings=sessions&setting=   ')).settingId).toBeNull();
   });
 });
+
+describe('parseRoute extension', () => {
+  test('accepts a valid kebab-case extension id and rejects malformed values', () => {
+    expect(parseRoute(new URLSearchParams('extension=codex-forecast')).extensionId).toBe('codex-forecast');
+    const longId = `a${'b'.repeat(64)}`;
+    expect(parseRoute(new URLSearchParams({ extension: longId })).extensionId).toBe(longId);
+    expect(parseRoute(new URLSearchParams({ extension: `${longId}_` })).extensionId).toBeNull();
+    expect(parseRoute(new URLSearchParams('extension=NotKebab')).extensionId).toBeNull();
+    expect(parseRoute(new URLSearchParams('extension=../bad')).extensionId).toBeNull();
+    expect(parseRoute(new URLSearchParams('extension=')).extensionId).toBeNull();
+  });
+});

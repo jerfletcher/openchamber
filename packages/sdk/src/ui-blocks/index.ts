@@ -292,9 +292,10 @@ export type UiBlockParse =
 export function parseUiBlock(source: string, complete: boolean, salvage = false, extensions: ExtensionBlocks = NO_EXTENSION_BLOCKS): UiBlockParse {
   const parsed = parseProgram(source, complete, salvage, extensions);
   const errors = parseProblems(parsed);
-  const closed = complete && errors.includes(INCOMPLETE_ERROR) ? closeDanglingCalls(source) : null;
-  if (closed !== null && !parseProblems(parseProgram(closed, complete, salvage, extensions)).length) {
-    return { kind: 'invalid', errors: [DANGLING_CALL_ERROR] };
+  const closed = complete && errors.includes(INCOMPLETE_ERROR) && withoutComments(source) !== null ? closeDanglingCalls(source.trimEnd()) : null;
+  if (closed !== null) {
+    const repaired = parseProgram(closed, complete, salvage, extensions);
+    if (repaired.kind === 'ready' && !repaired.dropped.length) return repaired;
   }
   const escaped = complete && errors.length ? escapeStrayQuotes(source) : null;
   if (escaped === null) return parsed;
@@ -630,6 +631,18 @@ export function validateStrictUiProgram(source: string): { ok: true; root: Block
   const unmatched = findUnmatchedCloser(source);
   if (unmatched) errors.push(unmatched);
 
+  const strictParsed = parseProgram(source, true, false, NO_EXTENSION_BLOCKS);
+  const strictErrors = parseProblems(strictParsed);
+  const closed = strictErrors.includes(INCOMPLETE_ERROR) && withoutComments(source) !== null
+    ? closeDanglingCalls(source.trimEnd())
+    : null;
+  if (closed !== null) {
+    const repaired = parseProgram(closed, true, false, NO_EXTENSION_BLOCKS);
+    if (repaired.kind === 'ready' && !repaired.dropped.length) {
+      errors.push(DANGLING_CALL_ERROR);
+    }
+  }
+
   const parsed = parseUiBlock(source, true);
   if (parsed.kind === 'invalid') {
     for (const error of parsed.errors) {
@@ -736,6 +749,47 @@ export function answeringFrame(root: BlockValue, extensions: ExtensionBlocks): s
   });
   return found;
 }
+
+function askingTitle(root: BlockValue): string | null {
+  let title: string | null = null;
+  let found = false;
+  eachNode(root, (node, cardTitle) => {
+    if (found) return;
+    const field = fieldOf(node);
+    if (!field && node.typeName !== 'Button') return;
+    found = true;
+    title = cardTitle.trim() || (field ? (field.label !== field.name ? field.label : field.name) : null);
+  });
+  return title;
+}
+
+const visibleProps = z.object({
+  title: z.string().optional(),
+  label: z.string().optional(),
+  markdown: z.string().optional(),
+  value: z.union([z.string(), z.number()]).optional(),
+  columns: z.array(z.string()).optional(),
+  items: z.array(z.object({
+    title: z.string().optional(),
+    label: z.string().optional(),
+    value: z.union([z.string(), z.number()]).optional(),
+  })).optional(),
+});
+
+function visibleText(root: BlockValue): string {
+  const words: (string | number | undefined)[] = [];
+  eachNode(root, (node) => {
+    const shown = visibleProps.safeParse(node.props).data;
+    if (!shown) return;
+    words.push(shown.title, shown.label, shown.markdown, shown.value, ...shown.columns ?? []);
+    for (const item of shown.items ?? []) words.push(item.title, item.label, item.value);
+  });
+  return words.filter((word) => word !== undefined && word !== '').join(' ');
+}
+
+export const blockSummary = (root: BlockValue): string => (
+  askingTitle(root) ?? blockQuestions(root)[0] ?? visibleText(root)
+);
 
 export type BlockPath = string;
 export const blockPath = (parent: BlockPath, index: number): BlockPath => (parent ? `${parent}/${index}` : String(index));

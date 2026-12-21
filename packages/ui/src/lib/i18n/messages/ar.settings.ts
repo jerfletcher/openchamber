@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': 'حفظ المرفقات كملفات',
   'settings.openchamber.visual.field.attachmentSaveMode.none': 'عدم الحفظ',
@@ -985,6 +986,9 @@ export const settingsDict = {
   'settings.skills.sidebar.mcpSkillsInfo': 'يتيح لخوادم MCP المتصلة تقديم مهارات للوكلاء. الخادم الذي يقدم مهارات يتوقف عن إضافة تعليماته الخاصة إلى الموجّه. ميزة تجريبية في OpenCode.',
   'settings.mcp.grid.mcpApps': 'تطبيقات من خوادم MCP',
   'settings.mcp.grid.mcpAppsInfo': 'يعرض أسفل الاستدعاء في المحادثة العرض التفاعلي الذي يرفقه خادم MCP بأداة. يمكن للعرض استدعاء أدوات ذلك الخادم، ويطلب الإذن كما يفعل الوكيل. ميزة تجريبية في OpenCode.',
+  'settings.mcp.grid.switchRuntimeOnly': 'إبقاء مفاتيح MCP في المحادثة مؤقتة',
+  'settings.mcp.grid.switchRuntimeOnlyScope': 'ينطبق على مفاتيح MCP في حالة العمل في كل أنحاء OpenChamber هذا، أيًا كان الجهاز أو المشروع المحدد هنا.',
+  'settings.mcp.grid.switchRuntimeOnlyInfo': 'تقوم مفاتيح MCP في لوحة حالة العمل بتوصيل الخادم أو فصله في OpenCode قيد التشغيل فقط، مثل مفتاح OpenCode نفسه. تبقى ملفات الإعداد كما هي، لذا بعد إعادة تشغيل OpenCode يعود كل خادم مفعّلًا أو معطّلًا كما يقول إعداده.',
   'settings.skills.sidebar.blockedByPolicy': 'محظورة',
   'settings.skills.sidebar.blockedByPolicyHint': 'تحظر سياسة في إعدادات OpenCode هذه المهارة، لذا لا يمكن للوكلاء استخدامها.',
   'settings.skills.sidebar.switchedOff': 'متوقفة',
@@ -1525,6 +1529,7 @@ export const settingsDict = {
   'settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label': 'توسيع اللوحة أو تصغيرها',
   'settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label': 'إضافة التحديد إلى المحادثة',
   'settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label': 'إظهار/إخفاء الشريط الجانبي',
+  'settings.openchamber.keyboardShortcuts.action.toggle_work_status.label': 'إظهار/إخفاء لوحة حالة العمل',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.label': 'التبديل بين علامات تبويب الجلسات',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix': ' + 1…9',
   'settings.openchamber.keyboardShortcuts.action.switch_context_surface.label': 'تبديل محتوى لوحة السياق',
@@ -2325,10 +2330,13 @@ export const settingsDict = {
   'settings.notifications.page.events.subtaskLabel': 'اكتمال الوكيل الفرعي',
   'settings.notifications.page.events.errorAria': 'أخطاء الوكيل',
   'settings.notifications.page.events.errorLabel': 'أخطاء الوكيل',
+  'settings.notifications.page.events.subagentErrorsAria': 'أخطاء الوكلاء الفرعيين',
+  'settings.notifications.page.events.subagentErrorsLabel': 'أخطاء الوكلاء الفرعيين',
   'settings.notifications.page.events.questionAria': 'أسئلة الوكيل',
   'settings.notifications.page.events.questionLabel': 'أسئلة الوكيل',
   'settings.notifications.page.template.title': 'قوالب الإشعارات',
   'settings.notifications.page.template.variablesLabel': 'المتغيرات:',
+  'settings.notifications.page.template.machineNameInfo': '{machine_name} هو اسم الجهاز الذي تعمل عليه الجلسة، كما يظهر في الشريط الجانبي. ويبقى فارغًا للجلسات على هذا الكمبيوتر.',
   'settings.notifications.page.template.event.completion': 'الاكتمال',
   'settings.notifications.page.template.event.subtask': 'اكتمال الوكيل الفرعي',
   'settings.notifications.page.template.event.error': 'الخطأ',
@@ -2551,8 +2559,8 @@ export const settingsDict = {
   'settings.openchamber.visual.section.sessionAssistance': 'مساعدة الجلسة',
   'settings.openchamber.visual.section.reasoning': 'التفكير',
   'settings.openchamber.visual.field.animatedActivityIndicators': 'مؤشرات تشغيل متحركة',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': 'إظهار مؤشر دوّار متحرك على الجلسات قيد التشغيل',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': 'تعرض الجلسات قيد التشغيل مؤشرًا دوّارًا بدل أيقونة الحالة الثابتة. يتحدّث المؤشر 4 مرات في الثانية ويستهلك طاقة أكثر من الأيقونة. تعمل هذه الحركة حتى عند تفعيل تقليل الحركة.',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': 'إظهار علامة تقدّم متحركة على الجلسات قيد التشغيل',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': 'تظهر أيقونات حالة متحركة للجلسات النشطة وإجراءات المشروع الجارية. وأثناء عمل الوكيل، يتلألأ نص الحالة المباشر في المحادثة. تتحرك هذه الحركات باستمرار وتستهلك طاقة أكثر من العناصر الثابتة. وتعمل حتى عند تفعيل تقليل الحركة.',
   'settings.openchamber.visual.section.messageAppearance': 'مظهر الرسائل',
   'settings.openchamber.visual.section.composer': 'مربع الكتابة',
   'settings.openchamber.visual.section.userMessageRendering': 'عرض رسائل المستخدم',
@@ -2602,6 +2610,9 @@ export const settingsDict = {
   'settings.openchamber.visual.field.chatFontSize': 'حجم خط المحادثة',
   'settings.openchamber.visual.field.chatFontSizePercentageAria': 'نسبة حجم خط المحادثة',
   'settings.openchamber.visual.actions.resetChatFontSizeAria': 'إعادة تعيين حجم خط المحادثة',
+  'settings.openchamber.visual.field.chatLineHeight': 'ارتفاع سطر المحادثة',
+  'settings.openchamber.visual.field.chatLineHeightPercentageAria': 'نسبة ارتفاع سطر المحادثة',
+  'settings.openchamber.visual.actions.resetChatLineHeightAria': 'إعادة تعيين ارتفاع سطر المحادثة',
   'settings.openchamber.visual.field.terminalFontSize': 'حجم خط الطرفية',
   'settings.openchamber.visual.field.terminalShell': 'صدفة الطرفية',
   'settings.openchamber.visual.field.terminalShellAria': 'اختيار صدفة الطرفية',
@@ -3036,4 +3047,5 @@ export const settingsDict = {
   ...desktopServerSettingsI18n.ar,
   ...mobileAppSettingsI18n.ar,
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "البحث في سجل المطالبات",
+  ...sessionTitleModelSettingsI18n.ar,
 } as const;

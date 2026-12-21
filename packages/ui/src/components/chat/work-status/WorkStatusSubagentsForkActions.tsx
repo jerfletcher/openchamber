@@ -8,7 +8,7 @@ import type { SubagentRow } from './useSubagentRows';
 interface WorkStatusSubagentsForkActionsProps {
   rows: SubagentRow[];
   directory: string | null;
-  onOpenChild: (row: SubagentRow) => void;
+  onOpenChild: (childId: string, label: string, childDirectory?: string) => void;
 }
 
 export const WorkStatusSubagentsForkActions: React.FC<WorkStatusSubagentsForkActionsProps> = ({

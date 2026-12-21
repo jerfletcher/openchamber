@@ -72,7 +72,7 @@ Each returns an unsubscribe function. State subscriptions replay the last known 
 | `onSession(listener)`          | `SessionSnapshot        | null`                                                        |
 | `onSessionLifecycle(listener)` | `SessionLifecycleEvent` | `{ sessionId, phase }` — `started` / `completed` / `failure` |
 | `onConnection(listener)`       | `GuestConnection`       | `{ connected, account }`                                     |
-| `onSettings(listener)`         | `GuestSettings`         | Declared integration fields only (`Record<string, string>`)  |
+| `onSettings(listener)`         | `GuestSettings`         | Public extension and integration fields (`Record<string, string>`) |
 | `onOpenCodePluginOptions(listener)` | `GuestOpenCodePluginOptionsSnapshot` | Non-secret effective options and `secretsSet` for this extension's `contributes.opencodePlugin`. Pushed live when edited in Settings or by the service; replays the last push. Optional on `HostClient`, like the two calls below |
 | `getOpenCodePluginOptions()` | `Promise<GuestOpenCodePluginOptionsSnapshot>` | Reads the non-secret effective options and `secretsSet` for this extension's `contributes.opencodePlugin`. Requires `features.opencodePluginOptions` and the `opencodePlugin` grant |
 | `setOpenCodePluginOptions(options, update?)` | `Promise<GuestOpenCodePluginOptionsSnapshot>` | Updates this extension's OpenCode plugin options (`{ unset?, replace? }`) and triggers a hot-reload when OpenCode reads OpenChamber's managed config (`applied: true`). Accepts declared fields only. Secret fields are write-only: the answer names them in `secretsSet`, and `replace: true` keeps a stored secret unless `unset` lists it or the update sets it. Requires `features.opencodePluginOptions` and the `opencodePlugin` grant |
@@ -111,7 +111,7 @@ Each returns an unsubscribe function. State subscriptions replay the last known 
 
 `theme.tokens` includes `primaryText`, `successText`, `warningText`, `errorText`, and `infoText`. The host computes these for text on neutral surfaces and the UI kit's tinted controls. Keep using the base colors for fills and `primaryForeground` for text on a solid primary fill.
 
-`features` is optional and only advertises implemented host operations: `deviceStorage?: true`, `statusControls?: true`, `popovers?: true`, `microphone?: true`, `lateGenerateResults?: true`, `openSessionAnchor?: true`, `serviceBytes?: true`, `modelPicker?: true`, `notify?: true`, `urlSchemes?: true`, `opencodePluginOptions?: true`, and `pageDirtyGuard?: true`. Optional syntax tokens are `syntaxKeyword`, `syntaxString`, `syntaxNumber`, `syntaxFunction`, `syntaxType`, `syntaxComment`, `syntaxVariable`, and `syntaxOperator`. `applyHostReady` exposes each as `--oc-syntax-*` and the matching legacy `--syntax-*` name, and clears a missing token on a later snapshot. Use a semantic-token fallback in guest CSS when supporting older hosts.
+`features` is optional and only advertises implemented host operations: `deviceStorage?: true`, `statusControls?: true`, `statusSummary?: true`, `popovers?: true`, `microphone?: true`, `lateGenerateResults?: true`, `openSessionAnchor?: true`, `serviceBytes?: true`, `modelPicker?: true`, `notify?: true`, `urlSchemes?: true`, `opencodePluginOptions?: true`, and `pageDirtyGuard?: true`. Optional syntax tokens are `syntaxKeyword`, `syntaxString`, `syntaxNumber`, `syntaxFunction`, `syntaxType`, `syntaxComment`, `syntaxVariable`, and `syntaxOperator`. `applyHostReady` exposes each as `--oc-syntax-*` and the matching legacy `--syntax-*` name, and clears a missing token on a later snapshot. Use a semantic-token fallback in guest CSS when supporting older hosts.
 
 `applyHostReady` exposes the computed colors as `--primary-text`, `--success-text`, `--warning-text`, `--error-text`, and `--info-text`, with matching `--oc-*-text` aliases. These are required theme fields. Apply each `onReady` snapshot to update them when the theme changes.
 
@@ -192,6 +192,7 @@ Access tokens never appear in `ready` or in request results.
 | `pickModel`       | `{ current?: { providerID, modelID } }` | `Promise<{ providerID, modelID } \| null>` | Show OpenChamber's own model picker and resolve with the model the user chose, or `null` when they closed it. Requires `features.modelPicker`; see [Model picker](#model-picker) |
 | `setHeight`       | `height: number`                  | `Promise<void>`                | Content height in CSS px. The Work Status section sizes its frame to it, clamped to 24–480; taller content scrolls inside. A page docked to a shared surface grows or shrinks its dock to it (a width for a `left`/`right` dock), from 24 px up to half the panel. Other surfaces ignore it |
 | `setStatusControls` | `GuestStatusControl[]` | `Promise<void>` | Replace host-rendered controls for this mounted status frame. Requires `features.statusControls`; old hosts reject with `UNSUPPORTED` |
+| `setStatusSummary` | `string \| null \| undefined` | `Promise<void>` | Set or clear the short plain-text summary shown in the Work Status header while this section is collapsed (1 to 60 characters after trimming; `null`, `undefined`, or blank text clears). Requires `features.statusSummary`; unsupported surfaces and older hosts reject with `UNSUPPORTED` |
 | `openPopover` | `GuestPopoverRequest` | `Promise<void>` | Open a sandboxed frame outside this frame's bounds, anchored to a rectangle in its viewport. Requires `features.popovers` |
 | `closePopover` | `id, reason?: 'closed' \| 'escape'` | `Promise<void>` | Close this frame's matching opening, or the popover frame itself. A stale id cannot close a replacement |
 | `setPopoverAnchorActive` | `id, active: boolean` | `Promise<void>` | Report anchor pointer/focus activity so the host can allow travel between the anchor and popover |
@@ -297,7 +298,7 @@ Await subscription registration to handle refusal, then retain its returned unsu
 
 Call it from a click inside your frame, because the audio inside the frame starts only from the user's gesture. Check `features.microphone` on `onReady` first; older hosts and hidden background frames answer `UNSUPPORTED`. One microphone is open per frame at a time, and a second call while it is open is `HOST_REJECTED`. The user or the system refusing access is `DENIED`, no input device is `NOT_FOUND`, an unapproved capability is `NOT_GRANTED`. The open waits up to 120 s, since the system may be showing its permission prompt.
 
-`close()` stops the capture and ends the track; calling it twice is safe. `onEnded(listener)` hears the host stop on its own, with `revoked` when the user withdrew the grant or paused the extension and `device-lost` when the input device went away; the handle is closed by then. Reloading or removing the frame stops the capture too. Echo cancellation, noise suppression and auto gain are on.
+`close()` stops the capture and ends the track; calling it twice is safe. `onEnded(listener)` hears the host stop on its own, with `revoked` when the user withdrew the grant or paused the extension and `device-lost` when the input device went away; the handle is closed by then. Reloading or removing the frame stops the capture too. Echo cancellation, noise suppression and auto gain are on, except on Android phones whose microphone stays silent with them.
 
 ### Model picker
 
@@ -331,6 +332,8 @@ To protect unsaved form or editor state on a full-screen page, check `ready.feat
 `contributes.statusSection: true` reuses `panel.entry`; `{ entry: 'status/index.html', title?: 'Recent commits', height?: 160, defaultExpanded?: false, requiresProject?: true }` uses separate package HTML (`.html`, inside the package, built scripts checked at install). The object form needs no `panel.entry`, so an extension can ship only a section and no rail icon. `title` is 1 to 60 characters and replaces `panel.name` on the section header; the icon is `panel.icon`. `height` (24 to 480, default 120) is the frame height before your page calls `setHeight`. Omitted `defaultExpanded` preserves the existing expanded default; a saved user expansion choice still wins. `requiresProject` uses the actual Work Status directory and hides the section when no project is open. The section appears in the chat's Work Status panel and in its section chooser, where the user can hide it or move it. `ctx.surface` is `status`. The frame runs only while the panel is shown and the section is expanded, so keep no state in it that you cannot rebuild. It gets the same sandbox, directory, session, theme, grants, and service as a panel. A status-only package may declare `capabilities`, `service`, `integration`, `filesystem`, and a page with its own `entry`; `page: true`, `attach`, `actions`, and `commands` still need `panel.entry` or `background.entry`. Web, desktop and the phone, which shows the section in its Status tab without any opt-in; the frame is then the phone's width and `ready.device` says so. `apiVersion` remains 1; VS Code remains unsupported.
 
 `setStatusControls` accepts zero to four declarations. A button is `{ kind: 'button', id, label, disabled? }`; a select is `{ kind: 'select', id, label, value, options, disabled? }`, with one to 16 unique options and a selected value in that list. IDs are kebab-case and at most 40 characters; labels are 1 to 60 characters; option values are 1 to 80 characters. Register `onStatusControl` synchronously after `connectHost`, then feature-gate `setStatusControls` with `features.statusControls`. Buttons receive no `value`; select events carry a declared value. The host rejects stale, unknown, disabled, or invalid controls. It accepts at most 20 changed control publications per second per frame and avoids semantic no-op updates. Controls exist only for the expanded, mounted status frame that registered them. Folding or hiding the section removes controls and listeners. A project change clears header controls; publish them again from `onDirectory`. Workspace subscriptions remain active. Old hosts return `UNSUPPORTED`; keep a body control visible until `setStatusControls` succeeds.
+
+`setStatusSummary` sets optional plain text, 1 to 60 characters (`GUEST_STATUS_SUMMARY_MAX`) after trimming, shown in the section header while the section is collapsed. Pass `null`, `undefined`, or an empty or whitespace-only string to clear it; longer strings and non-string values reject with `HOST_REJECTED`. Check `features.statusSummary` in `onReady` first: non-status frames, popovers, hidden frames, VS Code, and older hosts reject with `UNSUPPORTED`. Folding still unmounts the iframe and keeps the last summary for the same installation, project, and session; switching sessions or projects, or updating the extension, clears it so a collapsed header never carries a stale value across work. While expanded, the header hides the summary and shows any status controls instead. The host accepts at most 20 changed summary publications per second per frame and coalesces identical values in the same scope. `ready.statusScope` numbers the project and session a status frame shows, and the SDK sends the latest number it received with each summary. A summary that reaches the host after a switch rejects with `HOST_REJECTED`, and the header stays empty until you publish for the new session. The SDK cannot tell which session your own asynchronous work was for: when a read started before `onSession` or `onDirectory` reported a switch, drop its result and publish a fresh one.
 
 #### Sections the app draws
 
@@ -392,11 +395,33 @@ Copy leaves the toast open, reports success on the button, and shows a retryable
 
 Arguments default to strings. List the names your frame reads with `JSON.parse` in `jsonArgs`, for example `"args": ["title", "spec"], "jsonArgs": ["spec"]`. The names must be unique and already in `args`, which still sets the positional order. Only those arguments accept unquoted JSON values. The host serializes those values to JSON text and passes any string as written, so `onBlock` still receives `Record<string, string>`. A CSV argument stays string-only. Hosts without `jsonArgs` support reject the new manifest field; set `engines.openchamber` to the first release you support that accepts it.
 
+### Lead icon packs
+
+Set `"iconPacks": ["pixel/icon-pack.json", "mono/icon-pack.json"]` under `openchamber.contributes` in `package.json`. List 1 to 8 distinct JSON files relative to the extension root. Keep the extension identity and omit both runtime entries for a resource-only extension. Icon packs request no capabilities.
+
+Each JSON file holds one pack. This example reads `mono/icons/cat.png` and `mono/details/cat.png` when saved as `mono/icon-pack.json`.
+
+```json
+{
+  "id": "mono",
+  "name": "Monochrome",
+  "tint": true,
+  "icons": { "cat": "icons/cat.png" },
+  "details": { "cat": "details/cat.png" }
+}
+```
+
+With `tint: true` each icon is a mask painted in the color the user picks for the lead, and an optional `details` image with the same key is drawn over it in its own colors. Without `tint` the PNGs keep their own colors, the color controls are hidden and `details` is not drawn. Every `details` key must exist in `icons`. The picker shows the icons in the order of the file and uses the icon ID as the label.
+
+Each pack has a unique ID within its extension and 1 to 256 icons. Pack and icon IDs start with an ASCII letter or digit and allow letters, digits, dots, underscores and hyphens up to 128 characters. Keep IDs stable across updates. A saved pick uses `extensionId:packId:iconId`. Each JSON file fits in 128 KiB and each PNG in 1 MiB and 512x512 pixels. Symbols are drawn at 14 to 26 CSS pixels, so 64x64 to 128x128 is enough. Unknown keys in the JSON file are ignored.
+
+Keep each JSON and PNG path within 500 characters and 16 directories, counting from the extension root. Use relative paths with `/` separators. Start paths with an ASCII letter or digit. Names may contain ASCII letters, digits, underscores, hyphens and dots, with no leading dot on any file or directory.
+
 ### Background actions
 
 `contributes.actions[].mode` accepts `"open"` or `"background"`. Omitted mode keeps the existing panel/dialog routing and `onItem` delivery. Background actions load `background.entry` when declared, otherwise `panel.entry`. They never use separate attach-dialog HTML. They run on web, desktop and the phone, including connections through the private relay; VS Code does not load extensions. On the phone an open-mode action needs `panel.mobile: true`, a background action does not.
 
-`contributes.background` is `{ entry: "<package-local .html>" }`. It starts on demand for an action or command and adds no visible UI. With a background entry, `panel.entry` may be omitted: there is no rail icon, attach picker, or full-screen page, but background actions, slash commands, storage and granted APIs work. Identity remains in `panel.id/name/icon`. Open-mode actions, `page: true`, and enabled `attach` require `panel.entry`; a page with its own `entry` does not; invalid combinations fail as `invalid-panel`. Without either entry, the extension may declare only `tools` and `providerLogos`. Invalid background paths or a missing entry field fail as `invalid-background`.
+`contributes.background` is `{ entry: "<package-local .html>" }`. It starts on demand for an action or command and adds no visible UI. With a background entry, `panel.entry` may be omitted: there is no rail icon, attach picker, or full-screen page, but background actions, slash commands, storage and granted APIs work. Identity remains in `panel.id/name/icon`. Open-mode actions, `page: true`, and enabled `attach` require `panel.entry`; a page with its own `entry` does not; invalid combinations fail as `invalid-panel`. `tools`, `providerLogos` and `iconPacks` work without either entry. Invalid background paths or a missing entry field fail as `invalid-background`.
 
 When both entries exist, the visible panel cannot register the slash-command resolver: the hidden background entry handles `onResolve` and receives `surface: "background"`. Existing panel-only commands retain their current behavior. Clicking an attached chip from a background-only extension shows a no-panel notice; its browser action remains available.
 
@@ -626,7 +651,8 @@ Used by the OpenChamber host and by tools that validate packages. Guests rarely 
 | `engines.openchamber` | Optional minimum host version. `X.Y.Z` and `>=X.Y.Z` both mean at least `X.Y.Z`. |
 | `id`, `name`, `icon`  | Beside `contributes`. Older packages keep them in `panel`, and that still works. `id` is kebab-case                                                                                                                                                                           |
 | `icon`                | Remixicon kebab name (`window`) **or** package `.svg` path. Remixicon needs no file. An `.svg` path must exist on disk or install fails (`invalid-manifest`). No URLs/absolute paths |
-| `panel.entry` | Optional visible-panel HTML path inside the package. No `..`, absolute path, or URL. Its scripts must be built. Omitting it removes the rail icon and visible views; `background.entry` can still run code. With neither entry, only `tools` and `providerLogos` plus package identity/version/engines are allowed. `hasGuestPage` means a visible panel, not background execution |
+| `panel.entry` | Optional visible-panel HTML path inside the package. No `..`, absolute path, or URL. Its scripts must be built. Omitting it removes the rail icon and visible views. `background.entry` can still run code. `hasGuestPage` means a visible panel. |
+| `iconPacks` | Optional list of 1 to 8 distinct package JSON paths for [Lead icon packs](#lead-icon-packs). Invalid lists fail as `invalid-icon-packs`. |
 | `panel.mobile` | Optional `true`. Shows the panel on the phone, as a tab of the workspace drawer, with its live-screen dock and attach. Lay the page out for about 360px wide and touch (`ready.device` says the form factor). Absent: the phone shows no panel, attach or open-mode action, and a link or chip that would open it keeps its usual meaning or says the extension does not open on the phone. `page: true` follows it; the page object takes its own `mobile: true` |
 | `background.entry` | Optional package-local `.html` path. Loaded on demand for background actions and slash commands, preferred over `panel.entry` for these calls. Adds no rail icon. The file and its built scripts must exist. Malformed declarations are `invalid-background` |
 | `attach`              | `true` / `"panel"` → + menu opens rail (on the phone, the extension's workspace tab); `"dialog"` → host window (full screen on the phone); omit/`false` → off menus. The phone lists it only with `panel.mobile: true`. Object form `{ "mode": "panel" \| "dialog", "entry"?: "panel/attach.html" }`: `entry` (dialog only, same path rules as `panel.entry`, must exist with built scripts) is the page the dialog loads instead of `panel.entry` |
@@ -654,6 +680,30 @@ Used by the OpenChamber host and by tools that validate packages. Guests rarely 
 Extra keys are dropped, not forwarded.
 
 In `package.json`, declare the floor inside `openchamber`. In a bare manifest, declare it at the root. OpenChamber checks a valid floor before validating the manifest during install and when applying an update. Update discovery still validates the full manifest first, so an update whose manifest this host refuses is not offered. A host below the floor returns `host-too-old`. Hosts that validate the manifest first can report `invalid-manifest` if they encounter fields they do not support.
+
+#### Extension settings
+
+`contributes.settings` adds sections to the enabled, approved extension's page in Settings → Extensions. It needs no integration or new capability. OpenChamber draws the controls and saves choices immediately and text on blur.
+
+```json
+{
+  "settings": [{
+    "title": "Board",
+    "fields": [
+      { "id": "title", "type": "text", "label": "Board title", "default": "Tasks" },
+      { "id": "view", "type": "select", "label": "View", "options": [
+        { "value": "cards", "label": "Cards" }, { "value": "list", "label": "List" }
+      ], "default": "cards" },
+      { "id": "key", "type": "text", "label": "API key", "secret": true },
+      { "id": "compact", "type": "boolean", "label": "Compact cards", "default": false }
+    ]
+  }]
+}
+```
+
+Declare 1 to 8 sections, 1 to 32 fields each, 64 fields total. A field id matches `^[a-z][a-z0-9-]*$`, up to 64 characters, excluding `constructor` and `prototype`. Ids are unique across sections and `integration.settings`. Titles, labels and option values take 1 to 120 characters. A field can have a `description` of 1 to 500 characters. A select has 1 to 50 distinct values. Its default must match one of them.
+
+`onSettings` and the service's `readSettings()` return strings, including `"true"` and `"false"`. An unset field uses its typed `default` or is absent. Text takes up to 2,000 characters. A secret text field has no default. Leaving it blank keeps the stored value. Only the service can read it. The host stores it in `guest-auth.json` alongside integration credentials.
 
 #### Tool input previews
 

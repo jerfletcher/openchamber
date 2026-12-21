@@ -104,6 +104,10 @@ new-session draft decline it.
 - The running or unread mark sits at the tab's end and takes room only while
   shown. The project icon sits at the start; on hover or keyboard focus the
   close button takes its slot, so the tab reserves no room for a control.
+- While the session or one of its subagents waits for an answer or a
+  permission, only the yellow request icon moves, on the active tab too.
+  The title and rename field stay still. Reduced motion or turning off
+  animated indicators keeps the request icon static, as in the sidebar.
 - A lead session's tab carries the lead's face, the sidebar's lead mark in
   the lead's color (`LeadAvatarIcon`, see the sidebar's *Leads*), between the
   project icon and the title, so the working set shows which of its sessions
@@ -285,7 +289,13 @@ so it survives the sidebar closing and reopening. A folder change remounts the t
   field. VS Code begins editing after menu closure returns focus.
 - Native window-control clearances and height floors stay in physical pixels
   because interface font scaling must not place content under traffic lights.
-  RTL mirrors layout while native controls remain on their physical edge.
+  The headers themselves grow with the scale. Main, mini-chat and context panel
+  windows send the measured height to macOS Electron
+  (`useTrafficLightHeaderHeight`), which shifts the native traffic lights down
+  to stay centered on the titlebar controls. The main window's control row
+  reports only once the header has published `--oc-header-height`: before that
+  the row has the stylesheet's fallback height. RTL mirrors layout while native
+  controls remain on their physical edge.
 - The titlebar control cluster mounts once above the sidebar and header. Both
   reserve its measured footprint, including overflow through scrollWidth; its
   width is capped to the sidebar so larger interface text cannot cover the chat.

@@ -22,6 +22,8 @@ HTTP and WebSocket consumers. `../ui-auth` owns credentials and session cookies;
   it, so omission and an untrusted browser origin have different meanings.
 - Only development servers trust arbitrary loopback UI ports. Released servers
   cannot let another local dev server or preview act with the user's cookie.
+  The same list holds `openchamber-preview.localhost`, the host the built-in
+  browser loads a dev page from; no other `*.localhost` name is trusted.
 - Packaged origins include desktop, iOS `capacitor://localhost` and Android
   `https://localhost`. Omitting one breaks that client's socket upgrades while
   its SSE traffic can continue.
@@ -55,6 +57,18 @@ HTTP and WebSocket consumers. `../ui-auth` owns credentials and session cookies;
   raw value.
 - A failed settings read preserves request-derived origins. Upgrade rejection
   still destroys the socket after a failed write and ignores destruction errors.
+- `isSecureOrLocalConnection` (`client-address.ts`) says whether the browser's
+  hop to this server protects what it sends: TLS that ends here, the relay
+  (encrypted end to end), or a loopback peer with no forwarding headers whose
+  Host names this computer (`isLoopbackHostHeader`, which
+  `../nodes/preview-listeners.ts` uses too). A proxy's `X-Forwarded-Proto`
+  counts only from a loopback peer or one named in
+  `OPENCHAMBER_TRUSTED_PROXIES`, the trust `rateLimitKey` gives
+  `X-Forwarded-For`, and only when every protocol it lists is https, because
+  appending proxies put theirs after the client's own claim; any other peer
+  that claims HTTPS is plain HTTP. Express's
+  `trust proxy` setting is not used here because it also trusts private LAN
+  addresses, from which any computer on the network could claim HTTPS.
 
 ## Decisions
 

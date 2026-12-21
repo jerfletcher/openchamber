@@ -187,9 +187,9 @@ session proposed. `workflow.save` writes a script to
 
 ## Agents on other machines
 
-Pool uses the same agent sessions and machine admission protocol. Its
-`pool_` run ids route results to the pool runtime, never to script replay.
-Local pool workers inherit permissions from the owner but keep the pool's
+Squad uses the same agent sessions and machine admission protocol. Its
+`pool_` run ids route results to the squad runtime, never to script replay.
+Local squad workers inherit permissions from the owner but keep the squad's
 original checkout if the owner moves. Both local and machine workers carry
 `metadata.openchamber.poolId` so model failover respects the approved model.
 
@@ -343,7 +343,18 @@ its triggers started.
   `../pr-watch` under a session id of its own, `wftrigger_<hash>`
   (`isWorkflowTriggerOwner`), hashed from the workflow, the trigger's index and
   the approved fingerprint, so a wait of an earlier version that outlives its
-  stop wakes no trigger and is dropped. Those runtimes hand a wake for such an id to
+  stop wakes no trigger and is dropped. At startup a changed or missing file
+  still has its approved fingerprint, so the server can reconstruct the old
+  owner IDs and stop their persisted waits in both stores. A read error
+  other than a missing file leaves those waits in place for the retry, and a
+  wake that arrives meanwhile is held until the file can be read. It is held
+  instead of refused because each refusal counts toward the wait's eight
+  delivery attempts, which run out before the five-minute retry. The same holds
+  for a workflow that is already running its triggers: a read error when a
+  fire is admitted keeps the triggers armed, gives the event's claim back and
+  holds the wake, and a queued event stays queued until the file is readable.
+  A schedule time that meets the error is recorded as failed and not repeated.
+  Those runtimes hand a wake for such an id to
   `routeWake` instead of posting it to a session; the trigger fires and starts
   the wait again a second later, since one wake ends a wait. When the
   service answers `complete`, the wait runtime tells the trigger only after
@@ -710,7 +721,10 @@ delivery-id header of a `generic` sender.
   with the pruned run's parent session so its live list updates.
 - An agent waits for its session's idle event and falls back to a poll when an
   event is missed, such as across a reconnect of the event hub. An unknown
-  status is never taken as the turn being over.
+  status is never taken as the turn being over. A squad worker's turn without a
+  report also waits for its running background jobs (`../pools/DOCUMENTATION.md`).
+  A wait without a run id, such as a machine's attach, reads `poolId` from the
+  session's metadata.
 - An agent whose parent session cannot be read does not start, so it never runs
   on permission rules looser than the parent's. Its allow rules are appended
   after the parent's rules, so they win.

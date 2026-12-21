@@ -37,6 +37,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { scheduledTaskProjectsI18n } from './scheduled-task-projects.i18n';
 import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
@@ -95,6 +96,7 @@ import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
+import { pinnedRowI18n } from './pinned-row.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
 import { workflowsPanelI18n } from './workflows-panel.i18n';
@@ -277,6 +279,7 @@ export const dict: Record<I18nKey, string> = {
   ...sessionWarmingI18n['zh-TW'],
   ...sessionCostI18n['zh-TW'],
   ...connectionHeartbeatI18n['zh-TW'],
+  ...scheduledTaskProjectsI18n['zh-TW'],
   ...machineUsageI18n['zh-TW'],
   ...openCodeProxyI18n['zh-TW'],
   ...workStatusAccountsI18n['zh-TW'],
@@ -333,6 +336,7 @@ export const dict: Record<I18nKey, string> = {
   ...markdownGithubI18n['zh-TW'],
   ...autocompleteScopeI18n['zh-TW'],
   ...chatExchangeI18n['zh-TW'],
+  ...pinnedRowI18n['zh-TW'],
   ...integrateConflictI18n['zh-TW'],
   ...workflowsI18n['zh-TW'],
   ...workflowsPanelI18n['zh-TW'],
@@ -365,6 +369,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.message.context.codeCommentFile': '對 {file} 的評論',
   'chat.message.context.chatQuote': '引用自先前的訊息',
   'chat.message.context.showQuoteSource': '在原始訊息中顯示',
+  'chat.message.context.jumpToUserMessage': '跳到使用者訊息',
   'chat.message.context.fileQuote': '來自 {file} 的選取內容',
   'chat.chatInput.chatQuoteContextRemove': '移除聊天引用',
   'chat.chatInput.contextPreview.edit': '編輯留言',
@@ -700,6 +705,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.targetHint': '在訊息佇列中等待會話閒置。使用預設值會保留目標會話的選擇。',
   'sessions.scheduledTasks.editor.targetLoadFailed': '無法載入此專案的會話。',
   'sessions.scheduledTasks.editor.targetRetry': '重試',
+  'sessions.scheduledTasks.editor.chatsCatalogFailed': '無法載入聊天的模型與 Agent。',
+  'sessions.scheduledTasks.editor.projectRemoved': '此專案已移除，無法載入其模型與 Agent。',
   'sessions.scheduledTasks.editor.targetRequired': '請選擇目標會話。',
   'sessions.scheduledTasks.editor.target.search': '搜尋會話',
   'sessions.scheduledTasks.editor.target.empty': '此專案沒有會話。',
@@ -1306,6 +1313,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.history.renderDiffAnyway': '仍然渲染',
   'gitView.history.title': '歷史紀錄',
   'gitView.history.refresh': '重新整理',
+  'gitView.list.title': '清單',
   'gitView.graph.title': '圖譜',
   'gitView.integrate.checking': '檢查中…',
   'gitView.integrate.cherryPickAbortedToast': '已中止 cherry-pick',
@@ -1700,6 +1708,8 @@ export const dict: Record<I18nKey, string> = {
   'walkthrough.export.menuAria': '匯出導讀',
   'walkthrough.blocked.noModel.title': '沒有可用的小模型',
   'walkthrough.blocked.noModel.description': '請先登入模型供應商再產生審閱。',
+  'walkthrough.blocked.trustRequired.title': '需要信任資料夾',
+  'walkthrough.blocked.trustRequired.description': '在您信任其設定之前，OpenChamber 無法讀取 {directory} 中的模型。請信任該資料夾，然後重新檢查。',
   'walkthrough.blocked.emptyDiff.title': '沒有可審閱的內容',
   'walkthrough.blocked.emptyDiff.description': '此範圍目前沒有變更。',
   'walkthrough.blocked.contextTooSmall.title': '目前模型無法容納這份差異',
@@ -4200,6 +4210,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.worktree.hint': '每次執行都會建立自己的 worktree 與分支。',
   'sessions.scheduledTasks.editor.check.label': '僅在以下條件下執行',
   'sessions.scheduledTasks.editor.check.hint': '每次執行前先在專案資料夾中執行此命令。如果它沒有任何輸出或以結束代碼 1 結束，就略過本次執行；否則會將其輸出附加到提示詞中。',
+  'sessions.scheduledTasks.editor.checkOnChange.label': '如果輸出與上次傳送提示詞時相同，就略過',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': '來源分支',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': '執行結束後清理 worktree',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': '執行結束後會移除 worktree 及其分支。',

@@ -15,7 +15,7 @@ test('respects default tool expansion settings and user collapse overrides', asy
     let capturedToolRows: ReturnType<typeof useNativeToolRowsEnvironment> | undefined;
 
     const Probe = () => {
-        capturedToolRows = useNativeToolRowsEnvironment('/repo');
+        capturedToolRows = useNativeToolRowsEnvironment('ses_1', '/repo');
         return null;
     };
 

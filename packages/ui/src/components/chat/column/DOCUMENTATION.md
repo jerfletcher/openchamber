@@ -5,7 +5,7 @@ by immutable message array. Only confirmed tail inserts and changes to unrelated
 roles carry that history forward. A replacement, prepend or rewind rebuilds it.
 Overview combines live signals in one read window. Brief listens to its own write
 event and reconnect. Compact directions keep navigation labels and machine IDs;
-only the selected direction loads its full records. Pool refresh includes the
+only the selected direction loads its full records. Squad refresh includes the
 selected task, while opening a task alone uses the single-key read.
 
 In direction details, `useAgentWaits` supplies the sidebar's activity indicator
@@ -19,9 +19,9 @@ The column binds one shown session to its transcript, composer, navigation, load
 
 ## Invariants
 
-- `LeadPool` uses the same summary in all directions and a linked direction.
+- `LeadPool` shows a squad. It uses the same summary in all directions and a linked direction.
   Only an expanded card requests its queue. Only an expanded task requests
-  its evidence. The pool revision from the live Overview drives both reads;
+  its evidence. The squad revision from the live Overview drives both reads;
   closing either disclosure cancels its request. Session links keep the
   machine ID of the worker that actually ran the task.
 
@@ -38,15 +38,24 @@ The column binds one shown session to its transcript, composer, navigation, load
 - Once the directory status snapshot arrives, an absent session status means idle because stopping OpenCode can leave an incomplete persisted turn. Before authoritative status arrives, the incomplete-turn fallback uses the last conversation message because synthetic, skill, shell, and switch records can follow it.
 - Part-update suspension applies only to the streaming message while no page waits for the user. Only the live tail overlays suspended parts, so waiting pages and opened Activity rows need current record parts.
 - A failed initial history load shows its error and retry even if live notices already arrived. Partial records cannot hide an unresolved transcript's load failure.
-- Only command subagent reports create separate transcript turns. Call reports finish their tool row, runs predating loaded history remain in the subagent list, and commands launched from reply code blocks stay in those blocks, preventing duplicate rows and transcript shifts.
+- The column resolves subagent reports from all loaded records, even in a lead's Chat view. That view hides background reports and calls, so resolving from visible rows would lose the launch result and let its Stop act on later work. Each retained transcript carries its own launch reports into its tool rows. In Activity a report after an answer opens a turn. During work a report finishes the launch row or, after child reuse, appears as a session report inside the step. Commands launched from reply code blocks stay in those blocks.
 - History trimming reacts to both turn starts and ends because queued prompts and agent loops can immediately start another turn. Its delay exceeds the send and turn-end glide windows; prepending history does not rearm it, and a reader away from the end retains history across columns.
 - Loading older history releases live follow before prepending so content growth cannot pull the reader back to the end. Short, non-scrollable histories remain manually pageable, and hash navigation releases follow while its handler owns positioning.
 - Linked-message probing precedes history traversal to avoid paging through a session for a nonexistent target. Only a 404 establishes absence; other failures leave existence unknown.
 - Work-status readouts follow a draft's pending worktree or directory override so they describe where the draft runs. Pinned columns leave app-wide work-status flags to the main chat, which clears them on unmount so the header can restore its own readouts.
 - Every lead has a single strip below the header, even without children or a digest. Open overview opens the context panel on web and desktop, or the Overview tab in the mobile workspace drawer. Mini Chat, VS Code and the main window with a detached panel use a dialog. Only open questions in the lead's own digest count toward its badge. Chat and Activity at the end select the transcript view. The strip never expands. The Subagents tab keeps individual tasks and reports accessible.
+- The phone and tablet app shows a pinned row under the header, after the lead strip (`PinnedRow`). It mounts only in the main column inside the mobile app (`MobileWorkspaceContext` is defined), for a session or an open draft: a narrow desktop window, VS Code, Mini Chat and a secondary column have none. It holds the session's pinned messages and the notes and plans pinned to it by id (`pinnedRowItems.ts`): messages in transcript order, then notes, then plans. A message leaves once the server said it is gone (its single-message read answered not found) or a staged revert cut it off; a read that failed or is still running keeps it. A note shows when it was written by hand or taken from this chat. A note taken from another chat, a note whose origin the server did not report, and the text copies of a session on another machine stay in Work status; on a draft every note taken from a chat does.
+- The row asks the server only for what the chat has. Pinned message ids and knowledge pins come from the session record, through selectors that keep only those values. The pinned notes and plans are read only when the record holds some pinned by id, and a record not known yet counts as unknown, never as nothing pinned. One message is read for the closed line and the rest when the sheet opens. A label still being read draws a placeholder; the neutral "Pinned message" name is for a read that settled without text.
+- One row instance belongs to one chat on one host, so a switch closes the sheet and shows nothing of the previous chat. A draft and the session its first message creates share an instance, and the draft's items stay until the created session's own pins are known. The sheet's list mounts only while open, so each opening starts with nothing pending.
+- The row and the lead strip take their height and padding from `chatStrip.ts`. The chat search bar is drawn over the strips' end, as it was over the lead strip; closing it uncovers them.
+- A tap on a pinned message asks for the ordinary link focus. In a lead's Chat view that focus can find the message loaded and not drawn; the column then switches to Activity and asks again. Only a request that carries `showHidden` does this: the row's and the one "From chat" on a note makes. Any other message link reports the message as not found.
+- The Lead Conversation projection keeps compaction records at their original positions with their lifecycle, summary, model attribution and failure fields intact. Compaction does not change whether subsequent assistant work belongs to the human or background run, and unpublished background replies remain filtered.
 - Overview starts with question cards, suggestions, tracks and news. The title opens the question's background and option effects. A pick and a note travel together, and a note alone is an answer. Decided cards fold with Change until sent. Drafts live outside the panel, keyed by runtime and session, so closing it or looking at an agent keeps the user's work.
-- `useOverview` reads `lead.overview` only while visible. Keep the last successful summary and its generation time first until a new one replaces it for the same lead. Pending updates, cooldowns and failures do not move it. Before the first summary, show the lead's active line or recent update. Accumulated results have no timestamps and belong in direction details. Keep completed rows folded and reports and news under Sources. `lead.refreshOverview` joins running work or starts when the server requests an update and the 15-minute cooldown has expired. The server owns that limit and the per-lead strategic review switch. Only decision history pages with `nextBefore`.
-- Overview, Brief, pool details, answers and appearance pass the lead's directory to `runtimeFetch`. It attaches a routing header for a lead on a paired machine or in an isolated space. Local leads and VS Code keep their existing request path.
+- `useOverview` reads `lead.overview` only while visible and sends the active UI
+  locale on Overview reads, refreshes and strategy updates. A locale change
+  re-reads the panel so the server can mark a summary in the previous language
+  outdated. Keep the last successful summary and its generation time first until a new one replaces it for the same lead. Pending updates, cooldowns and failures do not move it. Before the first summary, show the lead's active line or recent update. Accumulated results have no timestamps and belong in direction details. Keep completed rows folded and reports and news under Sources. `lead.refreshOverview` joins running work or starts when the server requests an update and the 15-minute cooldown has expired. The server owns that limit and the per-lead strategic review switch. Only decision history pages with `nextBefore`.
+- Overview, Brief, squad details, answers and appearance pass the lead's directory to `runtimeFetch`. It attaches a routing header for a lead on a paired machine or in an isolated space. Local leads and VS Code keep their existing request path.
 - Choices stay local until the reply goes out as one synthetic input with `openchamberLeadAnswer` metadata, `{ answers: [{ id?, question, answer?, note? }], suggestions }`, where `question` is the card's title; messages from before notes hold `{ question, answer }` answers, and the oldest a single `{ question, answer }`. The reply wakes the lead and shows in the transcript as a notice. It goes out on the last choice (below) or on Send for whatever is staged, a typed note on an undecided card included; a typed note never sends by itself. The text tells the lead each answer by title, that accepted suggestions join its queue behind the work in progress, and that answered questions left the queue.
 - An answered question leaves the queue. Before the reply is sent, `sendLeadReply` asks the server to record the revisions it answers (`lead.answer` with `add`, keys `<id>@<at>`), and takes them back out (`remove`) when the send fails, so a failed reply leaves its cards in the queue; a failed record stops the send. `getLeadDigest` hides a question only when its own `<id>@<at>` is in `lead.answered`, on every client; a card the lead asks again gets a new `at` and shows. Each answer in the reply carries its card's `at`, so until the record reaches this client the revisions it sent and the loaded replies hide the same cards: by `<id>@<at>` for a reply with `at`, and by id or title only for older replies sent since the digest's `updatedAt`. Declined suggestions go into `lead.dismissed` as a merge patch of that key only, one write per session at a time (`patchLead`).
 - The draft (picks, notes, an open note field, what was sent) is kept per card revision (`<id>@<at>`) and per suggestion text (`leadDigestDraft.ts`). A digest write that leaves an item as it was, a news line for one, keeps what the user staged for it; an item that changes or leaves loses its part of the draft. While a reply is being sent the draft is not trimmed, because the recorded answers hide their cards before the send finishes and a failed send brings them back with their picks.
@@ -59,6 +68,14 @@ The column binds one shown session to its transcript, composer, navigation, load
 - `ChatTranscriptContext` marks the main transcript as eligible for settled assistant table expansion. Each table finds its own nearest chat scroller in the DOM, so retained timelines never measure against the currently selected session's scroller. Pinned columns mount the same viewport with the context off, so their tables keep the message-width layout and controls; the context is also absent from Btw transcripts and other Markdown surfaces.
 
 ## Decisions
+
+### Why the pinned row hides a note of unknown origin and does not show it
+
+A note taken from another chat pinned here would read as part of this chat. The server reports each pinned note's origin, with an explicit none; an older server reports nothing, and the row cannot tell that note from one taken elsewhere. Showing it would put another chat's note in the row on every phone talking to an older server, so it stays in Work status, where every pin shows.
+
+### Why a reveal switches a lead to Activity after the miss and not before
+
+Whether the Chat view draws a message is known only for loaded history: the projection decides it from the inputs around the message. A pinned message is often older than what is loaded. The link focus already loads history up to its target, so the column waits for it to report the message loaded and not drawn, then shows Activity and asks again. Switching first would need the same history walk twice.
 
 ### Why a lead filters inputs before turn projection
 
@@ -92,7 +109,7 @@ A cross-worktree worker can load its transcript through its parent's directory w
 
 ### How Overview keeps a direction selected
 
-`LeadScope` keeps the server's direction ID across width changes. The sidebar and inline list open the same detail. Only the server assigns descendants, pools, decisions and evidence. The footer reads the selected scope's live count; its disclosure shows the historical count. Missing measurements use a dash and partial measurements carry an asterisk. An unrelated machine's connection state never qualifies a value.
+`LeadScope` keeps the server's direction ID across width changes. The sidebar and inline list open the same detail. Only the server assigns descendants, squads, decisions and evidence. The footer reads the selected scope's live count; its disclosure shows the historical count. Missing measurements use a dash and partial measurements carry an asterisk. An unrelated machine's connection state never qualifies a value.
 
 `PanelViewHeader` shares the Workflows fit steps. Strategic review lives in the header popover. On Subagents the popover reads the setting without requesting a summary.
 

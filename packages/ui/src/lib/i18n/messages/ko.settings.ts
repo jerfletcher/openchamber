@@ -13,6 +13,7 @@ import { firstPartyIntegrationsI18n } from './first-party-integrations.i18n';
 import { thirdPartyIntegrationI18n } from './third-party-integrations.i18n';
 import { extensionCatalogI18n } from './extension-catalog.i18n';
 import { extensionPowersI18n } from './extension-powers.i18n';
+import { sessionTitleModelSettingsI18n } from './session-title-model-settings.i18n';
 export const settingsDict = {
   'settings.openchamber.visual.field.attachmentSaveMode': '첨부 항목을 파일로 저장',
   'settings.openchamber.visual.field.attachmentSaveMode.none': '저장하지 않음',
@@ -953,6 +954,9 @@ export const settingsDict = {
   'settings.skills.sidebar.mcpSkillsInfo': '연결된 MCP 서버가 에이전트에게 스킬을 제공할 수 있게 합니다. 스킬을 제공하는 서버는 자체 지침을 프롬프트에 더 이상 추가하지 않습니다. OpenCode의 실험 기능입니다.',
   'settings.mcp.grid.mcpApps': 'MCP 서버의 앱',
   'settings.mcp.grid.mcpAppsInfo': 'MCP 서버가 도구에 연결한 대화형 뷰를 채팅의 호출 아래에 표시합니다. 뷰는 해당 서버의 도구를 호출할 수 있으며, 에이전트와 같은 방식으로 권한을 요청합니다. OpenCode의 실험 기능입니다.',
+  'settings.mcp.grid.switchRuntimeOnly': '채팅의 MCP 스위치를 임시로 유지',
+  'settings.mcp.grid.switchRuntimeOnlyScope': '여기에서 선택한 머신이나 프로젝트와 관계없이 이 OpenChamber 전체의 작업 상태 MCP 스위치에 적용됩니다.',
+  'settings.mcp.grid.switchRuntimeOnlyInfo': '작업 상태 패널의 MCP 스위치는 OpenCode 자체 스위치처럼 실행 중인 OpenCode에서만 서버를 연결하거나 연결 해제합니다. 구성 파일은 변경되지 않으므로 OpenCode를 다시 시작하면 각 서버는 구성에 따라 다시 켜지거나 꺼집니다.',
   'settings.skills.sidebar.blockedByPolicy': '차단됨',
   'settings.skills.sidebar.blockedByPolicyHint': 'OpenCode 설정의 정책이 이 스킬을 차단하므로 에이전트가 사용할 수 없습니다.',
   'settings.skills.sidebar.switchedOff': '꺼짐',
@@ -1493,6 +1497,7 @@ export const settingsDict = {
   'settings.openchamber.keyboardShortcuts.action.toggle_context_panel_expanded.label': '패널 펼치기/접기',
   'settings.openchamber.keyboardShortcuts.action.add_selection_to_chat.label': '선택 내용을 채팅에 추가',
   'settings.openchamber.keyboardShortcuts.action.toggle_sidebar.label': '사이드바 토글',
+  'settings.openchamber.keyboardShortcuts.action.toggle_work_status.label': '작업 상태 패널 전환',
     'settings.openchamber.keyboardShortcuts.action.switch_session_tab.label': '세션 탭 전환',
   'settings.openchamber.keyboardShortcuts.action.switch_session_tab.suffix': ' + 1…9',
   'settings.openchamber.keyboardShortcuts.action.switch_context_surface.label': '컨텍스트 패널 서피스 전환',
@@ -2304,10 +2309,13 @@ export const settingsDict = {
   'settings.notifications.page.events.subtaskLabel': '서브에이전트 완료',
   'settings.notifications.page.events.errorAria': '에이전트 오류',
   'settings.notifications.page.events.errorLabel': '에이전트 오류',
+  'settings.notifications.page.events.subagentErrorsAria': '서브에이전트 오류',
+  'settings.notifications.page.events.subagentErrorsLabel': '서브에이전트 오류',
   'settings.notifications.page.events.questionAria': '에이전트 질문',
   'settings.notifications.page.events.questionLabel': '에이전트 질문',
   'settings.notifications.page.template.title': '알림 템플릿',
   'settings.notifications.page.template.variablesLabel': '변수:',
+  'settings.notifications.page.template.machineNameInfo': '{machine_name}은 세션이 실행되는 머신의 이름으로, 사이드바에 표시되는 이름과 같습니다. 이 컴퓨터의 세션에서는 비어 있습니다.',
   'settings.notifications.page.template.event.completion': '완료',
   'settings.notifications.page.template.event.subtask': '서브에이전트 완료',
   'settings.notifications.page.template.event.error': '오류',
@@ -2530,8 +2538,8 @@ export const settingsDict = {
   'settings.openchamber.visual.section.sessionAssistance': '세션 지원',
   'settings.openchamber.visual.section.reasoning': '추론',
   'settings.openchamber.visual.field.animatedActivityIndicators': '실행 중 세션 표시기 애니메이션',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': '실행 중인 세션에 애니메이션 스피너 표시',
-  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': '실행 중인 세션은 정적 상태 아이콘 대신 스피너를 표시합니다. 스피너는 초당 4회 갱신되며 아이콘보다 더 많은 전력을 사용합니다. 이 애니메이션은 동작 줄이기가 켜져 있어도 재생됩니다.',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsAria': '실행 중인 세션에 움직이는 진행 표시 보여주기',
+  'settings.openchamber.visual.field.animatedActivityIndicatorsInfo': '실행 중인 세션과 프로젝트 작업에는 움직이는 상태 아이콘이 표시됩니다. 에이전트가 작업하는 동안 채팅의 실시간 상태 텍스트가 반짝입니다. 이 애니메이션은 계속 움직이며 정적인 표시보다 더 많은 전력을 사용합니다. 동작 줄이기가 켜져 있어도 재생됩니다.',
   'settings.openchamber.visual.section.messageAppearance': '메시지 모양',
   'settings.openchamber.visual.section.composer': '입력창',
   'settings.openchamber.visual.section.userMessageRendering': '사용자 메시지 렌더링',
@@ -2581,6 +2589,9 @@ export const settingsDict = {
   'settings.openchamber.visual.field.chatFontSize': '채팅 폰트 크기',
   'settings.openchamber.visual.field.chatFontSizePercentageAria': '채팅 폰트 크기 비율',
   'settings.openchamber.visual.actions.resetChatFontSizeAria': '채팅 폰트 크기 초기화',
+  'settings.openchamber.visual.field.chatLineHeight': '채팅 줄 간격',
+  'settings.openchamber.visual.field.chatLineHeightPercentageAria': '채팅 줄 간격 비율',
+  'settings.openchamber.visual.actions.resetChatLineHeightAria': '채팅 줄 간격 초기화',
   'settings.openchamber.visual.field.terminalFontSize': '터미널 폰트 크기',
   'settings.openchamber.visual.field.terminalShell': '터미널 셸',
   'settings.openchamber.visual.field.terminalShellAria': '터미널 셸 선택',
@@ -3066,4 +3077,5 @@ export const settingsDict = {
   'settings.agents.sidebar.toast.enableFailed': '에이전트를 활성화하지 못했습니다. 설정 파일에 쓸 수 없습니다',
   'settings.openchamber.keyboardShortcuts.action.search_prompt_history.label': "프롬프트 기록 검색",
 
+  ...sessionTitleModelSettingsI18n.ko,
 } as const;

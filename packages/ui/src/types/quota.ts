@@ -104,6 +104,7 @@ export interface ProviderResult {
   accountLabel?: string | null;
   accountSource?: 'claude-code' | 'claude-env' | 'codex-cli';
   selection?: string;
+  loginExpired?: 'claude-code' | 'opencode';
   usage: ProviderUsage | null;
   fetchedAt: number;
 }
