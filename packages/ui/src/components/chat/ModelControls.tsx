@@ -351,7 +351,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
     if (selection) currentVariant = selection.variant ?? undefined;
     const currentAgentName = useConfigStore((state) => selection ? selection.agent : state.currentAgentName);
     const {
-        isAntigravityAgent, currentSessionId, acpThoughtValues, effectiveProviders,
+        isAcpAgent, currentSessionId, acpThoughtValues, effectiveProviders,
         scopeModelList, syncVariantPick, syncModelPick, resolveAgentDefaultModel,
     } = useAcpModelControls({ providers, currentAgentName, hasSelection: Boolean(selection), controlledSessionId });
     const settingsDefaultModel = useConfigStore((state) => state.settingsDefaultModel);
@@ -614,7 +614,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
     // tick (a form event, a status ping) re-ran it and briefly re-applied the
     // inherited effort over the user's pick — the picker flickered. Keyed on
     // the content so identity only changes when the variants do.
-    const rawAvailableVariants = (isAntigravityAgent && acpThoughtValues.length > 0)
+    const rawAvailableVariants = (isAcpAgent && acpThoughtValues.length > 0)
         ? acpThoughtValues
         : selection
             ? listModelVariantIds(currentProvider?.models.find((model) => model.id === currentModelId)?.variants)
@@ -1756,7 +1756,7 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
                     onSelect={(entry) => handleMobileModelApply(entry.providerID, entry.modelID)}
                     labels={modelPickerLabels}
                     selectedModel={currentProviderId && currentModelId ? { providerID: currentProviderId, modelID: currentModelId } : null}
-                    leadingEntry={isAntigravityAgent ? null : autoEntry}
+                    leadingEntry={isAcpAgent ? null : autoEntry}
                     searchAction={selection ? null : { ...connectProvider, iconOnly: true }}
                     isFavorite={(entry) => isFavoriteModel(entry.providerID, entry.modelID)}
                     onToggleFavorite={(entry) => toggleFavoriteModel(entry.providerID, entry.modelID)}
@@ -2216,10 +2216,10 @@ export const ModelControls: React.FC<ModelControlsProps> = ({
                                 onSelect={handleSharedModelSelect}
                                 labels={modelPickerLabels}
                                 selectedModel={currentProviderId && currentModelId ? { providerID: currentProviderId, modelID: currentModelId } : null}
-                                leadingEntry={isAntigravityAgent ? null : autoEntry}
+                                leadingEntry={isAcpAgent ? null : autoEntry}
                                 sectionRail
                                 stickyHeaders={false}
-                                searchAction={isAntigravityAgent || selection ? null : connectProvider}
+                                searchAction={isAcpAgent || selection ? null : connectProvider}
                                 leadingAction={onRunInParallel ? {
                                     label: t('chat.modelControls.runInParallel'),
                                     icon: <ArrowsMerge className="h-3.5 w-3.5 flex-shrink-0" />,
