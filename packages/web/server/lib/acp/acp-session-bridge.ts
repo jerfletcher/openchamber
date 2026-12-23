@@ -1134,6 +1134,61 @@ export class AcpSessionBridge extends EventEmitter {
     return all;
   }
 
+  async listSessionsWithRemote(directory: string | null = null, agentId?: string): Promise<DynamicRecord[]> {
+    const local = this.listSessions(directory);
+    const agents: Array<{ id?: string }> = [];
+    if (agentId) {
+      agents.push({ id: agentId });
+    } else if (typeof this.runtime?.getAvailableAgents === 'function') {
+      agents.push(...(this.runtime.getAvailableAgents() as Array<{ id?: string }>));
+    } else if (typeof this.runtime?.getRegisteredAgents === 'function') {
+      agents.push(...(this.runtime.getRegisteredAgents() as Array<{ id?: string }>));
+    }
+    if (!agents.length || typeof this.runtime?.listRemoteSessions !== 'function') return local;
+
+    const seen = new Set<string>();
+    for (const entry of local) {
+      if (typeof entry.id === 'string') seen.add(entry.id);
+      const external = entry.geminiConvId ?? entry.acpSessionId;
+      if (typeof external === 'string' && external) seen.add(external);
+    }
+    const merged = [...local];
+    for (const agent of agents) {
+      if (!agent.id) continue;
+      let remote: { supported?: boolean; sessions?: unknown[] } | null = null;
+      try {
+        remote = await this.runtime.listRemoteSessions(agent.id, directory ? { cwd: directory } : {}) as unknown as { supported?: boolean; sessions?: unknown[] };
+      } catch {
+        continue;
+      }
+      if (!remote || remote.supported !== true || !Array.isArray(remote.sessions)) continue;
+      for (const item of remote.sessions) {
+        const rawId = (item as DynamicRecord)?.sessionId ?? (item as DynamicRecord)?.id;
+        if (typeof rawId !== 'string' || !rawId) continue;
+        const external = rawId.replace(/^ses_agy_/, '').replace(/^ses_acp_[^_]+_/, '').replace(/^ses_acp_/, '');
+        if (seen.has(rawId) || seen.has(external) || merged.some((s) => s.id === rawId || (typeof s.geminiConvId === 'string' && s.geminiConvId === external) || (typeof s.acpSessionId === 'string' && s.acpSessionId === rawId))) continue;
+        const cfg = this.getAgentConfig(agent.id);
+        const id = cfg?.sessionPrefix ? `${cfg.sessionPrefix}${external}` : `ses_acp_${agent.id}_${external}`;
+        if (seen.has(id)) continue;
+        seen.add(rawId); seen.add(external); seen.add(id);
+        const stub: DynamicRecord = {
+          id,
+          title: typeof (item as DynamicRecord)?.title === 'string' ? (item as DynamicRecord).title as string : 'Remote ACP Session',
+          ...(directory ? { location: { directory } } : {}),
+          agent: agent.id,
+          model: { id: '', providerID: agent.id },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: Date.now(), updated: Date.now(), idle: Date.now(), viewed: Date.now() },
+          acpSessionId: rawId,
+        };
+        this.sessions.set(id, stub);
+        merged.push(stub);
+      }
+    }
+    return merged;
+  }
+
   getSession(sessionId: string): DynamicRecord | null {
     let session: DynamicRecord | null | undefined = this.sessions.get(sessionId);
     let loadedFresh = false;
@@ -1357,6 +1412,9 @@ export class AcpSessionBridge extends EventEmitter {
 
   _syncAcpSessionState(session: DynamicRecord | null, acpSession: DynamicRecord | null, directory = 'global'): void {
     if (!session || !acpSession) return;
+    if (Array.isArray(acpSession.messages) && acpSession.messages.length > 0 && (!Array.isArray(session.messages) || session.messages.length === 0)) {
+      session.messages = acpSession.messages;
+    }
     let changed = false;
     if (Array.isArray(acpSession.configOptions)) {
       session.configOptions = acpSession.configOptions;

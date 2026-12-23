@@ -131,6 +131,8 @@ export interface AcpSessionRecord {
   messages: Array<Record<string, unknown>>;
   pendingPermissions: Map<string, AcpPendingPermissionRecord>;
   pendingQuestions: Map<string, AcpPendingQuestionRecord>;
+  capturingReplay?: boolean;
+  replayBuffer?: Array<NonNullable<ReturnType<typeof normalizeSessionUpdate>>> | undefined;
   unregisterPermissionHandler?: () => void;
   poolKey?: string;
   poolRef?: symbol;
@@ -606,6 +608,9 @@ export class AcpRuntime extends EventEmitter {
       const normalized = normalizeSessionUpdate(p.update);
       if (!normalized) return;
       this.applySessionUpdate(target, normalized, p.update);
+      if (target.capturingReplay) {
+        target.replayBuffer?.push(normalized);
+      }
     });
 
     for (const method of Object.values(ACP_EXTENSION_NOTIFICATION)) {
@@ -766,13 +771,20 @@ export class AcpRuntime extends EventEmitter {
 
     entry.inFlightSessions.add(sessionData);
     let sessionResult: Record<string, unknown> | null = null;
+    let loadSucceeded = false;
     try {
       if (resumeSessionId && capabilities.loadSession) {
+        sessionData.capturingReplay = true;
+        sessionData.replayBuffer = [];
         try {
           sessionResult = (await conn.request('session/load', { sessionId: resumeSessionId, cwd: effectiveCwd })) as Record<string, unknown> | null;
+          loadSucceeded = Boolean(sessionResult);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           console.warn(`[AcpRuntime] session/load failed for ${resumeSessionId}, starting fresh:`, message);
+        } finally {
+          sessionData.capturingReplay = false;
+          if (!loadSucceeded) sessionData.replayBuffer = undefined;
         }
       }
       if (!sessionResult && resumeSessionId && capabilities.resume) {
@@ -813,6 +825,10 @@ export class AcpRuntime extends EventEmitter {
       if (agentId) this.updateAgentModels(agentId, config.availableModels, config.currentModelId, config.configOptions);
     }
 
+    if (loadSucceeded && sessionData.replayBuffer?.length) {
+      sessionData.messages = this.materializeReplayMessages(sessionData.replayBuffer);
+    }
+    sessionData.replayBuffer = undefined;
     entry.sessionsById.set(sessionId, sessionData);
     const meta = sessionResult?._meta && typeof sessionResult._meta === 'object'
       ? (sessionResult._meta as { tier?: unknown })
@@ -836,7 +852,34 @@ export class AcpRuntime extends EventEmitter {
       configOptions: sessionData.configOptions,
       availableCommands: sessionData.availableCommands,
       agentTitle: sessionData.agentTitle,
+      messages: sessionData.messages,
     };
+  }
+
+  private materializeReplayMessages(buffer: Array<NonNullable<ReturnType<typeof normalizeSessionUpdate>>>): Array<Record<string, unknown>> {
+    const messages: Array<Record<string, unknown>> = [];
+    let assistant: Record<string, unknown> | null = null;
+    const newAssistant = () => {
+      assistant = { id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_a`, role: 'assistant', text: '', thought: '', tools: [], createdAt: Date.now() };
+      messages.push(assistant);
+      return assistant;
+    };
+    for (const item of buffer) {
+      if (item.type === 'user_message_chunk') {
+        assistant = null;
+        messages.push({ id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_u`, role: 'user', text: item.text, createdAt: Date.now() });
+      } else if (item.type === 'text_delta') {
+        const target = assistant ? assistant : newAssistant();
+        target.text = `${target.text || ''}${item.text}`;
+      } else if (item.type === 'thought_delta') {
+        const target = assistant ? assistant : newAssistant();
+        target.thought = `${target.thought || ''}${item.text}`;
+      } else if (item.type === 'tool_call') {
+        const target = assistant ? assistant : newAssistant();
+        (target.tools as unknown[]).push(item.toolCall);
+      }
+    }
+    return messages;
   }
 
   /** A missing session is a 404, not a 500; ACP errors keep their own code. */
@@ -942,11 +985,30 @@ export class AcpRuntime extends EventEmitter {
     }
   }
 
-  async listRemoteSessions(sessionId: string, { cwd }: { cwd?: string } = {}) {
-    const session = this.requireSession(sessionId);
-    if (!session.capabilities?.list) return { supported: false, sessions: [] as unknown[] };
-    const result = (await session.conn.request('session/list', cwd ? { cwd } : {})) as { sessions?: unknown } | null;
-    return { supported: true, sessions: Array.isArray(result?.sessions) ? result.sessions : [] };
+  async listRemoteSessions(sessionIdOrAgentId: string, { cwd }: { cwd?: string } = {}) {
+    const session = this.activeSessions.get(sessionIdOrAgentId);
+    if (session) {
+      if (!session.capabilities?.list) return { supported: false, sessions: [] as unknown[] };
+      const result = (await session.conn.request('session/list', cwd ? { cwd } : {})) as { sessions?: unknown } | null;
+      return { supported: true, sessions: Array.isArray(result?.sessions) ? result.sessions : [] };
+    }
+    const agent = this.getAgentConfig(sessionIdOrAgentId);
+    if (agent) {
+      if (!checkBinaryExists(agent.command)) return { supported: false, sessions: [] as unknown[] };
+      const { entry, poolKey, poolRef, init } = await this.acquireConnection(agent, cwd && fs.existsSync(cwd) ? cwd : (process.env.HOME || os.homedir()));
+      try {
+        if (!init.capabilities.list) return { supported: false, sessions: [] as unknown[] };
+        const result = (await entry.conn.request('session/list', cwd && fs.existsSync(cwd) ? { cwd } : {})) as { sessions?: unknown } | null;
+        return { supported: true, sessions: Array.isArray(result?.sessions) ? result.sessions : [] };
+      } finally {
+        this.releaseConnectionRef(entry, poolKey, poolRef);
+      }
+    }
+    throw new AcpError({
+      code: ACP_ERROR.RESOURCE_NOT_FOUND,
+      message: `Session '${sessionIdOrAgentId}' not found.`,
+      data: { sessionId: sessionIdOrAgentId },
+    });
   }
 
   async resumeSession(sessionId: string, { cwd }: { cwd?: string } = {}) {

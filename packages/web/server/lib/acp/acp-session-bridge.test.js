@@ -2656,3 +2656,34 @@ describe('AcpSessionBridge subagent live transcript tailing', () => {
     }
   });
 });
+
+describe('listSessionsWithRemote M4 merge', () => {
+  it('merges native session/list with local sessions and dedupes by external id', async () => {
+    const runtime = new MockRuntime();
+    runtime.getAvailableAgents = () => [{ id: 'mock-acp' }];
+    runtime.listRemoteSessions = async () => ({ supported: true, sessions: [
+      { sessionId: 'sess_dup', title: 'Dup' },
+      { sessionId: 'sess_novel', title: 'Novel Remote' },
+    ] });
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const os = await import('node:os');
+    const bridge = new AcpSessionBridge({ runtime, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'acp-remote-merge-')) });
+    const local = bridge.createSession({ directory: '/repo/remote-merge', agent: 'mock-acp' });
+    local.acpSessionId = 'sess_dup';
+    const listed = await bridge.listSessionsWithRemote('/repo/remote-merge', 'mock-acp');
+    expect(listed.filter((s) => s.id === local.id || s.acpSessionId === 'sess_dup')).toHaveLength(1);
+    expect(listed.some((s) => s.id === 'ses_acp_mock-acp_sess_novel' && s.title === 'Novel Remote')).toBe(true);
+    expect(listed.filter((s) => s.acpSessionId === 'sess_novel')).toHaveLength(1);
+    expect(bridge.getSession('ses_acp_mock-acp_sess_novel')?.acpSessionId).toBe('sess_novel');
+  });
+});
+
+describe('listSessionsWithRemote replay sync', () => {
+  it('copies replayed messages from runtime session into bridge session', () => {
+    const bridge = new AcpSessionBridge({ runtime: new MockRuntime(), dataDir: '/tmp/acp-replay-sync-test' });
+    const local = bridge.createSession({ directory: '/repo/replay-sync', agent: 'mock-acp' });
+    bridge._syncAcpSessionState(local, { messages: [{ id: 'm1', role: 'user', text: 'replayed' }] });
+    expect(local.messages).toEqual([{ id: 'm1', role: 'user', text: 'replayed' }]);
+  });
+});

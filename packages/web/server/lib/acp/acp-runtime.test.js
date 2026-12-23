@@ -875,3 +875,51 @@ rl.on('line', (line) => {
     expect(runtime.activeSessions.size).toBe(0);
   });
 });
+
+describe('AcpRuntime M4 connection-level list and load replay', () => {
+  const runtimes = [];
+  afterAll(() => { for (const runtime of runtimes) runtime.closeAll(); });
+  const SCRIPT = `
+const readline = require('node:readline');
+const send = (m) => console.log(JSON.stringify(m));
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { list: {}, load: {} } }, agentInfo: { name: 'Mock', version: '1' } } });
+    return;
+  }
+  if (msg.method === 'session/list') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessions: [{ sessionId: 'sess_remote', title: 'Remote' }] } });
+    return;
+  }
+  if (msg.method === 'session/load') {
+    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess_load', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hello replay' } } } });
+    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess_load', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'replayed answer' } } } });
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_load' } });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess_new' } });
+    return;
+  }
+});
+`;
+  it('lists remote sessions by agent id without an active session', async () => {
+    const runtime = new AcpRuntime({ agents: [mockAgent(SCRIPT)], idleTtlMs: 0 });
+    runtimes.push(runtime);
+    const result = await runtime.listRemoteSessions('mock-acp', { cwd: process.cwd() });
+    expect(result.supported).toBe(true);
+    expect(result.sessions).toEqual([{ sessionId: 'sess_remote', title: 'Remote' }]);
+  });
+  it('materializes session/load replay into messages', async () => {
+    const runtime = new AcpRuntime({ agents: [mockAgent(SCRIPT)], idleTtlMs: 0 });
+    runtimes.push(runtime);
+    const session = await runtime.createSession({ agentId: 'mock-acp', cwd: process.cwd(), resumeSessionId: 'sess_load' });
+    expect(session.sessionId).toBe('sess_load');
+    expect(session.messages?.some((m) => m.text?.includes('hello replay'))).toBe(true);
+    expect(session.messages?.some((m) => m.text?.includes('replayed answer'))).toBe(true);
+    runtime.closeSession(session.sessionId);
+  });
+});
