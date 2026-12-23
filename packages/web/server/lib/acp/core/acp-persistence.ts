@@ -146,16 +146,18 @@ export function serializeSessionForDisk(session: DynamicRecord): DynamicRecord {
 export function sanitizeSession(
   session: DynamicRecord | null,
   getDefaultModelId: (agentId: string) => string,
+  fallbackAgentId?: string,
 ): DynamicRecord | null {
   if (!session || !Array.isArray(session.messages)) return session;
-  const sessionModel = session.model || { id: getDefaultModelId(session.agent || 'antigravity'), providerID: 'antigravity' };
-  const sessionAgent = session.agent || 'antigravity';
+  const effectiveAgent = session.agent || fallbackAgentId;
+  const sessionModel = session.model || (effectiveAgent ? { id: getDefaultModelId(effectiveAgent), providerID: effectiveAgent } : null);
+  const sessionAgent = effectiveAgent;
   for (const msg of session.messages) {
     if (!msg) continue;
     if (msg.type === 'assistant') {
       if (!msg.role) msg.role = 'assistant';
       if (!msg.agent) msg.agent = sessionAgent;
-      if (!msg.model) msg.model = sessionModel;
+      if (!msg.model && sessionModel) msg.model = sessionModel;
       if (!msg.providerID && msg.model?.providerID) msg.providerID = msg.model.providerID;
       if (!msg.modelID && msg.model?.id) msg.modelID = msg.model.id;
       if (msg.cost === undefined) msg.cost = 0;
@@ -212,6 +214,7 @@ export function loadSessionsFromDisk(
   storageFile: string,
   sessions: Map<string, DynamicRecord>,
   getDefaultModelId: (agentId: string) => string,
+  fallbackAgentId?: string,
 ): void {
   try {
     if (fs.existsSync(storageFile)) {
@@ -227,7 +230,7 @@ export function loadSessionsFromDisk(
                 time.viewed = time.idle;
               }
             }
-            sanitizeSession(record, getDefaultModelId);
+            sanitizeSession(record, getDefaultModelId, fallbackAgentId);
             sessions.set(record.id, record);
           }
         }
@@ -271,7 +274,7 @@ export function makeBackupPath(storageFile: string): string {
 
 export function serializeSessionsPayload(sessions: Map<string, DynamicRecord>): string {
   const data = Array.from(sessions.values())
-    .filter((s) => !s.isHistoricalGemini)
+    .filter((s) => !s.isHistoricalGemini && !s.isHistoricalSession)
     .map((s) => serializeSessionForDisk(s));
   return JSON.stringify(data);
 }

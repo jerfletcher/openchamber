@@ -51,6 +51,7 @@ export interface AcpAgentConfig {
   command: string;
   args: string[];
   skipPermissions?: boolean;
+  pooling?: 'per-cwd' | 'per-session';
   models: AcpAgentModelSpec[];
 }
 
@@ -224,6 +225,7 @@ export const DEFAULT_ACP_AGENTS: AcpAgentConfig[] = [
     providerName: 'Google Antigravity (ACP)',
     defaultModel: 'gemini-4-neon-high',
     sessionPrefix: 'ses_agy_',
+    pooling: 'per-cwd',
     description: 'Autonomous coding agent powered by Google Gemini, Claude, and your Google AI Pro subscription.',
     command: 'agy',
     args: ['acp', '--stdio'],
@@ -372,12 +374,11 @@ export class AcpRuntime extends EventEmitter {
       if (!id || seen.has(id)) continue;
       seen.add(id);
       const staticMatch = existingStaticById.get(id);
-      const isClaude = id.startsWith('claude-');
       nextModels.push({
         id,
         name: (typeof raw?.name === 'string' && raw.name) || staticMatch?.name || id,
-        context: staticMatch?.context || (isClaude ? 200000 : 1000000),
-        output: staticMatch?.output || (isClaude ? 16000 : 64000),
+        context: staticMatch?.context || 1000000,
+        output: staticMatch?.output || 64000,
         variants: thoughtVariants.length > 0 ? thoughtVariants : (staticMatch?.variants ?? ['low', 'medium', 'high']),
       });
     }
@@ -410,7 +411,7 @@ export class AcpRuntime extends EventEmitter {
   }
 
   async probeAgentModels(
-    agentId = 'antigravity',
+    agentId: string,
     { cwd = os.homedir(), timeoutMs = 5000 }: { cwd?: string; timeoutMs?: number } = {},
   ): Promise<AcpAgentModelSpec[] | null> {
     const existing = this.probeInFlight.get(agentId);
@@ -684,7 +685,7 @@ export class AcpRuntime extends EventEmitter {
     poolRef: symbol;
     init: InitializedAcpMetadata;
   }> {
-    const poolKey = agent.id === 'antigravity' ? `${agent.id}:${effectiveCwd}` : null;
+    const poolKey = agent.pooling === 'per-cwd' ? `${agent.id}:${effectiveCwd}` : null;
     let entry = poolKey ? this.connectionPool.get(poolKey) : undefined;
     if (entry && (entry.conn.closed || !entry.conn.isAlive())) {
       this.connectionPool.delete(poolKey!);
@@ -719,8 +720,8 @@ export class AcpRuntime extends EventEmitter {
     }
   }
 
-  async createSession({ agentId = 'antigravity', cwd = process.cwd(), resumeSessionId = null }: { agentId?: string; cwd?: string; resumeSessionId?: string | null } = {}) {
-    const agent = this.getAvailableAgents().find((a) => a.id === agentId);
+  async createSession({ agentId, cwd = process.cwd(), resumeSessionId = null }: { agentId?: string; cwd?: string; resumeSessionId?: string | null } = {}) {
+    const agent = agentId ? this.getAvailableAgents().find((a) => a.id === agentId) : undefined;
     if (!agent) {
       throw new Error(`ACP agent '${agentId}' is not installed or available on this machine.`);
     }
@@ -736,7 +737,7 @@ export class AcpRuntime extends EventEmitter {
 
     const sessionData: AcpSessionRecord = {
       sessionId: '',
-      agentId,
+      agentId: agentId as string,
       agentInfo,
       agentCapabilities,
       capabilities,
@@ -809,12 +810,12 @@ export class AcpRuntime extends EventEmitter {
     sessionData.currentModeId = config.currentModeId;
     sessionData.configOptions = config.configOptions;
     if (config.availableModels.length > 0 || config.configOptions.length > 0) {
-      this.updateAgentModels(agentId, config.availableModels, config.currentModelId, config.configOptions);
+      if (agentId) this.updateAgentModels(agentId, config.availableModels, config.currentModelId, config.configOptions);
     }
 
     entry.sessionsById.set(sessionId, sessionData);
     const meta = sessionResult?._meta && typeof sessionResult._meta === 'object'
-      ? (sessionResult._meta as { antigravity?: { tier?: unknown } })
+      ? (sessionResult._meta as { tier?: unknown })
       : undefined;
 
     this.activeSessions.set(sessionId, sessionData);
@@ -824,7 +825,7 @@ export class AcpRuntime extends EventEmitter {
       agentName: agent.name,
       availableModels: sessionData.availableModels,
       currentModelId: sessionData.currentModelId,
-      tier: meta?.antigravity?.tier,
+      tier: meta?.tier,
       agentCapabilities: sessionData.agentCapabilities,
       capabilities: sessionData.capabilities,
       promptCapabilities: sessionData.promptCapabilities,

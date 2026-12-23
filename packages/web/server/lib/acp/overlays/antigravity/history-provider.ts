@@ -144,7 +144,7 @@ export function listHistoricalSessions(host: HistoryHost): DynamicRecord[] {
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
         geminiConvId: convId,
-        isHistoricalGemini: true,
+        isHistoricalGemini: true, isHistoricalSession: true,
       });
     }
     return results;
@@ -201,7 +201,7 @@ export function loadHistoricalSession(sessionId: string, host: HistoryHost): Dyn
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
       geminiConvId: convId,
-      isHistoricalGemini: true,
+      isHistoricalGemini: true, isHistoricalSession: true,
       messages,
     };
 

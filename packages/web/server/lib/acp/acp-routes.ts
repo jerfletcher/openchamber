@@ -4,24 +4,6 @@ import { AcpRuntime, type AcpRuntimeOptions } from './acp-runtime.js';
 import { ACP_ERROR, httpStatusForAcpError, serializeAcpError, isAcpCancelledError } from './acp-protocol.js';
 import type { AcpSessionBridge } from './acp-session-bridge.js';
 
-const ACP_MODEL_MAP: Record<string, string> = {
-  'gemini-4-argon': 'gemini-4-argon-medium',
-  'gemini-4-argon-medium': 'gemini-4-argon-medium',
-  'gemini-4-argon-high': 'gemini-4-argon-high',
-  'gemini-4-argon-low': 'gemini-4-argon-low',
-  'gemini-3.8-flash': 'gemini-3.8-flash-medium',
-  'gemini-3.8-flash-medium': 'gemini-3.8-flash-medium',
-  'gemini-3.8-flash-high': 'gemini-3.8-flash-high',
-  'gemini-3.8-flash-low': 'gemini-3.8-flash-low',
-  'claude-opus-5-5': 'claude-opus-5-5-medium',
-  'claude-opus-5-5-medium': 'claude-opus-5-5-medium',
-  'claude-opus-5-5-high': 'claude-opus-5-5-high',
-  'claude-sonnet-5-5': 'claude-sonnet-5-5-medium',
-  'claude-sonnet-5-5-medium': 'claude-sonnet-5-5-medium',
-  'claude-sonnet-5-5-high': 'claude-sonnet-5-5-high',
-  'gpt-oss-120b': 'gpt-oss-120b-medium',
-};
-
 export interface RegisterAcpRoutesOptions extends AcpRuntimeOptions {
   bridge?: AcpSessionBridge | null;
   runtime?: AcpRuntime;
@@ -81,15 +63,13 @@ export function registerAcpRoutes(app: Application, options: RegisterAcpRoutesOp
   app.use('/api/acp', express.json() as unknown as RequestHandler);
 
   app.get('/api/acp/v1/models', (_req, res) => {
-    res.json({
-      object: 'list',
-      data: Object.keys(ACP_MODEL_MAP).map((id) => ({
-        id,
-        object: 'model',
-        created: 1793910000,
-        owned_by: 'google-antigravity',
-      })),
-    });
+    const data = runtime.getAvailableAgents().flatMap((agent: { models?: Array<{ id: string }>; providerId: string }) => (agent.models || []).map((m: { id: string }) => ({
+      id: m.id,
+      object: 'model' as const,
+      created: 0,
+      owned_by: agent.providerId,
+    })));
+    res.json({ object: 'list', data });
   });
 
   app.post('/api/acp/v1/chat/completions', async (req, res) => {
@@ -98,8 +78,8 @@ export function registerAcpRoutes(app: Application, options: RegisterAcpRoutesOp
       messages?: Array<{ role?: string; content?: unknown }>;
       stream?: boolean;
     };
-    const { model = 'gemini-4-argon', messages = [], stream = true } = body;
-    const acpModelId = ACP_MODEL_MAP[model] || model;
+    const { model, messages = [], stream = true, agentId } = body as typeof body & { agentId?: string };
+    const acpModelId = model;
 
     let promptText = '';
     if (messages.length > 0) {
@@ -116,12 +96,16 @@ export function registerAcpRoutes(app: Application, options: RegisterAcpRoutesOp
     if (!promptText.trim()) {
       return res.status(400).json({ error: { message: 'Missing prompt content' } });
     }
+    if (!agentId) {
+      return res.status(400).json({ error: { message: 'agentId is required' } });
+    }
 
     let session: Awaited<ReturnType<AcpRuntime['createSession']>> | null = null;
 
     try {
-      session = await runtime.createSession({ agentId: 'antigravity', cwd: process.cwd() });
-      await runtime.setModel(session.sessionId, acpModelId).catch(() => {});
+      session = await runtime.createSession({ agentId, cwd: process.cwd() });
+      if (!session) throw new Error('Failed to create ACP session');
+      if (acpModelId) await runtime.setModel(session.sessionId, acpModelId).catch(() => {});
 
       if (!stream) {
         const result = await runtime.prompt(session.sessionId, promptText);
@@ -151,7 +135,7 @@ export function registerAcpRoutes(app: Application, options: RegisterAcpRoutesOp
         if (session) runtime.closeSession(session.sessionId);
       });
 
-      await runtime.prompt(session.sessionId, promptText, (chunk) => {
+      await runtime.prompt(session.sessionId, promptText, (chunk: any) => {
         if (chunk.type === 'thought' && chunk.delta) {
           res.write(`data: ${JSON.stringify({
             id: completionId,
@@ -235,7 +219,10 @@ export function registerAcpRoutes(app: Application, options: RegisterAcpRoutesOp
   app.post('/api/acp/sessions', async (req, res) => {
     try {
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { agentId?: string; cwd?: string };
-      const { agentId = 'antigravity', cwd } = body;
+      const { agentId, cwd } = body;
+      if (!agentId) {
+        return res.status(400).json({ error: { message: 'agentId is required' } });
+      }
       const session = await runtime.createSession(cwd ? { agentId, cwd } : { agentId });
       res.json(session);
     } catch (err) {
@@ -336,7 +323,7 @@ export function registerAcpRoutes(app: Application, options: RegisterAcpRoutesOp
     };
 
     try {
-      const result = await runtime.prompt(sessionId, prompt, (chunk) => {
+      const result = await runtime.prompt(sessionId, prompt, (chunk: any) => {
         if (chunk.type === 'text') {
           sendSse('text_delta', { text: chunk.delta });
         } else if (chunk.type === 'thought') {

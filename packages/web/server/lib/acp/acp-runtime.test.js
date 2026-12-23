@@ -558,6 +558,7 @@ describe('AcpRuntime connection pooling for antigravity', () => {
         name: 'Mock AGY',
         command: process.execPath,
         args: ['-e', POOL_AGENT_SCRIPT, spawnLogPath],
+        pooling: 'per-cwd',
         models: [],
       }],
       idleTtlMs: 0,

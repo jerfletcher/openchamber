@@ -51,7 +51,7 @@ export interface TurnRunnerHost {
     session?: DynamicRecord | null,
     directory?: string,
   ): Promise<void>;
-  // Overlay-bound hooks (M3 lifts these into overlays/antigravity/)
+  // Overlay-bound hooks supplied by the bridge from the overlay registry.
   normalizeSubagentInput(input: DynamicRecord): DynamicRecord;
   extractSubagentConversationId(update: DynamicRecord, outputText: string): string | undefined;
   findUnlinkedSubagentConversationId(session: DynamicRecord, toolPart: DynamicRecord): string | undefined;
@@ -59,6 +59,12 @@ export interface TurnRunnerHost {
   stopSubagentTail(childSessionId: string, options?: { finalDrain?: boolean; outcome?: 'succeeded' | 'failed' }): void;
   stopChildTailsForParent(parentSessionId: string, outcome?: 'succeeded' | 'failed'): void;
   syncSessionTitleFromOverlay(session: DynamicRecord | null, directory?: string): boolean;
+  supportsMidTurnSteer?(session: DynamicRecord): boolean;
+  normalizeToolName?(rawName: string, kind?: string): string;
+  mapChildSessionId?(externalId: string): string | undefined;
+  createChildSessionFields?(externalId: string, toolPart: DynamicRecord): DynamicRecord | undefined;
+  resumeSessionId?(session: DynamicRecord): string | null | undefined;
+  fallbackAgentId?(): string;
 }
 
 export function abortTurn(host: TurnRunnerHost, sessionId: string): boolean {
@@ -128,8 +134,8 @@ export function canSteerMidTurn(
   session: DynamicRecord,
   activeCtrl: TurnAbortController,
 ): boolean {
-  // Overlay-bound steering policy (M3 moves this to overlay.policy.supportsMidTurnSteer)
-  if (session?.agent !== 'antigravity') return false;
+  if (typeof host.supportsMidTurnSteer === 'function' && !host.supportsMidTurnSteer(session)) return false;
+  if (typeof host.supportsMidTurnSteer !== 'function') return false;
   if (!activeCtrl.inPrompt || activeCtrl.signal.aborted || activeCtrl.superseded) return false;
   const acpSessionId = session.acpSessionId;
   if (!acpSessionId) return false;
@@ -186,14 +192,14 @@ export async function startTurn(
   if (!session) {
     session = host.createSession({
       id: sessionId,
-      title: 'Antigravity Session',
       directory,
     });
     sessionId = session.id;
   }
 
-  if (session.isHistoricalGemini) {
+  if (session.isHistoricalGemini || session.isHistoricalSession) {
     session.isHistoricalGemini = false;
+    session.isHistoricalSession = false;
     host.saveToDisk();
   }
 
@@ -286,10 +292,10 @@ export function deliverAndExecuteTurn(
 
   // 2. Assistant Message
   const assistantMsgId = `msg_${(now + 1).toString(36)}_${host.nextMsgSeq()}_a`;
-  const sessionAgent = session.agent || 'antigravity';
-  const cfg = host.getAgentConfig(sessionAgent);
+  const sessionAgent = session.agent || (typeof host.fallbackAgentId === 'function' ? host.fallbackAgentId() : undefined);
+  const cfg = sessionAgent ? host.getAgentConfig(sessionAgent) : null;
   const providerID = session.model?.providerID || cfg?.providerId || sessionAgent;
-  const rawModelId = session.model?.id || host.getDefaultModelId(sessionAgent);
+  const rawModelId = session.model?.id || (sessionAgent ? host.getDefaultModelId(sessionAgent) : '');
   const modelId = rawModelId;
   const parts: DynamicRecord[] = [];
 
@@ -428,9 +434,9 @@ export async function executeTurn(
       acpSession = (host.runtime.getSession(existingAcpId) as DynamicRecord | undefined) || { sessionId: existingAcpId };
     } else {
       // Resume natively when the ACP agent already knows this conversation (history or restart).
-      const resumeId = session.geminiConvId || existingAcpId || null;
+      const resumeId = typeof host.resumeSessionId === 'function' ? (host.resumeSessionId(session) ?? null) : existingAcpId;
       acpSession = (await host.runtime.createSession({
-        agentId: session.agent || 'antigravity',
+        agentId: session.agent || (typeof host.fallbackAgentId === 'function' ? host.fallbackAgentId() : undefined),
         cwd: directory || session.location?.directory || process.cwd(),
         resumeSessionId: resumeId,
       })) as DynamicRecord;
@@ -442,7 +448,7 @@ export async function executeTurn(
 
     if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
 
-    const rawModelId = session.model?.id || host.getDefaultModelId(session.agent || 'antigravity');
+    const rawModelId = session.model?.id || (session.agent ? host.getDefaultModelId(session.agent) : '');
     const baseModelId = rawModelId;
     const variant = normalizeAcpVariant(session.model?.variant);
     await host.applyRuntimeModelAndVariant(acpSession.sessionId, baseModelId, variant, session, directory);
@@ -510,18 +516,61 @@ export async function executeTurn(
         write: Number(usage.cachedWriteTokens ?? usage.cached_write_tokens ?? 0),
       },
     });
-    const applyTurnUsage = (rawUsage: DynamicRecord) => {
+    let lastCumulativeSnapshot: DynamicRecord | null = null;
+    // Streamed usage events are cumulative session snapshots: record only the
+    // delta over the pre-turn baseline, and never let a snapshot regress the
+    // session total. Repeated snapshots are no-ops.
+    const applyCumulativeUsage = (rawUsage: DynamicRecord) => {
       const tokens = normalizeUsageTokens(rawUsage);
-      assistantMsg.tokens = tokens;
-      session.tokens = {
-        input: turnBaselineTokens.input + tokens.input,
-        output: turnBaselineTokens.output + tokens.output,
-        reasoning: turnBaselineTokens.reasoning + tokens.reasoning,
-        cache: {
-          read: turnBaselineTokens.cache.read + tokens.cache.read,
-          write: turnBaselineTokens.cache.write + tokens.cache.write,
-        },
-      };
+      if (lastCumulativeSnapshot && tokens.input <= (lastCumulativeSnapshot.input as number) && tokens.output <= (lastCumulativeSnapshot.output as number)
+        && tokens.reasoning <= (lastCumulativeSnapshot.reasoning as number) && tokens.cache.read <= (lastCumulativeSnapshot.cache as DynamicRecord).read
+        && tokens.cache.write <= (lastCumulativeSnapshot.cache as DynamicRecord).write) {
+        return;
+      }
+      lastCumulativeSnapshot = tokens;
+      if (tokens.input > turnBaselineTokens.input || tokens.output > turnBaselineTokens.output || tokens.reasoning > turnBaselineTokens.reasoning
+        || tokens.cache.read > turnBaselineTokens.cache.read || tokens.cache.write > turnBaselineTokens.cache.write) {
+        assistantMsg.tokens = {
+          input: Math.max(0, tokens.input - turnBaselineTokens.input),
+          output: Math.max(0, tokens.output - turnBaselineTokens.output),
+          reasoning: Math.max(0, tokens.reasoning - turnBaselineTokens.reasoning),
+          cache: {
+            read: Math.max(0, tokens.cache.read - turnBaselineTokens.cache.read),
+            write: Math.max(0, tokens.cache.write - turnBaselineTokens.cache.write),
+          },
+        };
+        session.tokens = {
+          input: Math.max(turnBaselineTokens.input, tokens.input),
+          output: Math.max(turnBaselineTokens.output, tokens.output),
+          reasoning: Math.max(turnBaselineTokens.reasoning, tokens.reasoning),
+          cache: {
+            read: Math.max(turnBaselineTokens.cache.read, tokens.cache.read),
+            write: Math.max(turnBaselineTokens.cache.write, tokens.cache.write),
+          },
+        };
+      }
+    };
+    // The prompt result reports this turn's usage. Apply it as a turn delta
+    // unless it merely repeats a cumulative snapshot already applied.
+    const applyPromptResultUsage = (rawUsage: DynamicRecord) => {
+      const tokens = normalizeUsageTokens(rawUsage);
+      if (lastCumulativeSnapshot && tokens.input === (lastCumulativeSnapshot.input as number) && tokens.output === (lastCumulativeSnapshot.output as number)
+        && tokens.reasoning === (lastCumulativeSnapshot.reasoning as number) && tokens.cache.read === (lastCumulativeSnapshot.cache as DynamicRecord).read
+        && tokens.cache.write === (lastCumulativeSnapshot.cache as DynamicRecord).write) {
+        return;
+      }
+      if (tokens.input > 0 || tokens.output > 0 || tokens.reasoning > 0 || tokens.cache.read > 0 || tokens.cache.write > 0) {
+        assistantMsg.tokens = { ...tokens, cache: { ...tokens.cache } };
+        session.tokens = {
+          input: turnBaselineTokens.input + tokens.input,
+          output: turnBaselineTokens.output + tokens.output,
+          reasoning: turnBaselineTokens.reasoning + tokens.reasoning,
+          cache: {
+            read: turnBaselineTokens.cache.read + tokens.cache.read,
+            write: turnBaselineTokens.cache.write + tokens.cache.write,
+          },
+        };
+      }
     };
 
     abortCtrl.inPrompt = true;
@@ -529,7 +578,7 @@ export async function executeTurn(
       if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
 
       if (chunk.type === 'usage' && chunk.usage && typeof chunk.usage === 'object') {
-        applyTurnUsage(chunk.usage as DynamicRecord);
+        applyCumulativeUsage(chunk.usage as DynamicRecord);
         return;
       }
 
@@ -576,8 +625,8 @@ export async function executeTurn(
         const locations = Array.isArray(chunk.tool.locations) ? chunk.tool.locations : undefined;
         const rawInput = chunk.tool.rawInput && typeof chunk.tool.rawInput === 'object' ? chunk.tool.rawInput : undefined;
         const rawToolName = chunk.tool.name || chunk.tool.tool || kind || 'bash';
-        const isSubagent = rawToolName === 'invoke_subagent' || rawToolName === 'subagent';
-        const toolName = rawToolName === 'invoke_subagent' ? 'subagent' : rawToolName;
+        const toolName = typeof host.normalizeToolName === 'function' ? host.normalizeToolName(rawToolName, kind) : rawToolName;
+        const isSubagent = toolName === 'subagent';
         const rawArgs = chunk.tool.args || rawInput || chunk.tool.input || {};
         const toolArgs = isSubagent && rawArgs && typeof rawArgs === 'object'
           ? host.normalizeSubagentInput(rawArgs as DynamicRecord)
@@ -678,11 +727,11 @@ export async function executeTurn(
             ? toolPart.state.metadata.sessionID
             : undefined;
           let conversationId = isSubagent ? host.extractSubagentConversationId(update, outputText) : undefined;
-          if (isSubagent && !conversationId && !existingSubagentSessionId && (session.geminiConvId || session.acpSessionId)) {
+          if (isSubagent && !conversationId && !existingSubagentSessionId && session.acpSessionId) {
             conversationId = host.findUnlinkedSubagentConversationId(session, toolPart);
           }
           const childSessionId = conversationId
-            ? (conversationId.startsWith('ses_agy_') ? conversationId : `ses_agy_${conversationId}`)
+            ? (typeof host.mapChildSessionId === 'function' ? host.mapChildSessionId(conversationId) : undefined)
             : existingSubagentSessionId;
           const nextMetadata: DynamicRecord = {
             ...(toolPart.state.metadata || {}),
@@ -707,36 +756,50 @@ export async function executeTurn(
 
           if (childSessionId && !host.sessions.has(childSessionId)) {
             const childNow = Date.now();
-            const rawConvId = childSessionId.startsWith('ses_agy_')
-              ? childSessionId.slice('ses_agy_'.length)
+            const overlayChildFields = typeof host.createChildSessionFields === 'function'
+              ? host.createChildSessionFields(conversationId as string, toolPart)
               : undefined;
-            const childSession: DynamicRecord = {
-              id: childSessionId,
-              parentID: sessionId,
-              title: toolPart.state.input?.description || 'Subagent',
-              directory,
-              location: { directory },
-              agent: toolPart.state.input?.subagent_type || 'antigravity',
-              time: { created: childNow, updated: childNow },
-              ...(rawConvId ? { geminiConvId: rawConvId, isHistoricalGemini: true } : {}),
-              messages: [],
-            };
-            host.sessions.set(childSessionId, childSession);
-            host.saveToDisk();
-            host.emitEvent({
-              type: 'session.created',
-              data: {
-                ...childSession,
-                sessionID: childSession.id,
+            if (overlayChildFields) {
+              const childSession = {
+                ...overlayChildFields,
+                parentID: sessionId,
+                directory,
                 location: { directory },
-              },
-              properties: { info: childSession, session: childSession },
-              created: childNow,
-            }, directory);
-          }
+                time: { created: childNow, updated: childNow },
+                messages: [],
+              };
+              host.sessions.set(childSessionId, childSession);
+              host.saveToDisk();
+              host.emitEvent({
+                type: 'session.created',
+                data: { ...childSession, sessionID: childSessionId, location: { directory } },
+                properties: { info: childSession, session: childSession },
+                created: childNow,
+              }, directory);
+            } else {
+              const childSession: DynamicRecord = {
+                id: childSessionId,
+                parentID: sessionId,
+                title: toolPart.state.input?.description || 'Subagent',
+                directory,
+                location: { directory },
+                agent: toolPart.state.input?.subagent_type || session.agent,
+                time: { created: childNow, updated: childNow },
+                messages: [],
+              };
+              host.sessions.set(childSessionId, childSession);
+              host.saveToDisk();
+              host.emitEvent({
+                type: 'session.created',
+                data: { ...childSession, sessionID: childSessionId, location: { directory } },
+                properties: { info: childSession, session: childSession },
+                created: childNow,
+              }, directory);
+            }
+            }
 
           const now = Date.now();
-          if (childSessionId && childSessionId.startsWith('ses_agy_') && (update.status === 'in_progress' || update.status === 'pending')) {
+          if (childSessionId && (update.status === 'in_progress' || update.status === 'pending')) {
             host.startSubagentTail(childSessionId, sessionId, directory);
           }
           if (update.status === 'in_progress' || update.status === 'pending') {
@@ -771,7 +834,7 @@ export async function executeTurn(
               }),
               directory,
             );
-            if (childSessionId && childSessionId.startsWith('ses_agy_')) {
+            if (childSessionId) {
               host.stopSubagentTail(childSessionId, { finalDrain: true, outcome: 'succeeded' });
             }
           } else if (update.status === 'error' || update.status === 'failed') {
@@ -790,7 +853,7 @@ export async function executeTurn(
               }),
               directory,
             );
-            if (childSessionId && childSessionId.startsWith('ses_agy_')) {
+            if (childSessionId) {
               host.stopSubagentTail(childSessionId, { finalDrain: true, outcome: 'failed' });
             }
           }
@@ -854,7 +917,7 @@ export async function executeTurn(
     assistantMsg.finish = 'stop';
     const usage = promptResult?.usage as DynamicRecord | undefined;
     if (usage) {
-      applyTurnUsage(usage);
+      applyPromptResultUsage(usage);
     }
     session.outcome = 'succeeded';
     session.time.idle = completedTime;
@@ -870,9 +933,7 @@ export async function executeTurn(
     };
     session.messages.push(idleMsg);
 
-    if (!session.agent || session.agent === 'antigravity') {
-      host.syncSessionTitleFromOverlay(session, directory);
-    }
+    host.syncSessionTitleFromOverlay(session, directory);
 
     host.saveToDisk();
 
@@ -943,9 +1004,7 @@ export async function executeTurn(
     };
     session.messages.push(idleMsg);
 
-    if (!session.agent || session.agent === 'antigravity') {
-      host.syncSessionTitleFromOverlay(session, directory);
-    }
+    host.syncSessionTitleFromOverlay(session, directory);
 
     host.saveToDisk();
 

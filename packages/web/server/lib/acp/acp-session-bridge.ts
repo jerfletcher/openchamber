@@ -253,6 +253,28 @@ export class AcpSessionBridge extends EventEmitter {
       stopSubagentTail: (childSessionId, opts) => this._stopSubagentTail(childSessionId, opts),
       stopChildTailsForParent: (parentSessionId, outcome) => this._stopChildTailsForParent(parentSessionId, outcome),
       syncSessionTitleFromOverlay: (session, directory) => this._syncSessionTitleFromGeminiDb(session, directory),
+    supportsMidTurnSteer: (session) => {
+      const overlay = this._antigravityOverlay as any;
+      if (overlay?.policy && session?.agent === 'antigravity') return Boolean(overlay.policy.supportsMidTurnSteer);
+      return session?.agent === 'antigravity';
+    },
+    normalizeToolName: (rawName, kind) => {
+      const overlay = this._antigravityOverlay as any;
+      if (overlay?.tools?.normalizeToolName) return overlay.tools.normalizeToolName(rawName, kind);
+      return rawName === 'invoke_subagent' ? 'subagent' : rawName;
+    },
+    mapChildSessionId: (externalId) => {
+      const overlay = this._antigravityOverlay as any;
+      if (overlay?.history?.sessionIdForExternalId) return overlay.history.sessionIdForExternalId(externalId);
+      return externalId.startsWith('ses_agy_') ? externalId : `ses_agy_${externalId}`;
+    },
+    createChildSessionFields: (externalId, toolPart) => {
+      const overlay = this._antigravityOverlay as any;
+      if (overlay?.subagents?.createChildSessionFields) return overlay.subagents.createChildSessionFields(externalId, toolPart);
+      return { id: `ses_agy_${externalId}`, geminiConvId: externalId, agent: toolPart?.state?.input?.subagent_type || 'antigravity', title: toolPart?.state?.input?.description || 'Subagent', isHistoricalGemini: true, isHistoricalSession: true };
+    },
+    resumeSessionId: (session) => (typeof session?.geminiConvId === 'string' && session.geminiConvId) ? session.geminiConvId : (session?.acpSessionId || null),
+    fallbackAgentId: () => 'antigravity',
     };
 
     this.loadFromDisk();
@@ -278,9 +300,7 @@ export class AcpSessionBridge extends EventEmitter {
     }
 
     const isTestEnv = Boolean(process.env.BUN_TEST || process.env.VITEST || process.env.NODE_ENV === 'test');
-    if (options.warmUpModels !== false && !isTestEnv && typeof this.runtime?.probeAgentModels === 'function') {
-      void this.runtime.probeAgentModels('antigravity').catch(() => {});
-    }
+    void isTestEnv;
   }
 
   private _antigravityOverlay: unknown = null;
@@ -324,9 +344,9 @@ export class AcpSessionBridge extends EventEmitter {
     };
   }
 
-  _getDefaultModelId(agentId = 'antigravity'): string {
+  _getDefaultModelId(agentId: string = 'antigravity'): string {
     const cfg = this.getAgentConfig(agentId);
-    return cfg?.defaultModel || cfg?.models?.[0]?.id || 'gemini-4-neon-high';
+    return cfg?.defaultModel || cfg?.models?.[0]?.id || '';
   }
 
   _applyAutoTitle(session: DynamicRecord | null, rawTitle: unknown, directory?: string): boolean {
@@ -740,7 +760,7 @@ export class AcpSessionBridge extends EventEmitter {
           tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
           time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
           geminiConvId: convId,
-          isHistoricalGemini: true,
+          isHistoricalGemini: true, isHistoricalSession: true,
         });
       }
       return results;
@@ -932,7 +952,7 @@ export class AcpSessionBridge extends EventEmitter {
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: lastMod, updated: lastMod, idle: lastMod, viewed: lastMod },
         geminiConvId: convId,
-        isHistoricalGemini: true,
+        isHistoricalGemini: true, isHistoricalSession: true,
         messages,
       };
 
@@ -960,11 +980,11 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _sanitizeSession(session: DynamicRecord | null): DynamicRecord | null {
-    return sanitizeSession(session, (agentId) => this._getDefaultModelId(agentId));
+    return sanitizeSession(session, (agentId) => this._getDefaultModelId(agentId), 'antigravity');
   }
 
   loadFromDisk(): void {
-    loadSessionsFromDisk(this.storageFile, this.sessions, (agentId) => this._getDefaultModelId(agentId));
+    loadSessionsFromDisk(this.storageFile, this.sessions, (agentId) => this._getDefaultModelId(agentId), 'antigravity');
   }
 
   _serializeSessionsPayload(): string {
@@ -1246,7 +1266,7 @@ export class AcpSessionBridge extends EventEmitter {
     id = null,
     title,
     directory = process.cwd(),
-    agent = 'antigravity',
+    agent,
     model = null,
   }: {
     id?: unknown;
@@ -1255,11 +1275,11 @@ export class AcpSessionBridge extends EventEmitter {
     agent?: string | undefined;
     model?: unknown;
   } = {}): DynamicRecord {
-    const cfg = this.getAgentConfig(agent) || this.getAgentConfig('antigravity');
-    const agentId = cfg?.id || agent || 'antigravity';
+    const cfg = this.getAgentConfig(agent) || this.getAgentConfig('antigravity') || this._allAgentConfigs()[0] || null;
+    const agentId = cfg?.id || (typeof agent === 'string' && agent ? agent : 'antigravity');
     const providerID = cfg?.providerId || agentId;
-    const defaultModel = this._getDefaultModelId(agentId);
-    const prefix = cfg?.sessionPrefix || (agentId === 'antigravity' ? 'ses_agy_' : `ses_acp_${agentId}_`);
+    const defaultModel = agentId ? this._getDefaultModelId(agentId) : '';
+    const prefix = cfg?.sessionPrefix || `ses_acp_${agentId}_`;
     const folderLabel = cfg?.folderName || cfg?.name || 'ACP';
     const explicitId = typeof id === 'string' && id ? id : null;
     const sessionId = explicitId || `${prefix}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;

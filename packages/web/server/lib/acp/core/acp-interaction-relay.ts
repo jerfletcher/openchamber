@@ -51,7 +51,7 @@ export function handlePermissionRequest(host: InteractionRelayHost, request: Acp
       requestId: request.requestId,
       directory: directory === 'global' ? null : directory,
       title: session.title || '',
-      agent: session.agent || 'antigravity',
+      agent: session.agent,
       toolCall: request.toolCall,
       options: request.options,
     },
