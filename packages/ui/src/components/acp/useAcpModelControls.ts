@@ -26,10 +26,12 @@ interface Params<P extends ProviderLike> {
     controlledSessionId: string | null | undefined;
 }
 
+const KNOWN_ACP_PROVIDER_IDS = new Set(['antigravity', 'claude-code']);
+
 export function useAcpModelControls<P extends ProviderLike>({ providers, currentAgentName, hasSelection, controlledSessionId }: Params<P>) {
     const dedicatedAgentProviderId = React.useMemo(() => {
         if (!currentAgentName) return null;
-        if (currentAgentName === 'antigravity') return 'antigravity';
+        if (KNOWN_ACP_PROVIDER_IDS.has(currentAgentName)) return currentAgentName;
         const match = providers.find((p) => p.id === currentAgentName);
         return match ? match.id : null;
     }, [currentAgentName, providers]);
@@ -57,7 +59,8 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
                 const matched = providers.filter((p) => p.id === dedicatedAgentProviderId);
                 if (matched.length > 0) return matched;
             }
-            return providers;
+            // Keep ACP-only providers out of normal OpenCode agents' model pickers.
+            return providers.filter((p) => !KNOWN_ACP_PROVIDER_IDS.has(p.id));
         })();
 
         if (!isAntigravityAgent || !acpConfig) return baseProviders;
@@ -94,25 +97,31 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
         ];
     }, [acpConfig, acpModelOption?.options, acpThoughtValues, dedicatedAgentProviderId, isAntigravityAgent, providers]);
 
-    /** Restrict favourite/recent lists to the dedicated agent's provider. */
+    /** Scope favourite/recent lists so ACP and OpenCode models never mix. */
     const scopeModelList = React.useCallback(<M extends { providerID: string }>(list: M[]): M[] => (
-        dedicatedAgentProviderId ? list.filter((m) => m.providerID === dedicatedAgentProviderId) : list
+        dedicatedAgentProviderId
+            ? list.filter((m) => m.providerID === dedicatedAgentProviderId)
+            : list.filter((m) => !KNOWN_ACP_PROVIDER_IDS.has(m.providerID))
     ), [dedicatedAgentProviderId]);
 
     /** Push a picked thought-level variant to the ACP session. */
     const syncVariantPick = (variant: string | undefined | null) => {
         if (isAntigravityAgent && acpSessionId && variant && acpThoughtOption) {
-            void updateAcpConfigOption(acpSessionId, 'thought_level', variant).catch(() => {});
+            void updateAcpConfigOption(acpSessionId, 'thought_level', variant).catch((err) => {
+                console.warn('[acp] Failed to update thought_level:', err);
+            });
         }
     };
 
     /** Push a picked model to the ACP session. */
     const syncModelPick = (pickedSessionId: string | null | undefined, providerId: string, modelId: string) => {
-        if (isAntigravityAgent && pickedSessionId && providerId === 'antigravity') {
+        if (isAntigravityAgent && pickedSessionId && providerId === dedicatedAgentProviderId) {
             const applyRemote = acpModelOption
                 ? updateAcpConfigOption(pickedSessionId, 'model', modelId)
                 : updateAcpSessionModel(pickedSessionId, modelId);
-            void applyRemote.catch(() => {});
+            void applyRemote.catch((err) => {
+                console.warn('[acp] Failed to update model:', err);
+            });
         }
     };
 
@@ -120,16 +129,16 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
     const resolveAgentDefaultModel = React.useCallback((
         agentName: string,
         currentProviderId: string | null | undefined,
-        agents: Array<{ name: string; model?: { id?: string } | null }>,
+        agents: Array<{ name: string; model?: { id?: string; modelID?: string } | null }>,
     ): { providerId: string; modelId: string } | null => {
         const dedicatedProvider = providers.find((p) => p.id === agentName);
         const targetProviderId = dedicatedProvider?.id || (agentName === 'antigravity' ? 'antigravity' : null);
         if (!targetProviderId || currentProviderId === targetProviderId) return null;
         const agentDef = agents.find((a) => a.name === agentName);
-        // `AgentInfo.model` is an SDK `ModelRef`, whose model identifier is `id`.
         const modelId = agentDef?.model?.id
+            || agentDef?.model?.modelID
             || dedicatedProvider?.models?.[0]?.id
-            || (targetProviderId === 'antigravity' ? 'gemini-4-neon-high' : '');
+            || '';
         return modelId ? { providerId: targetProviderId, modelId } : null;
     }, [providers]);
 

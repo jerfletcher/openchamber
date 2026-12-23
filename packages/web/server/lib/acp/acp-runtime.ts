@@ -57,7 +57,6 @@ export interface AcpAgentConfig {
 export interface AcpRuntimeOptions {
   agents?: AcpAgentConfig[];
   idleTtlMs?: number;
-  resolveSalContext?: (cwd: string) => string | null;
 }
 
 export interface AcpPendingPermissionRecord {
@@ -83,7 +82,7 @@ export interface AcpPendingQuestionRecord {
 }
 
 export interface AcpPromptChunk {
-  type: 'text' | 'thought' | 'tool' | 'tool_update' | 'plan' | 'mode' | 'config_options' | 'commands' | 'title';
+  type: 'text' | 'thought' | 'tool' | 'tool_update' | 'plan' | 'mode' | 'config_options' | 'commands' | 'title' | 'usage';
   delta?: string;
   tool?: Record<string, unknown>;
   update?: unknown;
@@ -92,6 +91,7 @@ export interface AcpPromptChunk {
   configOptions?: AcpConfigOptionNormalized[];
   availableCommands?: AcpCommandNormalized[];
   title?: string;
+  usage?: Record<string, unknown>;
 }
 
 export interface AcpPromptBlock {
@@ -203,28 +203,6 @@ export function checkBinaryExists(command: string): boolean {
 }
 
 /**
- * Resolve SAL session-start context for agents (such as `agy acp`) that do not
- * execute workspace `SessionStart` hooks directly.
- */
-export function resolveSalContext(cwd: string, command = 'sal'): string | null {
-  for (const subcommand of ['context', 'self']) {
-    try {
-      const output = execFileSync(command, [subcommand, 'render', '--target', 'gemini'], {
-        cwd,
-        encoding: 'utf8',
-        timeout: 2000,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      const trimmed = output.trim();
-      if (trimmed.length > 0) return trimmed;
-    } catch {
-      // Try next fallback
-    }
-  }
-  return null;
-}
-
-/**
  * Standard registry of well-known ACP agent commands.
  */
 export const DEFAULT_ACP_AGENTS: AcpAgentConfig[] = [
@@ -310,7 +288,6 @@ export class AcpRuntime extends EventEmitter {
   idleTtlMs: number;
   nextPermissionId: number;
   nextQuestionId: number;
-  salContextResolver: (cwd: string) => string | null;
   reaper?: ReturnType<typeof setInterval>;
 
   constructor(options: AcpRuntimeOptions = {}) {
@@ -322,7 +299,6 @@ export class AcpRuntime extends EventEmitter {
     this.liveDefaultModelByAgent = new Map();
     this.probeInFlight = new Map();
     this.idleTtlMs = options.idleTtlMs ?? 20 * 60 * 1000;
-    this.salContextResolver = options.resolveSalContext ?? resolveSalContext;
     // Permission and question ids are ours, not the agent's JSON-RPC id: they
     // travel through a URL and must stay opaque and URL-safe.
     this.nextPermissionId = 1;
@@ -361,14 +337,27 @@ export class AcpRuntime extends EventEmitter {
     agentId: string,
     availableModels: Array<{ modelId?: string; id?: string; name?: string }>,
     currentModelId?: string | null,
+    configOptions?: AcpConfigOptionNormalized[],
   ): boolean {
-    if (!agentId || !Array.isArray(availableModels) || availableModels.length === 0) return false;
+    if (!agentId) return false;
+    const modelOpt = Array.isArray(configOptions) ? configOptions.find((o) => o?.id === 'model') : undefined;
+    const thoughtOpt = Array.isArray(configOptions) ? configOptions.find((o) => o?.id === 'thought_level') : undefined;
+    const thoughtVariants = Array.isArray(thoughtOpt?.options)
+      ? thoughtOpt.options.map((o) => o.value).filter((v): v is string => typeof v === 'string' && v.length > 0)
+      : [];
+    const optModels: Array<{ modelId?: string; id?: string; name?: string }> = Array.isArray(modelOpt?.options)
+      ? modelOpt.options
+          .filter((o) => typeof o?.value === 'string' && o.value.length > 0)
+          .map((o) => ({ id: o.value, name: o.name }))
+      : [];
+    const sourceModels = optModels.length > 0 ? optModels : availableModels;
+    if (!Array.isArray(sourceModels) || sourceModels.length === 0) return false;
     const baseAgent = [...this.customAgents, ...DEFAULT_ACP_AGENTS].find((a) => a.id === agentId || a.providerId === agentId);
     const resolvedAgentId = baseAgent?.id || agentId;
     const existingStaticById = new Map((baseAgent?.models || []).map((m) => [m.id, m]));
     const nextModels: AcpAgentModelSpec[] = [];
     const seen = new Set<string>();
-    for (const raw of availableModels) {
+    for (const raw of sourceModels) {
       const id = (typeof raw?.modelId === 'string' && raw.modelId) || (typeof raw?.id === 'string' && raw.id) || '';
       if (!id || seen.has(id)) continue;
       seen.add(id);
@@ -379,17 +368,24 @@ export class AcpRuntime extends EventEmitter {
         name: (typeof raw?.name === 'string' && raw.name) || staticMatch?.name || id,
         context: staticMatch?.context || (isClaude ? 200000 : 1000000),
         output: staticMatch?.output || (isClaude ? 16000 : 64000),
-        variants: staticMatch?.variants ?? ['low', 'medium', 'high'],
+        variants: thoughtVariants.length > 0 ? thoughtVariants : (staticMatch?.variants ?? ['low', 'medium', 'high']),
       });
     }
     if (nextModels.length === 0) return false;
-    const nextDefault = (typeof currentModelId === 'string' && currentModelId.trim())
+    const preferredDefault = optModels.length > 0 && typeof modelOpt?.currentValue === 'string' && modelOpt.currentValue.trim()
+      ? modelOpt.currentValue.trim()
+      : (typeof currentModelId === 'string' && currentModelId.trim() ? currentModelId.trim() : '');
+    const nextDefault = (preferredDefault && seen.has(preferredDefault) ? preferredDefault : '')
       || nextModels[0]!.id;
     const prevModels = this.liveModelsByAgent.get(resolvedAgentId);
     const prevDefault = this.liveDefaultModelByAgent.get(resolvedAgentId);
     const modelsSame = prevModels
       && prevModels.length === nextModels.length
-      && prevModels.every((m, idx) => m.id === nextModels[idx]?.id && m.name === nextModels[idx]?.name);
+      && prevModels.every((m, idx) => (
+        m.id === nextModels[idx]?.id
+        && m.name === nextModels[idx]?.name
+        && JSON.stringify(m.variants ?? []) === JSON.stringify(nextModels[idx]?.variants ?? [])
+      ));
     if (modelsSame && prevDefault === nextDefault) {
       return false;
     }
@@ -437,8 +433,8 @@ export class AcpRuntime extends EventEmitter {
             timer = setTimeout(() => reject(new Error(`ACP model probe timed out after ${timeoutMs}ms`)), timeoutMs);
           }),
         ]);
-        if (result.availableModels.length > 0) {
-          this.updateAgentModels(agent.id, result.availableModels, result.currentModelId);
+        if (result.availableModels.length > 0 || result.configOptions.length > 0) {
+          this.updateAgentModels(agent.id, result.availableModels, result.currentModelId, result.configOptions);
           return this.liveModelsByAgent.get(agent.id) || null;
         }
         return null;
@@ -777,20 +773,7 @@ export class AcpRuntime extends EventEmitter {
         }
       }
       if (!sessionResult) {
-        const sessionNewParams: Record<string, unknown> = { cwd: effectiveCwd };
-        if (agentId === 'antigravity') {
-          const salContext = this.salContextResolver(effectiveCwd);
-          if (salContext) {
-            sessionNewParams._meta = {
-              antigravity: {
-                systemPrompt: {
-                  append: salContext,
-                },
-              },
-            };
-          }
-        }
-        sessionResult = (await conn.request('session/new', sessionNewParams)) as Record<string, unknown> | null;
+        sessionResult = (await conn.request('session/new', { cwd: effectiveCwd })) as Record<string, unknown> | null;
       }
     } catch (err) {
       entry.inFlightSessions.delete(sessionData);
@@ -815,8 +798,8 @@ export class AcpRuntime extends EventEmitter {
     sessionData.availableModes = config.availableModes;
     sessionData.currentModeId = config.currentModeId;
     sessionData.configOptions = config.configOptions;
-    if (config.availableModels.length > 0) {
-      this.updateAgentModels(agentId, config.availableModels, config.currentModelId);
+    if (config.availableModels.length > 0 || config.configOptions.length > 0) {
+      this.updateAgentModels(agentId, config.availableModels, config.currentModelId, config.configOptions);
     }
 
     entry.sessionsById.set(sessionId, sessionData);
@@ -966,9 +949,9 @@ export class AcpRuntime extends EventEmitter {
     }
     const result = await session.conn.request('session/resume', { sessionId, ...(cwd ? { cwd } : {}) });
     const config = normalizeSessionConfig(result);
-    if (config.availableModels.length) {
+    if (config.availableModels.length || config.configOptions.length) {
       session.availableModels = config.availableModels;
-      this.updateAgentModels(session.agentId, config.availableModels, config.currentModelId);
+      this.updateAgentModels(session.agentId, config.availableModels, config.currentModelId, config.configOptions);
     }
     if (config.currentModelId) session.currentModelId = config.currentModelId;
     if (config.availableModes.length) session.availableModes = config.availableModes;
@@ -1101,6 +1084,10 @@ export class AcpRuntime extends EventEmitter {
         if (!isActivePrompt()) return;
         onChunk({ type: 'title', title });
       };
+      const usageHandler = (usage: Record<string, unknown> | null) => {
+        if (!isActivePrompt() || !usage) return;
+        onChunk({ type: 'usage', usage });
+      };
 
       session.emitter.on('text_delta', handler);
       session.emitter.on('thought_delta', thoughtHandler);
@@ -1111,6 +1098,7 @@ export class AcpRuntime extends EventEmitter {
       session.emitter.on('config_options', configHandler);
       session.emitter.on('commands', commandsHandler);
       session.emitter.on('title', titleHandler);
+      session.emitter.on('usage', usageHandler);
 
       unsub = () => {
         session.emitter.off('text_delta', handler);
@@ -1122,6 +1110,7 @@ export class AcpRuntime extends EventEmitter {
         session.emitter.off('config_options', configHandler);
         session.emitter.off('commands', commandsHandler);
         session.emitter.off('title', titleHandler);
+        session.emitter.off('usage', usageHandler);
       };
     }
 

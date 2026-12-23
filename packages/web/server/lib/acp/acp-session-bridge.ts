@@ -17,20 +17,9 @@ import {
 } from './acp-protocol.js';
 import type { JsonValue } from '../event-stream/contracts.js';
 
-const ACP_MODEL_NORM: Record<string, string> = {
-  'gemini-3.8-flash': 'gemini-3.8-flash',
-  'gemini-3.8-flash-medium': 'gemini-3.8-flash',
-  'gemini-3.8-flash-high': 'gemini-3.8-flash',
-  'gemini-3.8-flash-low': 'gemini-3.8-flash',
-  'gemini-4-argon': 'gemini-4-argon',
-  'gemini-4-argon-medium': 'gemini-4-argon',
-  'gemini-4-argon-high': 'gemini-4-argon',
-  'gemini-4-argon-low': 'gemini-4-argon',
-  'claude-opus-5-5': 'claude-opus-5-5',
-  'claude-sonnet-5-5': 'claude-sonnet-5-5',
-};
-
-const ACP_VARIANTS = new Set(['low', 'medium', 'high']);
+const normalizeAcpVariant = (value: unknown): string | null => (
+  typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
+);
 
 const MAX_PERSISTED_TOOL_OUTPUT_CHARS = 32 * 1024;
 const SAVE_DEBOUNCE_MS = 250;
@@ -1663,7 +1652,7 @@ export class AcpSessionBridge extends EventEmitter {
       : typeof model === 'string'
         ? model
         : '';
-    const resolvedModel = ACP_MODEL_NORM[rawModel] || rawModel || defaultModel;
+    const resolvedModel = rawModel || defaultModel;
     const session: DynamicRecord = {
       id: sessionId,
       title: explicitTitle || `New ${folderLabel} Session`,
@@ -1737,11 +1726,14 @@ export class AcpSessionBridge extends EventEmitter {
     }
     if (Array.isArray(acpSession.availableModels)) {
       session.availableModels = acpSession.availableModels;
-      if (acpSession.availableModels.length > 0 && typeof this.runtime?.updateAgentModels === 'function') {
+    }
+    if ((Array.isArray(acpSession.availableModels) && acpSession.availableModels.length > 0) || (Array.isArray(acpSession.configOptions) && acpSession.configOptions.length > 0)) {
+      if (typeof this.runtime?.updateAgentModels === 'function') {
         this.runtime.updateAgentModels(
           session.agent || 'antigravity',
-          acpSession.availableModels,
+          Array.isArray(acpSession.availableModels) ? acpSession.availableModels : [],
           typeof acpSession.currentModelId === 'string' ? acpSession.currentModelId : undefined,
+          Array.isArray(acpSession.configOptions) ? acpSession.configOptions : undefined,
         );
       }
     }
@@ -1867,7 +1859,12 @@ export class AcpSessionBridge extends EventEmitter {
       }
     }
     if (!modelApplied && typeof this.runtime.setModel === 'function') {
-      await this.runtime.setModel(acpSessionId, baseModelId).catch(() => {});
+      try {
+        await this.runtime.setModel(acpSessionId, baseModelId);
+        if (session) session.currentModelId = baseModelId;
+      } catch (err) {
+        console.warn(`[acp-bridge] Failed to apply model "${baseModelId}" for ${acpSessionId}:`, err instanceof Error ? err.message : err);
+      }
     }
 
     if (variant) {
@@ -1884,7 +1881,12 @@ export class AcpSessionBridge extends EventEmitter {
         }
       }
       if (!thoughtApplied && typeof this.runtime.setModel === 'function') {
-        await this.runtime.setModel(acpSessionId, `${baseModelId}-${variant}`).catch(() => {});
+        try {
+          await this.runtime.setModel(acpSessionId, `${baseModelId}-${variant}`);
+          if (session) session.currentModelId = `${baseModelId}-${variant}`;
+        } catch (err) {
+          console.warn(`[acp-bridge] Failed to apply variant "${variant}" for ${acpSessionId}:`, err instanceof Error ? err.message : err);
+        }
       }
     }
   }
@@ -1896,14 +1898,14 @@ export class AcpSessionBridge extends EventEmitter {
     const defaultModel = this._getDefaultModelId(session.agent || 'antigravity');
     const modelObj = typeof model === 'object' && model !== null ? (model as DynamicRecord) : null;
     const modelId = typeof model === 'string' ? model : (typeof modelObj?.id === 'string' && modelObj.id ? modelObj.id : defaultModel);
-    const resolvedModel = ACP_MODEL_NORM[modelId] || modelId;
+    const resolvedModel = modelId;
     const providerID = (typeof modelObj?.providerID === 'string' && modelObj.providerID)
       || session.model?.providerID
       || cfg?.providerId
       || session.agent
       || 'antigravity';
     const rawVariant = typeof modelObj?.variant === 'string' ? modelObj.variant : null;
-    const variant = rawVariant && ACP_VARIANTS.has(rawVariant) ? rawVariant : null;
+    const variant = normalizeAcpVariant(rawVariant);
     session.model = { id: resolvedModel, providerID, ...(variant ? { variant } : {}) };
     session.time = session.time || {};
     session.time.updated = Date.now();
@@ -2314,7 +2316,7 @@ export class AcpSessionBridge extends EventEmitter {
     const cfg = this.getAgentConfig(sessionAgent);
     const providerID = session.model?.providerID || cfg?.providerId || sessionAgent;
     const rawModelId = session.model?.id || this._getDefaultModelId(sessionAgent);
-    const modelId = ACP_MODEL_NORM[rawModelId] || rawModelId;
+    const modelId = rawModelId;
     const parts: DynamicRecord[] = [];
 
     const assistantMsg: DynamicRecord = {
@@ -2457,8 +2459,8 @@ export class AcpSessionBridge extends EventEmitter {
       if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
 
       const rawModelId = session.model?.id || this._getDefaultModelId(session.agent || 'antigravity');
-      const baseModelId = ACP_MODEL_NORM[rawModelId] || rawModelId;
-      const variant = ACP_VARIANTS.has(session.model?.variant) ? session.model.variant : null;
+      const baseModelId = rawModelId;
+      const variant = normalizeAcpVariant(session.model?.variant);
       await this._applyRuntimeModelAndVariant(acpSession.sessionId, baseModelId, variant, session, directory);
 
       if (session.currentModeId) {
@@ -2506,9 +2508,46 @@ export class AcpSessionBridge extends EventEmitter {
         for (const notice of notices) this.emit('notice', { sessionID: sessionId, ...notice });
       }
 
+      const turnBaselineTokens = {
+        input: session.tokens?.input || 0,
+        output: session.tokens?.output || 0,
+        reasoning: session.tokens?.reasoning || 0,
+        cache: {
+          read: session.tokens?.cache?.read || 0,
+          write: session.tokens?.cache?.write || 0,
+        },
+      };
+      const normalizeUsageTokens = (usage: DynamicRecord) => ({
+        input: Number(usage.inputTokens ?? usage.input_tokens ?? usage.used ?? 0),
+        output: Number(usage.outputTokens ?? usage.output_tokens ?? 0),
+        reasoning: Number(usage.thoughtTokens ?? usage.thought_tokens ?? 0),
+        cache: {
+          read: Number(usage.cachedReadTokens ?? usage.cached_read_tokens ?? 0),
+          write: Number(usage.cachedWriteTokens ?? usage.cached_write_tokens ?? 0),
+        },
+      });
+      const applyTurnUsage = (rawUsage: DynamicRecord) => {
+        const tokens = normalizeUsageTokens(rawUsage);
+        assistantMsg.tokens = tokens;
+        session.tokens = {
+          input: turnBaselineTokens.input + tokens.input,
+          output: turnBaselineTokens.output + tokens.output,
+          reasoning: turnBaselineTokens.reasoning + tokens.reasoning,
+          cache: {
+            read: turnBaselineTokens.cache.read + tokens.cache.read,
+            write: turnBaselineTokens.cache.write + tokens.cache.write,
+          },
+        };
+      };
+
       abortCtrl.inPrompt = true;
       const promptResult = await this.runtime.prompt(acpSession.sessionId, promptBlocks, (chunk: DynamicRecord) => {
         if (abortCtrl.signal.aborted || abortCtrl.superseded) return;
+
+        if (chunk.type === 'usage' && chunk.usage && typeof chunk.usage === 'object') {
+          applyTurnUsage(chunk.usage as DynamicRecord);
+          return;
+        }
 
         if (this._applyAcpChunk(session, chunk, directory)) {
           return;
@@ -2846,22 +2885,7 @@ export class AcpSessionBridge extends EventEmitter {
       assistantMsg.finish = 'stop';
       const usage = promptResult?.usage as DynamicRecord | undefined;
       if (usage) {
-        const tokens = {
-          input: Number(usage.inputTokens || 0),
-          output: Number(usage.outputTokens || 0),
-          reasoning: Number(usage.thoughtTokens || 0),
-          cache: { read: Number(usage.cachedReadTokens || 0), write: Number(usage.cachedWriteTokens || 0) },
-        };
-        assistantMsg.tokens = tokens;
-        session.tokens = {
-          input: (session.tokens?.input || 0) + tokens.input,
-          output: (session.tokens?.output || 0) + tokens.output,
-          reasoning: (session.tokens?.reasoning || 0) + tokens.reasoning,
-          cache: {
-            read: (session.tokens?.cache?.read || 0) + tokens.cache.read,
-            write: (session.tokens?.cache?.write || 0) + tokens.cache.write,
-          },
-        };
+        applyTurnUsage(usage);
       }
       session.outcome = 'succeeded';
       session.time.idle = completedTime;

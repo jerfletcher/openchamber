@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpRuntime, DEFAULT_ACP_AGENTS, buildAgentArgs, resolveSalContext } from './acp-runtime.js';
+import { AcpRuntime, DEFAULT_ACP_AGENTS, buildAgentArgs } from './acp-runtime.js';
 import { AcpProtocolVersionMismatchError } from './acp-protocol.js';
 
 describe('AcpRuntime', () => {
@@ -489,121 +489,6 @@ rl.on('line', (line) => {
 });
 `;
 
-describe('AcpRuntime SAL context injection', () => {
-  const tempDirs = [];
-  const runtimes = [];
-
-  const makeTempFile = (name) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-sal-'));
-    tempDirs.push(dir);
-    return { dir, filePath: path.join(dir, name) };
-  };
-
-  const makeAgent = (id, capturePath) => ({
-    id,
-    providerId: id,
-    name: 'Mock Agent',
-    command: process.execPath,
-    args: ['-e', SESSION_NEW_CAPTURE_AGENT_SCRIPT, capturePath],
-    models: [],
-  });
-
-  afterAll(() => {
-    for (const runtime of runtimes) runtime.closeAll();
-    for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('injects _meta.antigravity.systemPrompt.append on session/new for antigravity when sal context resolves', async () => {
-    const { dir, filePath } = makeTempFile('session-new.json');
-    let seenCwd = null;
-    const runtime = new AcpRuntime({
-      agents: [makeAgent('antigravity', filePath)],
-      idleTtlMs: 0,
-      resolveSalContext: (cwd) => {
-        seenCwd = cwd;
-        return '<sal-context>soul</sal-context>';
-      },
-    });
-    runtimes.push(runtime);
-
-    const session = await runtime.createSession({ agentId: 'antigravity', cwd: dir });
-    const params = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-
-    expect(seenCwd).toBe(dir);
-    expect(params).toEqual({
-      cwd: dir,
-      _meta: {
-        antigravity: {
-          systemPrompt: {
-            append: '<sal-context>soul</sal-context>',
-          },
-        },
-      },
-    });
-
-    runtime.closeSession(session.sessionId);
-  });
-
-  it('omits _meta when sal context is unavailable and does not call resolver for non-antigravity agents', async () => {
-    const { dir, filePath: agyCapture } = makeTempFile('session-new-empty.json');
-    const agyRuntime = new AcpRuntime({
-      agents: [makeAgent('antigravity', agyCapture)],
-      idleTtlMs: 0,
-      resolveSalContext: () => null,
-    });
-    runtimes.push(agyRuntime);
-
-    const agySession = await agyRuntime.createSession({ agentId: 'antigravity', cwd: dir });
-    expect(JSON.parse(fs.readFileSync(agyCapture, 'utf8'))).toEqual({ cwd: dir });
-    agyRuntime.closeSession(agySession.sessionId);
-
-    const { filePath: otherCapture } = makeTempFile('session-new-other.json');
-    let called = false;
-    const otherRuntime = new AcpRuntime({
-      agents: [makeAgent('mock-acp', otherCapture)],
-      idleTtlMs: 0,
-      resolveSalContext: () => {
-        called = true;
-        return 'should-not-attach';
-      },
-    });
-    runtimes.push(otherRuntime);
-
-    const otherSession = await otherRuntime.createSession({ agentId: 'mock-acp', cwd: dir });
-    expect(called).toBe(false);
-    expect(JSON.parse(fs.readFileSync(otherCapture, 'utf8'))).toEqual({ cwd: dir });
-    otherRuntime.closeSession(otherSession.sessionId);
-  });
-
-  it('resolveSalContext prefers context render, falls back to self render, and returns null when binary is missing', () => {
-    const { dir, filePath: mockSal } = makeTempFile('mock-sal');
-    fs.writeFileSync(
-      mockSal,
-      '#!/bin/sh\nif [ "$1" = "context" ]; then echo "  <sal-context>with-skills</sal-context>  "; exit 0; fi\necho "fallback-self"\n',
-      { mode: 0o755 },
-    );
-    expect(resolveSalContext(dir, mockSal)).toBe('<sal-context>with-skills</sal-context>');
-
-    const { filePath: fallbackSal } = makeTempFile('mock-sal-fallback');
-    fs.writeFileSync(
-      fallbackSal,
-      '#!/bin/sh\nif [ "$1" = "context" ]; then exit 1; fi\necho "  <sal-context>self-only</sal-context>  "\n',
-      { mode: 0o755 },
-    );
-    expect(resolveSalContext(dir, fallbackSal)).toBe('<sal-context>self-only</sal-context>');
-
-    const { filePath: emptyContextSal } = makeTempFile('mock-sal-empty-context');
-    fs.writeFileSync(
-      emptyContextSal,
-      '#!/bin/sh\nif [ "$1" = "context" ]; then echo "   "; exit 0; fi\necho "<sal-context>self-fallback</sal-context>"\n',
-      { mode: 0o755 },
-    );
-    expect(resolveSalContext(dir, emptyContextSal)).toBe('<sal-context>self-fallback</sal-context>');
-
-    expect(resolveSalContext(dir, path.join(dir, 'does-not-exist'))).toBeNull();
-  });
-});
-
 const POOL_AGENT_SCRIPT = `
 const fs = require('node:fs');
 const readline = require('node:readline');
@@ -676,7 +561,6 @@ describe('AcpRuntime connection pooling for antigravity', () => {
         models: [],
       }],
       idleTtlMs: 0,
-      resolveSalContext: () => null,
     });
     runtimes.push(runtime);
 
