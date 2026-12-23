@@ -20,6 +20,7 @@ import { syncDebug } from "./debug"
 import { readUpstreamStream, type UpstreamStream } from "./upstream-stream"
 import { countSyncPerformance } from "./performance-diagnostics"
 import { createEventFlushClock } from "./event-flush-clock"
+import { loadAcpAgents } from "@/lib/acp/acp-agent-registry"
 import { coalesceKey, mergeCoalesced } from "./event-coalescing"
 import { globalEventWsQuery, messageStreamHeartbeatIntervalMs } from "./message-stream-heartbeat"
 import { acquireEventStreamWsAuthToken } from "./ws-auth-token"
@@ -255,6 +256,10 @@ export function classifyStreamPayload(payload: unknown, frameDirectory: string |
       const parsed = openchamberSpaceSetupSchema.safeParse(payload)
       return parsed.success ? { kind: "space-setup", spaceId: parsed.data.properties.spaceId } : NO_EVENTS
     }
+  }
+  if (type === "openchamber:acp-catalog-updated") {
+    void loadAcpAgents({ force: true }).catch(() => undefined)
+    return NO_EVENTS
   }
   const bridged = translateOpenchamberEvent(type, payload)
   if (bridged) return { kind: "events", events: [{ directory: frameDirectory ?? GLOBAL_EVENT_DIRECTORY, event: bridged }] }
