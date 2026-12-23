@@ -257,6 +257,7 @@ export class AcpSessionBridge extends EventEmitter {
 
     this.loadFromDisk();
     this.loadDeletedHistorical();
+    void this._initAntigravityOverlay();
 
     if (typeof this.runtime.on === 'function') {
       this.runtime.on('permission_request', (request: AcpPendingPermissionRecord) => this.handlePermissionRequest(request));
@@ -280,6 +281,47 @@ export class AcpSessionBridge extends EventEmitter {
     if (options.warmUpModels !== false && !isTestEnv && typeof this.runtime?.probeAgentModels === 'function') {
       void this.runtime.probeAgentModels('antigravity').catch(() => {});
     }
+  }
+
+  private _antigravityOverlay: unknown = null;
+  private _overlayInitPromise: Promise<void> | null = null;
+
+  private async _initAntigravityOverlay(): Promise<void> {
+    if (this._overlayInitPromise) return this._overlayInitPromise;
+    if (!process.env.OPENCHAMBER_ACP_OVERLAYS || !process.env.OPENCHAMBER_ACP_OVERLAYS.toLowerCase().includes('antigravity')) return;
+    this._overlayInitPromise = (async () => {
+      try {
+        const mod = await import('./overlays/index.js');
+        const host = {
+          getGeminiDb: () => this._getGeminiDb(),
+          getDefaultModelId: (agentId: string) => this._getDefaultModelId(agentId),
+          applyAutoTitle: (session: any, title: string, directory?: string) => this._applyAutoTitle(session, title, directory),
+          sanitizeSession: (session: any) => this._sanitizeSession(session),
+          isDeleted: (sessionId: string) => this.deletedHistoricalIds.has(sessionId),
+          recordDeletion: (sessionId: string) => { this.deletedHistoricalIds.add(sessionId); this.saveDeletedHistorical(); },
+          loadTranscriptMessages: (convId: string, sessionId: string) => this.loadTranscriptMessages(convId, sessionId),
+          sessions: this.sessions,
+        };
+        const registry = await mod.buildOverlayRegistry(host as never);
+        const overlay = registry.forAgent('antigravity');
+        if (overlay) this._antigravityOverlay = overlay;
+      } catch (e) {
+        console.warn('[acp-bridge] Failed to load Antigravity overlay:', e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return this._overlayInitPromise;
+  }
+
+  private _overlayCtx(): any {
+    return {
+      dataDir: this.dataDir,
+      getDefaultModelId: (agentId: string) => this._getDefaultModelId(agentId),
+      emitEvent: (payload: any, directory?: string) => this.emitEvent(payload, directory),
+      getSession: (sessionId: string) => this.sessions.get(sessionId),
+      listOwnedSessions: () => Array.from(this.sessions.values()),
+      isTurnActive: (sessionId: string) => this.activeTurns.has(sessionId),
+      saveSessionStore: () => this.saveToDisk(),
+    };
   }
 
   _getDefaultModelId(agentId = 'antigravity'): string {
@@ -314,6 +356,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _syncSessionTitleFromGeminiDb(session: DynamicRecord | null, directory?: string): boolean {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).history?.syncSessionTitle) { const r = (this._antigravityOverlay as any).history.syncSessionTitle(session, this._overlayCtx()); return Boolean(r); }
     if (!session || session.customTitle === true) return false;
     if (session.agent && session.agent !== 'antigravity') return false;
     const candidateConvIds: string[] = [];
@@ -537,6 +580,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _findUnlinkedSubagentConversationId(session: DynamicRecord, toolPart: DynamicRecord): string | undefined {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).subagents) return (this._antigravityOverlay as any).subagents.findUnlinkedChildExternalId(session, toolPart, this._overlayCtx());
     const parentConvId =
       (typeof session?.geminiConvId === 'string' && session.geminiConvId.trim())
       || (typeof session?.acpSessionId === 'string' && session.acpSessionId.trim())
@@ -596,6 +640,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   getGeminiHistorySessions(): DynamicRecord[] {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).history) return (this._antigravityOverlay as any).history.listHistoricalSessions(this._overlayCtx());
     const db = this._getGeminiDb();
     if (!db) return [];
     try {
@@ -841,6 +886,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   loadHistoricalSession(sessionId: string): DynamicRecord | null {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).history) return (this._antigravityOverlay as any).history.loadHistoricalSession(sessionId, this._overlayCtx());
     const rawConvId = sessionId.replace(/^ses_agy_/, '');
     const convId = rawConvId.replace(/[^a-zA-Z0-9_-]/g, '');
     if (!convId) return null;
@@ -900,6 +946,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   isHistoricalGeminiId(sessionId: unknown): boolean {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).history) return (this._antigravityOverlay as any).history.ownsSessionId(sessionId as string);
     if (typeof sessionId !== 'string') return false;
     const convId = sessionId.replace(/^ses_agy_/, '');
     const db = this._getGeminiDb();
@@ -1710,6 +1757,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _isChildSubagentRunning(session: DynamicRecord | null): boolean {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).subagents?.isChildRunning) return (this._antigravityOverlay as any).subagents.isChildRunning(session, this._overlayCtx());
     if (!session) return false;
     if (session.status === 'running') return true;
     const parentId = typeof session.parentID === 'string' ? session.parentID : '';
@@ -1740,6 +1788,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _startSubagentTail(childSessionId: string, parentSessionId: string, directory = 'global'): void {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).subagents?.startLiveTail) { (this._antigravityOverlay as any).subagents.startLiveTail(childSessionId, parentSessionId, directory, this._overlayCtx()); return; }
     if (!childSessionId.startsWith('ses_agy_')) return;
     if (this._subagentTails.has(childSessionId)) return;
     const session = this.sessions.get(childSessionId);
@@ -2039,6 +2088,7 @@ export class AcpSessionBridge extends EventEmitter {
     childSessionId: string,
     options: { finalDrain?: boolean; outcome?: 'succeeded' | 'failed' } = {},
   ): void {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).subagents?.stopLiveTail) { (this._antigravityOverlay as any).subagents.stopLiveTail(childSessionId, options); return; }
     const tail = this._subagentTails.get(childSessionId);
     if (!tail) return;
     if (options.finalDrain !== false) {
@@ -2090,6 +2140,7 @@ export class AcpSessionBridge extends EventEmitter {
   }
 
   _stopChildTailsForParent(parentSessionId: string, outcome: 'succeeded' | 'failed' = 'succeeded'): void {
+    if (this._antigravityOverlay && (this._antigravityOverlay as any).subagents?.stopChildTailsForParent) { (this._antigravityOverlay as any).subagents.stopChildTailsForParent(parentSessionId, outcome); return; }
     for (const [childId, tail] of Array.from(this._subagentTails.entries())) {
       if (tail.parentSessionId === parentSessionId) {
         this._stopSubagentTail(childId, { finalDrain: true, outcome });
