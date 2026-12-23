@@ -1,4 +1,5 @@
 import React from 'react';
+import { getAcpAgentLabel, loadAcpAgents, useAcpAgentIds } from '@/lib/acp/acp-agent-registry';
 import {
     fetchAcpSessionConfig,
     getAcpConfigOption,
@@ -9,7 +10,7 @@ import {
 import { useSessionUIStore } from '@/sync/session-ui-store';
 
 /**
- * ACP/Antigravity-specific model-picker behaviour for `ModelControls`.
+ * ACP-specific model-picker behaviour for `ModelControls`.
  * Kept out of the upstream component so merges only touch a few call sites.
  */
 
@@ -26,25 +27,30 @@ interface Params<P extends ProviderLike> {
     controlledSessionId: string | null | undefined;
 }
 
-const KNOWN_ACP_PROVIDER_IDS = new Set(['antigravity', 'claude-code']);
-
 export function useAcpModelControls<P extends ProviderLike>({ providers, currentAgentName, hasSelection, controlledSessionId }: Params<P>) {
-    const dedicatedAgentProviderId = React.useMemo(() => {
-        if (!currentAgentName) return null;
-        if (KNOWN_ACP_PROVIDER_IDS.has(currentAgentName)) return currentAgentName;
-        const match = providers.find((p) => p.id === currentAgentName);
-        return match ? match.id : null;
-    }, [currentAgentName, providers]);
-    const isAntigravityAgent = Boolean(dedicatedAgentProviderId);
+    const acpAgentIds = useAcpAgentIds();
+
+    React.useEffect(() => {
+        void loadAcpAgents();
+    }, []);
+
     // Controlled selections never restore from the main session or its history.
     const currentSessionId = useSessionUIStore((s) => hasSelection ? null : s.currentSessionId);
     const acpSessionId = hasSelection ? controlledSessionId ?? null : currentSessionId;
     const acpConfig = useAcpSessionConfig(acpSessionId);
 
+    const dedicatedAgentProviderId = React.useMemo(() => {
+        if (!currentAgentName) return null;
+        if (acpAgentIds.has(currentAgentName)) return currentAgentName;
+        const match = providers.find((p) => p.id === currentAgentName);
+        return match ? match.id : null;
+    }, [acpAgentIds, currentAgentName, providers]);
+    const isAcpAgent = Boolean(dedicatedAgentProviderId) || Boolean(acpConfig?.loaded);
+
     React.useEffect(() => {
-        if (!acpSessionId || !isAntigravityAgent) return;
+        if (!acpSessionId || !isAcpAgent) return;
         void fetchAcpSessionConfig(acpSessionId);
-    }, [acpSessionId, isAntigravityAgent]);
+    }, [acpSessionId, isAcpAgent]);
 
     const acpModelOption = React.useMemo(() => getAcpConfigOption(acpConfig, 'model'), [acpConfig]);
     const acpThoughtOption = React.useMemo(() => getAcpConfigOption(acpConfig, 'thought_level'), [acpConfig]);
@@ -60,10 +66,10 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
                 if (matched.length > 0) return matched;
             }
             // Keep ACP-only providers out of normal OpenCode agents' model pickers.
-            return providers.filter((p) => !KNOWN_ACP_PROVIDER_IDS.has(p.id));
+            return providers.filter((p) => !acpAgentIds.has(p.id));
         })();
 
-        if (!isAntigravityAgent || !acpConfig) return baseProviders;
+        if (!isAcpAgent || !acpConfig) return baseProviders;
 
         const liveModelsSource = acpModelOption?.options && acpModelOption.options.length > 0
             ? acpModelOption.options.map((opt) => ({ id: opt.value, name: opt.name }))
@@ -71,7 +77,7 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
 
         if (!liveModelsSource || liveModelsSource.length === 0) return baseProviders;
 
-        const targetId = dedicatedAgentProviderId || 'antigravity';
+        const targetId = dedicatedAgentProviderId || currentAgentName || 'acp';
         const existingProvider = baseProviders.find((p) => p.id === targetId);
         const existingById = new Map((existingProvider?.models ?? []).map((m) => [m.id, m]));
         const thoughtVariants = acpThoughtValues.length > 0
@@ -91,22 +97,23 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
         if (existingProvider) {
             return baseProviders.map((p) => (p.id === targetId ? { ...p, models: mergedModels } : p));
         }
+        const label = getAcpAgentLabel(targetId) ?? targetId;
         return [
-            { id: targetId, name: 'Antigravity', models: mergedModels } as unknown as P,
+            { id: targetId, name: label, models: mergedModels } as unknown as P,
             ...baseProviders,
         ];
-    }, [acpConfig, acpModelOption?.options, acpThoughtValues, dedicatedAgentProviderId, isAntigravityAgent, providers]);
+    }, [acpAgentIds, acpConfig, acpModelOption?.options, acpThoughtValues, currentAgentName, dedicatedAgentProviderId, isAcpAgent, providers]);
 
     /** Scope favourite/recent lists so ACP and OpenCode models never mix. */
     const scopeModelList = React.useCallback(<M extends { providerID: string }>(list: M[]): M[] => (
         dedicatedAgentProviderId
             ? list.filter((m) => m.providerID === dedicatedAgentProviderId)
-            : list.filter((m) => !KNOWN_ACP_PROVIDER_IDS.has(m.providerID))
-    ), [dedicatedAgentProviderId]);
+            : list.filter((m) => !acpAgentIds.has(m.providerID))
+    ), [acpAgentIds, dedicatedAgentProviderId]);
 
     /** Push a picked thought-level variant to the ACP session. */
     const syncVariantPick = (variant: string | undefined | null) => {
-        if (isAntigravityAgent && acpSessionId && variant && acpThoughtOption) {
+        if (isAcpAgent && acpSessionId && variant && acpThoughtOption) {
             void updateAcpConfigOption(acpSessionId, 'thought_level', variant).catch((err) => {
                 console.warn('[acp] Failed to update thought_level:', err);
             });
@@ -115,7 +122,7 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
 
     /** Push a picked model to the ACP session. */
     const syncModelPick = (pickedSessionId: string | null | undefined, providerId: string, modelId: string) => {
-        if (isAntigravityAgent && pickedSessionId && providerId === dedicatedAgentProviderId) {
+        if (isAcpAgent && pickedSessionId && (!dedicatedAgentProviderId || providerId === dedicatedAgentProviderId)) {
             const applyRemote = acpModelOption
                 ? updateAcpConfigOption(pickedSessionId, 'model', modelId)
                 : updateAcpSessionModel(pickedSessionId, modelId);
@@ -132,7 +139,7 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
         agents: Array<{ name: string; model?: { id?: string; modelID?: string } | null }>,
     ): { providerId: string; modelId: string } | null => {
         const dedicatedProvider = providers.find((p) => p.id === agentName);
-        const targetProviderId = dedicatedProvider?.id || (agentName === 'antigravity' ? 'antigravity' : null);
+        const targetProviderId = dedicatedProvider?.id || (acpAgentIds.has(agentName) ? agentName : null);
         if (!targetProviderId || currentProviderId === targetProviderId) return null;
         const agentDef = agents.find((a) => a.name === agentName);
         const modelId = agentDef?.model?.id
@@ -140,10 +147,10 @@ export function useAcpModelControls<P extends ProviderLike>({ providers, current
             || dedicatedProvider?.models?.[0]?.id
             || '';
         return modelId ? { providerId: targetProviderId, modelId } : null;
-    }, [providers]);
+    }, [acpAgentIds, providers]);
 
     return {
-        isAntigravityAgent,
+        isAcpAgent,
         currentSessionId,
         acpThoughtValues,
         effectiveProviders,

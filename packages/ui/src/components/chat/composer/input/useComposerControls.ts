@@ -13,13 +13,7 @@ import type { useComposerSelection } from './useComposerSelection';
 import { useChatSurfaceMode } from '../../useChatSurfaceMode';
 import { abortShortcutReachesComposer, isTouchOnlyInput } from '../../composer/state/abortShortcutReach';
 import React from 'react';
-import {
-    fetchAcpSessionConfig,
-    getAcpConfigOption,
-    updateAcpConfigOption,
-    updateAcpSessionMode,
-    useAcpSessionConfig,
-} from '@/sync/acp-config';
+import { useAcpComposerControls } from '@/components/acp/useAcpComposerControls';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSessionGoalArmStore } from '@/stores/useSessionGoalArmStore';
 import { useBtwStore } from '@/stores/useBtwStore';
@@ -145,60 +139,16 @@ export function useComposerControls({
 
     const isPermissionAutoAcceptInteractive = Boolean(permissionScopeSessionId || newSessionDraftOpen);
 
-    const acpConfig = useAcpSessionConfig(permissionScopeSessionId);
-    const isAcpSession = currentProviderId === 'antigravity'
-        || currentAgentName === 'antigravity'
-        || Boolean(acpConfig?.loaded);
-
-    React.useEffect(() => {
-        if (!permissionScopeSessionId || !isAcpSession) return;
-        void fetchAcpSessionConfig(permissionScopeSessionId);
-    }, [isAcpSession, permissionScopeSessionId]);
-
-    const acpModeOption = React.useMemo(() => getAcpConfigOption(acpConfig, 'mode'), [acpConfig]);
-    const acpModeOptions = React.useMemo(() => {
-        if (acpModeOption?.options && acpModeOption.options.length > 0) {
-            return acpModeOption.options.map((opt) => ({
-                id: opt.value,
-                name: opt.name,
-                description: opt.description,
-            }));
-        }
-        if (acpConfig?.availableModes && acpConfig.availableModes.length > 0) {
-            return acpConfig.availableModes.map((mode) => ({
-                id: mode.id,
-                name: mode.name,
-                description: mode.description,
-            }));
-        }
-        return [];
-    }, [acpConfig?.availableModes, acpModeOption?.options]);
-
-    const currentAcpModeId = acpModeOption?.currentValue
-        ?? acpConfig?.currentModeId
-        ?? acpModeOptions[0]?.id
-        ?? null;
-
-    const handleSelectAcpMode = React.useCallback((modeId: string) => {
-        if (!permissionScopeSessionId) {
-            toast.error(t('chat.chatInput.toast.openSessionFirst'));
-            return;
-        }
-        const update = acpModeOption
-            ? updateAcpConfigOption(permissionScopeSessionId, 'mode', modeId)
-            : updateAcpSessionMode(permissionScopeSessionId, modeId);
-        void update.catch((error) => {
-            const message = error instanceof Error ? error.message : t('chat.chatInput.toast.togglePermissionAutoAcceptFailed');
-            toast.error(message);
-        });
-    }, [acpModeOption, permissionScopeSessionId, t]);
+    const { acpMode, cycleAcpMode } = useAcpComposerControls({
+        sessionId: permissionScopeSessionId,
+        currentProviderId,
+        currentAgentName,
+        t,
+    });
 
     const handlePermissionModeCycle = React.useCallback(() => {
         const cycle = () => {
-            if (isAcpSession && acpModeOptions.length > 0) {
-                const currentIdx = acpModeOptions.findIndex((opt) => opt.id === currentAcpModeId);
-                const nextOpt = acpModeOptions[(currentIdx + 1) % acpModeOptions.length];
-                if (nextOpt) handleSelectAcpMode(nextOpt.id);
+            if (cycleAcpMode()) {
                 return;
             }
             if (isBtwActive && !btwSessionId && currentSessionId) {
@@ -245,10 +195,7 @@ export function useComposerControls({
     }, [
         permissionModesLock,
         effectiveDirectory,
-        acpModeOptions,
-        currentAcpModeId,
-        handleSelectAcpMode,
-        isAcpSession,
+        cycleAcpMode,
         newSessionDraftOpen,
         permissionMode,
         permissionScopeSessionId,
@@ -261,15 +208,6 @@ export function useComposerControls({
         setSessionMode,
         t,
     ]);
-
-    const acpMode = React.useMemo(
-        () => (isAcpSession && acpModeOptions.length > 0 ? {
-            options: acpModeOptions,
-            currentModeId: currentAcpModeId,
-            onSelectMode: handleSelectAcpMode,
-        } : null),
-        [acpModeOptions, currentAcpModeId, handleSelectAcpMode, isAcpSession],
-    );
 
     useKeybind('toggle_permission_auto_accept', () => {
         if (!isPermissionAutoAcceptInteractive || isPromptHistorySearchOpen) return false;

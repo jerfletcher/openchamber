@@ -7,9 +7,9 @@ export function acpAssistantFields(info: {
 }) {
   const acpNotices = (info as { acpNotices?: AssistantMessage["acpNotices"] }).acpNotices
   return {
-    agent: info.agent ?? "antigravity",
-    providerID: info.model?.providerID ?? "antigravity",
-    modelID: info.model?.id ?? "gemini-3.8-flash",
+    agent: info.agent ?? "acp",
+    providerID: info.model?.providerID ?? "acp",
+    modelID: info.model?.id ?? "",
     variant: info.model?.variant,
     acpNotices: Array.isArray(acpNotices) && acpNotices.length > 0 ? acpNotices : undefined,
   }
