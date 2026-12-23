@@ -2,7 +2,6 @@ import { registerOpenCodeProxy } from '../opencode/proxy.js';
 import type { OpenCodeProxyDependencies } from '../opencode/proxy.js';
 import { holdSessionLocationDuringMove } from '../openchamber-sessions/session-location-gate.js';
 import { pathLooksUserConfigured, mergePathValues } from '../opencode/path-utils.js';
-import { getAcpSessionBridge } from '../acp/acp-session-bridge.js';
 import type { Application } from '../shared/http-contracts.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import { isString } from '../shared/object-guards.js';
@@ -29,6 +28,7 @@ interface ServerUtilsDependencies extends Pick<OpenCodeProxyDependencies,
   getMergeSpaceSessionList?: (() => NonNullable<OpenCodeProxyDependencies['mergeSpaceSessionList']> | null) | null;
   getSpaceEventHub?: (() => NonNullable<OpenCodeProxyDependencies['spaceEventHub']> | null) | null;
   getGlobalEventHub?: (() => NonNullable<OpenCodeProxyDependencies['globalEventHub']> | null) | null;
+  getAcpSessionBridge?: (() => OpenCodeProxyDependencies['acpSessionBridge']) | null;
   readWorktreeBootstrapStatus: NonNullable<OpenCodeProxyDependencies['readWorktreeBootstrapStatus']>;
 }
 
@@ -68,6 +68,7 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
     machineAwareHostLimit,
     getSpaceEventHub = null,
     getGlobalEventHub = null,
+    getAcpSessionBridge = null,
     hiddenSessions = null,
     getStoredSessionState = null,
     openCodeTrust = null,
@@ -252,7 +253,7 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
       ...(machineAwareHostLimit && { machineAwareHostLimit }),
       spaceEventHub: isCallback(getSpaceEventHub) ? getSpaceEventHub() : null,
       globalEventHub: isCallback(getGlobalEventHub) ? getGlobalEventHub() : null,
-      acpSessionBridge: getAcpSessionBridge(),
+      acpSessionBridge: (isCallback(getAcpSessionBridge) ? getAcpSessionBridge() : null) ?? null,
       hiddenSessions,
       openCodeTrust,
       mcpOAuthSignIn,

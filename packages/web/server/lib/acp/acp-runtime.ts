@@ -156,6 +156,16 @@ interface PooledAcpConnection {
  * The flag an agent needs to run without asking for permission. It is appended
  * only when the agent's own setting turns it on — see `buildAgentArgs`.
  */
+const ACP_CLIENT_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version?: unknown };
+    if (typeof pkg.version === 'string' && pkg.version.trim().length > 0) return pkg.version.trim();
+  } catch {
+    // Fall back to the monorepo version when package.json is unavailable in bundled output.
+  }
+  return '2.11.1';
+})();
+
 export const SKIP_PERMISSIONS_FLAG = '--dangerously-skip-permissions';
 
 /**
@@ -177,7 +187,7 @@ export function buildAgentArgs(agent?: { args?: string[]; skipPermissions?: bool
 export function resolveBinaryPath(command: string): string {
   if (path.isAbsolute(command) && fs.existsSync(command)) return command;
   const commonPaths = [
-    path.join(process.env.HOME || '/home/jeremy', '.local', 'bin', command),
+    path.join(process.env.HOME || os.homedir(), '.local', 'bin', command),
     path.join('/usr/local/bin', command),
     path.join('/usr/bin', command),
   ];
@@ -421,7 +431,7 @@ export class AcpRuntime extends EventEmitter {
             await conn.request('initialize', {
               protocolVersion: ACP_PROTOCOL_VERSION,
               clientCapabilities: { elicitation: { form: {} } },
-              clientInfo: { name: 'openchamber', title: 'OpenChamber', version: '2.6.1' },
+              clientInfo: { name: 'openchamber', title: 'OpenChamber', version: ACP_CLIENT_VERSION },
             });
             const sessionResult = await conn.request('session/new', {
               cwd: effectiveCwd,
@@ -630,7 +640,7 @@ export class AcpRuntime extends EventEmitter {
         clientCapabilities: {
           elicitation: { form: {} },
         },
-        clientInfo: { name: 'openchamber', title: 'OpenChamber', version: '2.6.1' },
+        clientInfo: { name: 'openchamber', title: 'OpenChamber', version: ACP_CLIENT_VERSION },
       })) as Record<string, unknown> | null;
 
       if (initResult?.protocolVersion !== ACP_PROTOCOL_VERSION) {
@@ -717,7 +727,7 @@ export class AcpRuntime extends EventEmitter {
 
     let effectiveCwd = cwd;
     if (!effectiveCwd || !fs.existsSync(effectiveCwd)) {
-      effectiveCwd = process.env.HOME || '/home/jeremy';
+      effectiveCwd = process.env.HOME || os.homedir();
     }
 
     const { entry, poolKey, poolRef, init } = await this.acquireConnection(agent, effectiveCwd);

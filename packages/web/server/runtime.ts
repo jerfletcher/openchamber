@@ -45,6 +45,7 @@ import {
 import { prepareNotificationLastMessage } from './lib/notifications/index.js';
 import { registerTtsRoutes } from './lib/tts/routes.js';
 import { wireAcpBridge, registerAcpBridgeRoutes } from './lib/acp/acp-runtime-wiring.js';
+import { createAcpKnowledgeAdapter, isExternalAcpSession } from './lib/acp/acp-knowledge-adapter.js';
 import { detectSayTtsCapability } from './lib/tts/capability-runtime.js';
 import { createTerminalRuntime } from './lib/terminal/runtime.js';
 import { createDictationRuntime } from './lib/dictation/runtime.js';
@@ -1187,7 +1188,11 @@ const globalMessageStreamHub = createGlobalMessageStreamHub({
   upstreamStallTimeoutMs: getUpstreamStallTimeoutMs,
   deltaCoalesceWindowMs: resolveDeltaCoalesceWindowMs(),
 });
-wireAcpBridge({ eventHub: globalMessageStreamHub, uiBroadcaster: broadcastOpenChamberUiEvent });
+const ACP_ENABLED = !['false', '0'].includes(String(process.env.OPENCHAMBER_ACP_ENABLED ?? '').trim().toLowerCase());
+const acpSessionBridge = ACP_ENABLED
+  ? wireAcpBridge({ eventHub: globalMessageStreamHub, uiBroadcaster: broadcastOpenChamberUiEvent })
+  : null;
+const acpKnowledgeAdapter = ACP_ENABLED ? createAcpKnowledgeAdapter() : null;
 
 const sessionIndexRuntime = createSessionIndexRuntime({ buildOpenCodeUrl, getOpenCodeAuthHeaders, globalEventHub: globalMessageStreamHub, hiddenSessions, observeHidden: sessionLead.observeReview, readArchiveOverlay: () => openChamberSessionService.archiveStore.getAll({ requireComplete: true }) });
 const routingRuntime = createRoutingRuntime({
@@ -1523,6 +1528,7 @@ const serverUtilsRuntime = createServerUtilsRuntime({
   machineAwareHostLimit,
   getSpaceEventHub: () => (spacesHost ? globalMessageStreamHub : null),
   getGlobalEventHub: () => globalMessageStreamHub,
+  getAcpSessionBridge: () => acpSessionBridge,
   hiddenSessions,
   openCodeTrust,
   mcpOAuthSignIn,
@@ -1645,7 +1651,7 @@ const bootstrapRuntime = createBootstrapRuntime({
   registerCommonRequestMiddleware,
   registerAuthAndAccessRoutes,
   registerTtsRoutes,
-  registerAcpRoutes: registerAcpBridgeRoutes,
+  registerAcpRoutes: ACP_ENABLED ? registerAcpBridgeRoutes : () => {},
   registerNotificationRoutes,
   registerOpenChamberRoutes,
   registerAgentToolRoutes: (app, options) => {
@@ -1993,6 +1999,7 @@ const openChamberSessionService = createOpenChamberSessionService({
   waitForOpenCodeReady,
   emitSessionCreatedEvent,
   sessionKnowledgeRuntime,
+  acpBridge: acpSessionBridge,
   worktreeBootstrapStore,
   hydrateWorktreeCheckout: featureRoutesRuntime.hydrateBoundCheckout,
   createChangeRequestWorktree: featureRoutesRuntime.createChangeRequestWorktree,
@@ -2806,6 +2813,8 @@ async function main(options: WebUiServerOptions = {}) {
     agentMemoryRuntime,
     isAgentMemoryEnabled,
     sessionKnowledgeRuntime,
+    isExternalSession: ACP_ENABLED ? (sessionId: string) => isExternalAcpSession(sessionId, acpSessionBridge) : undefined,
+    externalSessionKnowledge: acpKnowledgeAdapter,
     scheduledTasksRuntime,
     scheduledTaskService,
     openChamberSessionService,

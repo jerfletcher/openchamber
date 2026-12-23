@@ -200,6 +200,8 @@ type RouteDependencies =
     agentMemoryRuntime: Parameters<typeof registerAgentMemoryRoutes>[1]['agentMemoryRuntime'];
     isAgentMemoryEnabled: NonNullable<Parameters<typeof registerAgentMemoryRoutes>[1]['isAgentMemoryEnabled']>;
     sessionKnowledgeRuntime: Parameters<typeof registerSessionKnowledgeRoutes>[1]['sessionKnowledgeRuntime'];
+    isExternalSession?: Parameters<typeof registerSessionKnowledgeRoutes>[1]['isExternalSession'];
+    externalSessionKnowledge?: Parameters<typeof registerSessionKnowledgeRoutes>[1]['externalSessionKnowledge'];
     openChamberSessionService: NonNullable<SessionOptions['sessionService']>;
     openChamberControlService: Parameters<typeof registerOpenChamberControlRoutes>[1]['controlService'] & Pick<NonNullable<GuestOptions['workflowReads']>, 'resolveSessionDirectory'>;
     sessionFoldersStore?: SessionFoldersStore; sessionDraftsStore?: ReturnType<typeof createSessionDraftsStore>;
@@ -375,6 +377,8 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       agentMemoryRuntime,
       isAgentMemoryEnabled,
       sessionKnowledgeRuntime,
+      isExternalSession,
+      externalSessionKnowledge = null,
       scheduledTasksRuntime,
       scheduledTaskService,
       openChamberSessionService,
@@ -938,7 +942,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     });
     registerProjectSetupRoutes(app, { projectConfigRuntime });
     registerAgentMemoryRoutes(app, { agentMemoryRuntime, isAgentMemoryEnabled });
-    registerSessionKnowledgeRoutes(app, { sessionKnowledgeRuntime });
+    registerSessionKnowledgeRoutes(app, { sessionKnowledgeRuntime, isExternalSession, externalSessionKnowledge });
     registerMessageSearchRoutes(app, { messageSearchRuntime });
     registerSessionTodosRoutes(app, { sessionTodosRuntime });
     registerUsageHistoryRoutes(app, { usageHistoryRuntime });

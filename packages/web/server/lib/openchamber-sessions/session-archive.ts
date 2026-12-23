@@ -6,7 +6,6 @@ import type { Application, Response } from '../shared/http-contracts.js';
 import { hasMessage, hasTag } from './contracts.js';
 import type { createArchiveStore } from './archive-store.js';
 import type { SessionClient } from './opencode-client-contract.js';
-import { getAcpSessionBridge } from '../acp/acp-session-bridge.js';
 
 export interface AcpArchiveBridge {
   isAcpSession?: (sessionID: string) => boolean;
@@ -63,11 +62,11 @@ export interface OpenCodeSessionArchive {
   stopShells: (sessionID: string) => void;
 }
 
-export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientFor: (directory?: string) => SessionClient; acpBridge?: AcpArchiveBridge }): OpenCodeSessionArchive => {
+export const createOpenCodeSessionArchive = ({ clientFor, acpBridge = null }: { clientFor: (directory?: string) => SessionClient; acpBridge?: AcpArchiveBridge | null }): OpenCodeSessionArchive => {
   const archivedShells = createArchivedSessionShellStop(clientFor);
   return {
   setArchived: async (sessionID, archived) => {
-    const bridge = acpBridge ?? getAcpSessionBridge();
+    const bridge = acpBridge;
     if (bridge?.isAcpSession?.(sessionID)) {
       const updated = bridge.updateSession(sessionID, { archived });
       if (!updated) {
@@ -90,7 +89,7 @@ export const createOpenCodeSessionArchive = ({ clientFor, acpBridge }: { clientF
     }
   },
   readArchivedAt: async (sessionID, { signal } = {}) => {
-    const bridge = acpBridge ?? getAcpSessionBridge();
+    const bridge = acpBridge;
     if (bridge?.isAcpSession?.(sessionID)) {
       const session = bridge.getSession(sessionID);
       if (!session) return undefined;

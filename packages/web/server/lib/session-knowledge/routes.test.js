@@ -2,9 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import express from 'express';
 import request from 'supertest';
 import { registerSessionKnowledgeRoutes } from './routes.js';
+import { createAcpKnowledgeAdapter, isExternalAcpSession } from '../acp/acp-knowledge-adapter.js';
 
 const summary = { notes: [], plans: [], memory: { global: 0, project: 0 } };
-const createApp = (overrides = {}) => {
+const createApp = (overrides = {}, extraDeps = {}) => {
   const app = express();
   registerSessionKnowledgeRoutes(app, {
     sessionKnowledgeRuntime: {
@@ -14,6 +15,7 @@ const createApp = (overrides = {}) => {
       setPin: async () => ({ notes: [], plans: [] }),
       ...overrides,
     },
+    ...extraDeps,
   });
   return app;
 };
@@ -89,5 +91,40 @@ describe('session knowledge routes', () => {
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: failure?.message ?? 'Unable to update pin' });
     }
+  });
+
+  test('bypasses OpenCode RPC for external ACP sessions across all session-knowledge routes', async () => {
+    const rpcCalls = [];
+    const app = createApp({
+      sync: async (...args) => { rpcCalls.push(['sync', ...args]); return true; },
+      collectSummaryForSession: async (...args) => { rpcCalls.push(['summary', ...args]); return summary; },
+      setPin: async (...args) => { rpcCalls.push(['pin', ...args]); return { notes: ['n1'], plans: [] }; },
+    }, {
+      isExternalSession: (sessionId) => isExternalAcpSession(sessionId),
+      externalSessionKnowledge: createAcpKnowledgeAdapter(),
+    });
+    app.post('/api/session/:sessionId/agent', (_req, res) => { res.status(204).end(); });
+
+    const syncRes = await request(app).post('/api/session-knowledge/sync')
+      .send({ sessionId: 'ses_agy_test', directory: '/project' });
+    expect(syncRes.status).toBe(200);
+    expect(syncRes.body).toEqual({ synced: false, skipped: 'acp-session' });
+
+    const agentRes = await request(app).post('/api/session/ses_agy_test/agent')
+      .set('x-opencode-directory', encodeURIComponent('/project'))
+      .send({ agent: 'plan' });
+    expect(agentRes.status).toBe(204);
+
+    const summaryRes = await request(app).get('/api/session-knowledge/summary')
+      .query({ directory: '/project', sessionId: 'ses_agy_test' });
+    expect(summaryRes.status).toBe(200);
+    expect(summaryRes.body).toEqual({ notes: [], plans: [], memory: { global: 0, project: 0 } });
+
+    const pinRes = await request(app).post('/api/session-knowledge/pin')
+      .send({ sessionId: 'ses_agy_test', directory: '/project', kind: 'note', id: 'n1', pinned: true });
+    expect(pinRes.status).toBe(200);
+    expect(pinRes.body).toEqual({ pins: null });
+
+    expect(rpcCalls).toEqual([]);
   });
 });

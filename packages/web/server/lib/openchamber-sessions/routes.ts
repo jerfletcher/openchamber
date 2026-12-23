@@ -30,7 +30,7 @@ import { OpenChamberControlError, asControlError, controlErrorFields, type Contr
 import { readObjective, writeObjective } from '../session-goal/objectives.js';
 import { worktreeSetupOf } from '../projects/worktree-setup.js';
 import { createArchiveStore } from './archive-store.js';
-import { createOpenCodeSessionArchive, createSessionArchive, registerArchivedSessionDeleteRoute } from './session-archive.js';
+import { createOpenCodeSessionArchive, createSessionArchive, registerArchivedSessionDeleteRoute, type AcpArchiveBridge } from './session-archive.js';
 import { applyForkInheritance, listForkMessages } from './fork-inheritance.js';
 import { assertOpenCodeDirectoryTrusted, createOpenCodeClient as defaultCreateOpenCodeClient, type DirectoryTrustCheck } from './opencode-client.js';
 import { createSessionMetadataStore, createOpenCodeSessionMetadata, isSessionNotFound, type SessionMetadata, type MetadataDecider } from './session-metadata-store.js';
@@ -127,6 +127,7 @@ export interface SessionServiceDependencies {
   dataDir?: string | null;
   archiveStore?: ReturnType<typeof createArchiveStore> | null;
   openCodeArchive?: Parameters<typeof createSessionArchive>[0]['openCode'] | null;
+  acpBridge?: AcpArchiveBridge | null;
   sessionMetadataStore?: MetadataStore | null;
   persistSessionMetadata?: MetadataStore['setSessionMetadata'] | null;
   updateSessionMetadata?: MetadataStore['updateSessionMetadata'] | null;
@@ -591,6 +592,7 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
     dataDir = null,
     archiveStore: injectedArchiveStore = null,
     openCodeArchive: injectedOpenCodeArchive = null,
+    acpBridge = null,
     sessionMetadataStore: injectedSessionMetadataStore = null,
     persistSessionMetadata = null,
     updateSessionMetadata = null,
@@ -643,7 +645,7 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
   };
   const sessionArchive = createSessionArchive({
     store: archiveStore,
-    openCode: injectedOpenCodeArchive || createOpenCodeSessionArchive({ clientFor }),
+    openCode: injectedOpenCodeArchive || createOpenCodeSessionArchive({ clientFor, acpBridge }),
     announce: broadcastArchived,
   });
 

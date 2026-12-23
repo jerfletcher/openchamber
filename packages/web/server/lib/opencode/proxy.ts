@@ -30,7 +30,7 @@ import type { OpenCodeTrust, OpenCodeTrustAnswer } from '../opencode-trust/index
 import type { createHiddenSessionRegistry } from './hidden-sessions.js';
 import type { createMcpOAuthSignIn } from './mcp-oauth.js';
 import type { createGlobalMessageStreamHub } from '../event-stream/global-hub.js';
-import { acpSessionIdFromRequest, attachAcpEventHub, mergeAcpSessionListForRequest, registerAcpProxyRoutes, subscribeAcpProxyEvents } from '../acp/acp-proxy-wrapper.js';
+import { attachAcpEventHub, mergeAcpSessionListForRequest, registerAcpProxyRoutes, subscribeAcpProxyEvents } from '../acp/acp-proxy-wrapper.js';
 import type { AcpSessionBridgeProxy } from '../acp/acp-proxy-wrapper.js';
 export type { AcpSessionBridgeProxy } from '../acp/acp-proxy-wrapper.js';
 import { readStoredSessionState, withoutRetiredMetadataKeys, withStoredSessionState } from './stored-session-state.js';
@@ -1093,7 +1093,6 @@ export const registerOpenCodeProxy = (app: Application, deps: OpenCodeProxyDepen
   // A client that asks for it gets message pages with finished tool results
   // shelled (see message-shells.js); anyone else reaches OpenCode untouched.
   app.get('/api/session/:sessionID/message', async function forwardMessageListRequest(req, res, next) {
-    const sessionID = acpSessionIdFromRequest(req);
     const keepWhole = parsePartShellsHeader(req.get(PART_SHELLS_HEADER));
     if (!keepWhole) return next();
     try {

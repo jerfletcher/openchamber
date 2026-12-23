@@ -20,12 +20,38 @@ const directoryHeader = (header: string | undefined) => {
   }
 };
 
+export interface ExternalSessionKnowledgeAdapter {
+  sync: (
+    sessionId: string,
+    directory: string,
+    options?: { responseStyleInstruction?: string | null | undefined; nextAgent?: string | undefined },
+  ) => Promise<{ synced: boolean; skipped?: string | undefined }>;
+  collectSummary?: (
+    sessionId: string,
+    directory: string,
+  ) => Promise<{
+    notes: Array<{ id: string; body: string }>;
+    plans: Array<{ id: string; title: string }>;
+    memory: { global: number; project: number };
+  }>;
+  setPin?: (
+    sessionId: string,
+    directory: string,
+    kind: 'note' | 'plan',
+    id: string,
+    pinned: boolean,
+  ) => Promise<{ notes: string[]; plans: string[] } | null>;
+}
+
 export interface SessionKnowledgeRouteDependencies {
   sessionKnowledgeRuntime: Pick<ReturnType<typeof createSessionKnowledgeRuntime>, 'sync' | 'collectSummaryForSession' | 'collectSummary' | 'setPin'>;
+  isExternalSession?: ((sessionId: string) => boolean) | undefined;
+  externalSessionKnowledge?: ExternalSessionKnowledgeAdapter | null | undefined;
 }
 
 export const registerSessionKnowledgeRoutes = (app: Application, dependencies: SessionKnowledgeRouteDependencies) => {
-  const { sessionKnowledgeRuntime } = dependencies;
+  const { sessionKnowledgeRuntime, isExternalSession, externalSessionKnowledge = null } = dependencies;
+  const checkExternalSession = (sessionId: string) => Boolean(sessionId && isExternalSession?.(sessionId));
 
   app.post('/api/session-knowledge/sync', parseJsonBody, async (req, res) => {
     const body = isRecord(req.body) ? req.body : {};
@@ -36,6 +62,12 @@ export const registerSessionKnowledgeRoutes = (app: Application, dependencies: S
     }
     const parsedResponseStyleInstruction = responseStyleInstructionSchema.safeParse(body.responseStyleInstruction);
     const responseStyleInstruction = parsedResponseStyleInstruction.success ? parsedResponseStyleInstruction.data : undefined;
+    if (checkExternalSession(sessionId)) {
+      const result = externalSessionKnowledge
+        ? await externalSessionKnowledge.sync(sessionId, directory, { responseStyleInstruction })
+        : { synced: false, skipped: 'acp-session' };
+      return res.json(result);
+    }
     return res.json({ synced: await sessionKnowledgeRuntime.sync(sessionId, directory, responseStyleInstruction) });
   });
 
@@ -43,7 +75,15 @@ export const registerSessionKnowledgeRoutes = (app: Application, dependencies: S
     const directory = directoryHeader(req.get('x-opencode-directory'));
     const switched = agentSwitchSchema.safeParse(req.body);
     const sessionId = req.params.sessionId;
-    if (sessionId && directory && switched.success) await sessionKnowledgeRuntime.sync(sessionId, directory, undefined, switched.data.agent);
+    if (sessionId && directory && switched.success) {
+      if (checkExternalSession(sessionId)) {
+        if (externalSessionKnowledge) {
+          await externalSessionKnowledge.sync(sessionId, directory, { nextAgent: switched.data.agent });
+        }
+      } else {
+        await sessionKnowledgeRuntime.sync(sessionId, directory, undefined, switched.data.agent);
+      }
+    }
     next();
   });
 
@@ -53,6 +93,12 @@ export const registerSessionKnowledgeRoutes = (app: Application, dependencies: S
       return res.json({ notes: [], plans: [], memory: { global: 0, project: 0 } });
     }
     const sessionId = isNonEmptyString(req.query.sessionId) ? req.query.sessionId.trim() : '';
+    if (sessionId && checkExternalSession(sessionId)) {
+      const summary = externalSessionKnowledge?.collectSummary
+        ? await externalSessionKnowledge.collectSummary(sessionId, directory)
+        : { notes: [], plans: [], memory: { global: 0, project: 0 } };
+      return res.json(summary);
+    }
     try {
       return res.json(sessionId
         ? await sessionKnowledgeRuntime.collectSummaryForSession(sessionId, directory)
@@ -71,6 +117,12 @@ export const registerSessionKnowledgeRoutes = (app: Application, dependencies: S
     const kind = body.kind === 'note' || body.kind === 'plan' ? body.kind : '';
     if (!sessionId || !directory || !id || !kind || !isBoolean(body.pinned)) {
       return res.status(400).json({ error: 'sessionId, directory, kind, id and pinned are required' });
+    }
+    if (checkExternalSession(sessionId)) {
+      const pins = externalSessionKnowledge?.setPin
+        ? await externalSessionKnowledge.setPin(sessionId, directory, kind, id, body.pinned)
+        : null;
+      return res.json({ pins });
     }
     try {
       const copy = z.object({ body: z.string(), title: z.string() }).optional().safeParse(body.copy);

@@ -162,6 +162,7 @@ const CONTROL_STREAM_SYNC_TYPES = new Set([
   'openchamber:acp-mode',
   'openchamber:acp-config-options',
   'openchamber:acp-commands',
+  'openchamber:acp-catalog-updated',
 ]);
 export type ControlStreamSyncEvent = Extract<SyncEvent, {
   type: 'openchamber.page-waiting' | 'openchamber.page-settled' | 'openchamber.session-assist' | 'session.patched'

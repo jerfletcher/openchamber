@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import EventEmitter from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
@@ -422,7 +423,7 @@ export class AcpSessionBridge extends EventEmitter {
   constructor(options: AcpSessionBridgeOptions = {}) {
     super();
     this.runtime = options.runtime || new AcpRuntime(options);
-    this.dataDir = options.dataDir || path.join(process.env.HOME || '/home/jeremy', '.config', 'openchamber');
+    this.dataDir = options.dataDir || path.join(process.env.HOME || os.homedir(), '.config', 'openchamber');
     this.storageFile = path.join(this.dataDir, 'acp-sessions.json');
     this.deletedHistoricalFile = path.join(this.dataDir, 'deleted-gemini-sessions.json');
     this.deletedHistoricalIds = new Set();
@@ -867,7 +868,7 @@ export class AcpSessionBridge extends EventEmitter {
   _getGeminiDb(): DatabaseSync | null {
     if (this._customGetGeminiDb) return this._customGetGeminiDb();
     if (this._geminiDb !== undefined) return this._geminiDb;
-    const geminiDbPath = path.join(process.env.HOME || '/home/jeremy', '.gemini', 'antigravity-cli', 'conversation_summaries.db');
+    const geminiDbPath = path.join(process.env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'conversation_summaries.db');
     if (!fs.existsSync(geminiDbPath)) {
       this._geminiDb = null;
       return null;
@@ -1033,7 +1034,7 @@ export class AcpSessionBridge extends EventEmitter {
           id: sessionId,
           ...(resolvedParentId ? { parentID: resolvedParentId } : {}),
           title,
-          location: { directory: directory || (process.env.HOME || '/home/jeremy') },
+          location: { directory: directory || (process.env.HOME || os.homedir()) },
           agent: 'antigravity',
           model: { id: this._getDefaultModelId('antigravity'), providerID: 'antigravity' },
           cost: 0,
@@ -1053,7 +1054,7 @@ export class AcpSessionBridge extends EventEmitter {
   _getTranscriptPath(convId: string): string | null {
     const cleanConvId = (convId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     if (!cleanConvId) return null;
-    return path.join(process.env.HOME || '/home/jeremy', '.gemini', 'antigravity-cli', 'brain', cleanConvId, '.system_generated', 'logs', 'transcript.jsonl');
+    return path.join(process.env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'brain', cleanConvId, '.system_generated', 'logs', 'transcript.jsonl');
   }
 
   loadTranscriptMessages(convId: string, sessionId: string): DynamicRecord[] {
@@ -1218,7 +1219,7 @@ export class AcpSessionBridge extends EventEmitter {
       const lastMod = row.last_modified_time ? new Date(String(row.last_modified_time)).getTime() : Date.now();
       const title = row.title || row.preview || 'Antigravity Session';
       const messages = this.loadTranscriptMessages(convId, sessionId);
-      const resolvedDir = directory || (process.env.HOME || '/home/jeremy');
+      const resolvedDir = directory || (process.env.HOME || os.homedir());
 
       const session: DynamicRecord = {
         id: sessionId,
